@@ -1,0 +1,22 @@
+# Secrets / local config
+.env
+.env.*
+LMU_BridgeV2-main/config.json
+.claude/settings.local.json
+**/.claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# PyInstaller output (publish the exe as a GitHub release, not in git)
+LMU_BridgeV2-main/build/
+LMU_BridgeV2-main/dist/
+*.exe
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
