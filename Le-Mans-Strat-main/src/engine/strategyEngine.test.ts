@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { calculateStrategy, type StrategyInput } from './strategyEngine';
+import type { RawVehicle } from '../types';
+
+const baseInput = (overrides: Partial<StrategyInput> = {}): StrategyInput => ({
+    currentLap: 1,
+    carCategory: 'LMP2',
+    fuelCurrent: 50,
+    fuelMax: 100,
+    fuelAvgCons: 3.9, // 100 / 3.9 = 25.6 → 25 full laps
+    veAvgCons: 0,
+    veLastLapCons: 0,
+    strategyEstPitTime: 0,
+    currentStint: 0,
+    raceTimeRemaining: 5900,
+    avgLapTimeSeconds: 100,
+    leaderLaps: 0,
+    leaderAvgLapTime: 0,
+    activeDriverId: 1,
+    sessionMode: 'RACE',
+    drivers: [{ id: 1, name: 'A', color: '#fff' }, { id: 2, name: 'B', color: '#000' }],
+    stintConfig: {},
+    stintNotes: {},
+    fuelCons: 3.5,
+    veCons: 2.5,
+    tankCapacity: 100,
+    isHypercar: false,
+    isLMGT3: false,
+    allVehicles: [],
+    ...overrides,
+});
+
+describe('calculateStrategy: race length', () => {
+    it('projects total laps from the leader when leader data exists', () => {
+        const s = calculateStrategy(baseInput({ leaderLaps: 10, leaderAvgLapTime: 200, raceTimeRemaining: 3600 }));
+        expect(s.totalLaps).toBe(10 + 3600 / 200);
+    });
+
+    it('falls back to own lap and average without leader data', () => {
+        const s = calculateStrategy(baseInput());
+        expect(s.totalLaps).toBe(1 + 5900 / 100);
+    });
+});
+
+describe('calculateStrategy: stints', () => {
+    it('limits stints by fuel for a non-hybrid car', () => {
+        const s = calculateStrategy(baseInput());
+        expect(s.lapsPerTank).toBe(25);
+        expect(s.stints.map(st => st.lapsCount)).toEqual([25, 25, 9]);
+        expect(s.stints[0]).toMatchObject({ startLap: 1, endLap: 26, isCurrent: true, fuel: '50.0L (Rest)' });
+        expect(s.pitStopsRemaining).toBe(2);
+        expect(s.activeVECons).toBe(0);
+    });
+
+    it('limits stints by virtual energy for a hypercar', () => {
+        const s = calculateStrategy(baseInput({ isHypercar: true, veAvgCons: 10, carCategory: 'Hypercar' }));
+        expect(s.stints[0].lapsCount).toBe(10);
+        expect(s.stints[0].virtualEnergy).toBe('100%');
+        expect(s.activeVECons).toBe(10);
+    });
+
+    it('honours a configured stint length, capped by the tank', () => {
+        const s = calculateStrategy(baseInput({ stintConfig: { 1: { laps: 5 }, 2: { laps: 99 } } }));
+        expect(s.stints[1].lapsCount).toBe(5);
+        expect(s.stints[2].lapsCount).toBe(25);
+    });
+
+    it('marks past stints as done', () => {
+        const s = calculateStrategy(baseInput({ currentStint: 2 }));
+        expect(s.stints.slice(0, 2).every(st => st.isDone && st.fuel === 'DONE')).toBe(true);
+        expect(s.stints[2].isCurrent).toBe(true);
+    });
+
+    it('shows the driver actually driving on the current stint, then rotates', () => {
+        const s = calculateStrategy(baseInput({ activeDriverId: 1 }));
+        expect(s.stints.map(st => st.driverId)).toEqual([1, 2, 1]);
+    });
+
+    it('uses the configured driver for a stint', () => {
+        const s = calculateStrategy(baseInput({ stintConfig: { 1: { driverId: 1 } } }));
+        expect(s.stints[1].driverId).toBe(1);
+    });
+
+    it('looks ahead at most two tanks outside a race', () => {
+        const s = calculateStrategy(baseInput({ sessionMode: 'PRACTICE', raceTimeRemaining: 100_000 }));
+        expect(s.totalLaps).toBe(1 + 25 * 2);
+    });
+});
+
+describe('calculateStrategy: pit prediction', () => {
+    const car = (id: number, gap: number, is_player = 0): RawVehicle =>
+        ({ id, gap_leader: gap, is_player, driver: `D${id}` }) as RawVehicle;
+
+    it('predicts rejoin position, neighbours and traffic', () => {
+        // Pit loss = 28 s lane + 35 s default stationary = 63 s → projected gap 10 + 63 = 73 s.
+        const s = calculateStrategy(baseInput({
+            allVehicles: [car(1, 0), car(2, 50), car(3, 70), car(4, 100), car(9, 10, 1)],
+        }));
+        expect(s.pitPrediction).toEqual({
+            predictedPosition: 4,
+            carAhead: 'D3',
+            carBehind: 'D4',
+            gapToAhead: 3,
+            gapToBehind: 27,
+            trafficLevel: 'BUSY',
+        });
+    });
+
+    it('identifies my car by is_player only, never by an id equal to my position', () => {
+        // Car id 3 must not be mistaken for me just because I run P3.
+        const s = calculateStrategy(baseInput({
+            allVehicles: [car(3, 0), car(4, 200), car(9, 10, 1)],
+        }));
+        expect(s.pitPrediction).toMatchObject({ predictedPosition: 2, carAhead: 'D3', gapToAhead: 73 });
+    });
+});
