@@ -1,11 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+# CA bundle shipped at certifi/cacert.pem, where tls_config.py looks for it in the frozen exe.
+import certifi
+
 
 a = Analysis(
     ['bridge.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[(certifi.where(), 'certifi')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
