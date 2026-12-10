@@ -16,6 +16,7 @@ import imgLmp3 from '../assets/LMP3.jpg';
 import imgGt3 from '../assets/LMGT3-MERC.jpg';
 
 import { API_BASE_URL } from '../constants';
+import { DEMO_TEAM_ID } from '../demo/demoRace';
 const VPS_API_URL = API_BASE_URL;
 
 
@@ -308,7 +309,7 @@ const EditTeamModal = ({ team, onClose, onSave }: { team: Session, onClose: () =
 // --- LANDING PAGE ---
 const LandingPage = () => {
     const navigate = useNavigate();
-    const { user, isAuthenticated, logout, token } = useAuth();
+    const { user, isAuthenticated, login, logout, token } = useAuth();
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [showAuthModal, setShowAuthModal] = useState(false);
     const [editingTeam, setEditingTeam] = useState<Session | null>(null);
@@ -622,6 +623,19 @@ const LandingPage = () => {
                                 </div>
                             </div>
                         </button>
+                        {/* Dev server only (stripped from production builds): skip login and watch a simulated race. */}
+                        {import.meta.env.DEV && (
+                            <button
+                                onClick={() => {
+                                    login('debug', { id: 0, username: 'debug' });
+                                    localStorage.setItem('teamId', DEMO_TEAM_ID);
+                                    navigate('/strategy');
+                                }}
+                                className="rounded-xl border border-dashed border-amber-500/60 px-6 py-4 text-sm font-bold text-amber-400 hover:bg-amber-500/10"
+                            >
+                                DEMO RACE
+                            </button>
+                        )}
 
                         <button
                             onClick={scrollToSessions}

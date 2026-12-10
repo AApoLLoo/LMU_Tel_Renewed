@@ -3,6 +3,7 @@ import { io, Socket } from 'socket.io-client';
 import type { GameState, StrategyData, MapPoint, ChatMessage } from '../types';
 import { calculateStrategy } from '../engine/strategyEngine';
 import { INITIAL_GAME_STATE, processGameUpdate } from '../engine/gameUpdate';
+import { DEMO_SPEED, DEMO_TEAM_ID, demoPayload, demoSetup } from '../demo/demoRace';
 import { normalizeSessionMode } from '../utils/helpers';
 import { useSetups } from './useSetups';
 
@@ -39,6 +40,8 @@ export const useRaceData = (teamId: string) => {
     const SESSION_ID = teamId;
     const CHAT_ID = "global-radio";
     const cacheKey = `race_state_${SESSION_ID}`;
+    // Dev server only: a simulated race instead of the server (see demo/demoRace.ts).
+    const isDemo = import.meta.env.DEV && teamId === DEMO_TEAM_ID;
 
     const [manualFuelTarget, setManualFuelTarget] = useState<number | null>(null);
     const [manualVETarget, setManualVETarget] = useState<number | null>(null);
@@ -46,9 +49,11 @@ export const useRaceData = (teamId: string) => {
 
     // --- ÉTAT INITIAL ---
     // Starts from the offline cache when there is a recent one (the dashboard remounts per team).
-    const [gameState, setGameState] = useState<GameState>(() => restoreCachedState(INITIAL_GAME_STATE, cacheKey));
+    const [gameState, setGameState] = useState<GameState>(() => isDemo
+        ? processGameUpdate(INITIAL_GAME_STATE, demoSetup())
+        : restoreCachedState(INITIAL_GAME_STATE, cacheKey));
 
-    const [status, setStatus] = useState("CONNECTING...");
+    const [status, setStatus] = useState(isDemo ? "DEMO" : "CONNECTING...");
     const [localRaceTime, setLocalRaceTime] = useState(0);
     const [localStintTime, setLocalStintTime] = useState(0);
     const socketRef = useRef<Socket | null>(null);
@@ -66,6 +71,16 @@ export const useRaceData = (teamId: string) => {
 
     // --- SOCKET.IO ---
     useEffect(() => {
+        if (isDemo) {
+            const start = Date.now();
+            const timer = setInterval(() => {
+                const data = demoPayload(((Date.now() - start) / 1000) * DEMO_SPEED);
+                setGameState(prev => processGameUpdate(prev, data));
+                setLocalRaceTime(data.sessionTimeRemainingSeconds);
+            }, 500);
+            return () => clearInterval(timer);
+        }
+
         const token = localStorage.getItem('token');
         const socket = io(API_BASE_URL, {
             transports: ['websocket'],
@@ -126,7 +141,7 @@ export const useRaceData = (teamId: string) => {
             socket.removeAllListeners();
             socket.disconnect();
         };
-    }, [SESSION_ID]);
+    }, [SESSION_ID, isDemo]);
 
     // --- OFFLINE FALLBACK: persist critical state to localStorage ---
     useEffect(() => {

@@ -1,5 +1,5 @@
 import type {
-    GameState, RawTelemetry, RawScoring, RawPit, RawWeather, RawRules, LapData, TelemetryData, MapPoint,
+    GameState, RawDoc, RawTelemetry, RawScoring, RawPit, RawWeather, RawRules, LapData, TelemetryData, MapPoint,
     LmuElectronics, RestApiData, Vec3, ChatMessage
 } from '../types';
 
@@ -340,7 +340,7 @@ export const INITIAL_GAME_STATE: GameState = {
 // Capped debug-log counter (was a hook ref)
 let electronicsDebugCount = 0;
 
-export function processGameUpdate(prev: GameState, docData: Partial<GameState> & Record<string, unknown>): GameState {
+export function processGameUpdate(prev: GameState, docData: RawDoc): GameState {
     const tele = (docData.telemetry || {}) as RawTelemetry;
     const scoring = (docData.scoring || {}) as RawScoring;
     const pit = (docData.pit || {}) as RawPit;
