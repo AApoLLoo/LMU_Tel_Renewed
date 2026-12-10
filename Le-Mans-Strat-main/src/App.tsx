@@ -530,7 +530,7 @@ const TeamDashboard = ({ teamId }: { teamId: string }) => {
 const StrategyRoute = () => {
     const teamId = localStorage.getItem('teamId');
     if (!teamId) return <Navigate to="/" replace />;
-    return <TeamDashboard teamId={teamId} />;
+    return <TeamDashboard key={teamId} teamId={teamId} />;
 };
 
 const RaceStrategyApp = () => {

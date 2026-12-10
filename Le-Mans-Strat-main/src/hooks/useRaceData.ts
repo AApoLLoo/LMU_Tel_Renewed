@@ -8,16 +8,45 @@ import { useSetups } from './useSetups';
 
 import { API_BASE_URL } from '../constants';
 
+const CACHE_MAX_AGE_MS = 2 * 3600 * 1000;
+
+// Strategy fields saved by the offline fallback, applied if the cache is less than 2 hours old.
+export const restoreCachedState = (base: GameState, cacheKey: string): GameState => {
+    try {
+        const cached = localStorage.getItem(cacheKey);
+        if (!cached) return base;
+        const data = JSON.parse(cached);
+        if (!data._ts || Date.now() - data._ts >= CACHE_MAX_AGE_MS) return base;
+        return {
+            ...base,
+            ...(data.currentStint !== undefined && { currentStint: data.currentStint }),
+            ...(data.activeDriverId !== undefined && { activeDriverId: data.activeDriverId }),
+            ...(data.drivers && { drivers: data.drivers }),
+            ...(data.stintConfig && { stintConfig: data.stintConfig }),
+            ...(data.stintAssignments && { stintAssignments: data.stintAssignments }),
+            ...(data.stintNotes && { stintNotes: data.stintNotes }),
+            ...(data.fuelCons && { fuelCons: data.fuelCons }),
+            ...(data.veCons && { veCons: data.veCons }),
+            ...(data.tankCapacity && { tankCapacity: data.tankCapacity }),
+        };
+    } catch (error) {
+        console.warn('Ignoring invalid race state cache', error);
+        return base;
+    }
+};
+
 export const useRaceData = (teamId: string) => {
     const SESSION_ID = teamId;
     const CHAT_ID = "global-radio";
+    const cacheKey = `race_state_${SESSION_ID}`;
 
     const [manualFuelTarget, setManualFuelTarget] = useState<number | null>(null);
     const [manualVETarget, setManualVETarget] = useState<number | null>(null);
     const setupsApi = useSetups();
 
     // --- ÉTAT INITIAL ---
-    const [gameState, setGameState] = useState<GameState>(INITIAL_GAME_STATE);
+    // Starts from the offline cache when there is a recent one (the dashboard remounts per team).
+    const [gameState, setGameState] = useState<GameState>(() => restoreCachedState(INITIAL_GAME_STATE, cacheKey));
 
     const [status, setStatus] = useState("CONNECTING...");
     const [localRaceTime, setLocalRaceTime] = useState(0);
@@ -100,7 +129,6 @@ export const useRaceData = (teamId: string) => {
     }, [SESSION_ID]);
 
     // --- OFFLINE FALLBACK: persist critical state to localStorage ---
-    const cacheKey = `race_state_${SESSION_ID}`;
     useEffect(() => {
         if (gameState.trackName === "WAITING..." || !gameState.isRaceRunning) return;
         const toCache = {
@@ -131,32 +159,6 @@ export const useRaceData = (teamId: string) => {
         gameState.isRaceRunning,
         cacheKey
     ]);
-
-    // Restore from cache on mount (before first socket data)
-    useEffect(() => {
-        try {
-            const cached = localStorage.getItem(cacheKey);
-            if (!cached) return;
-            const data = JSON.parse(cached);
-            // Only restore if cache is less than 2 hours old
-            if (data._ts && Date.now() - data._ts < 7200000) {
-                setGameState(prev => ({
-                    ...prev,
-                    ...(data.currentStint !== undefined && { currentStint: data.currentStint }),
-                    ...(data.activeDriverId !== undefined && { activeDriverId: data.activeDriverId }),
-                    ...(data.drivers && { drivers: data.drivers }),
-                    ...(data.stintConfig && { stintConfig: data.stintConfig }),
-                    ...(data.stintAssignments && { stintAssignments: data.stintAssignments }),
-                    ...(data.stintNotes && { stintNotes: data.stintNotes }),
-                    ...(data.fuelCons && { fuelCons: data.fuelCons }),
-                    ...(data.veCons && { veCons: data.veCons }),
-                    ...(data.tankCapacity && { tankCapacity: data.tankCapacity }),
-                }));
-            }
-        } catch {
-            // Ignore invalid cache payloads.
-        }
-    }, [cacheKey]);
 
     // --- SYNC ---
     const syncUpdate = useCallback((changes: Partial<GameState>) => {

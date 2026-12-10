@@ -99,7 +99,7 @@ const LiveTimingView: React.FC<LiveTimingViewProps> = ({ vehicles = [] }) => {
                         const activeSectorBg = "bg-yellow-500/20 text-yellow-200 font-bold";
 
                         return (
-                            <tr key={v.id || Math.random()} className={`${rowClass} ${CLASS_BORDER_STYLES[catKey]}`}>
+                            <tr key={v.id ?? `${v.position}-${v.driver || v.vehicle || 'car'}`} className={`${rowClass} ${CLASS_BORDER_STYLES[catKey]}`}>
                                 <td className="p-2 text-center font-bold text-white text-sm">{v.position}</td>
                                 <td className="p-2">
                                     <div className="font-bold truncate max-w-[150px]">{v.driver}</div>
