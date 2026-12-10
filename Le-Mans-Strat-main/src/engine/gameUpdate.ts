@@ -333,6 +333,9 @@ export const INITIAL_GAME_STATE: GameState = {
     },
     restapi: { ...DEFAULT_RESTAPI },
     extendedPitLimit: 0,
+    yellowFlagState: 0,
+    driverMinSeconds: 0,
+    driverMaxSeconds: 0,
     userGlobalRole: 'DRIVER',
     userTeamRole: 'MEMBER'
 };
@@ -680,7 +683,30 @@ export function processGameUpdate(prev: GameState, docData: RawDoc): GameState {
     };
 
     const scActive = Boolean(rules.sc?.active);
-    const yellowFlag = Boolean(scoring.flags?.yellow_global);
+    // -1 means "invalid" in LMU, not a yellow: only positive phases are a full-course yellow.
+    const yellowFlagState = Number(scoring.flags?.yellow_global ?? 0);
+    const yellowFlag = yellowFlagState > 0;
+
+    // The bridge sends no lap history: record a lap when the scoring shows a new completed one.
+    const lastRecorded = prev.lapHistory[prev.lapHistory.length - 1];
+    const completedLaps = Number(vData?.laps ?? 0);
+    const completedLapTime = Number(vData?.last_lap ?? 0);
+    // Fewer laps than already recorded: a new session started, so the history starts over.
+    const isNewSession = lastRecorded !== undefined && completedLaps > 0 && completedLaps < lastRecorded.lapNumber;
+    const newLap: LapData | null = docData.lapHistory === undefined && completedLaps > 0 && completedLapTime > 0
+        && (isNewSession || completedLaps > (lastRecorded?.lapNumber ?? 0))
+        ? {
+            lapNumber: completedLaps,
+            lapTime: completedLapTime,
+            fuelUsed: newTelemetry.fuel.lastLapCons,
+            veUsed: newTelemetry.VE.VElastLapCons,
+            tireWearFL: newTelemetry.tires.fl,
+            tireWearRL: newTelemetry.tires.rl,
+            driverName: prev.drivers.find(d => d.id === prev.activeDriverId)?.name ?? '',
+            compound: String(newTelemetry.tireCompounds?.fl ?? ''),
+            stint: playerVehicle?.pit_stops
+        }
+        : null;
 
     return {
         ...prev,
@@ -697,11 +723,14 @@ export function processGameUpdate(prev: GameState, docData: RawDoc): GameState {
         ...(docData.veCons !== undefined && { veCons: docData.veCons }),
         ...(docData.isRaceRunning !== undefined && { isRaceRunning: docData.isRaceRunning }),
         ...(docData.raceTime !== undefined && { raceTime: docData.raceTime }),
+        ...(docData.driverMinSeconds !== undefined && { driverMinSeconds: docData.driverMinSeconds }),
+        ...(docData.driverMaxSeconds !== undefined && { driverMaxSeconds: docData.driverMaxSeconds }),
 
         // Array/object merges with fallback
         weatherForecast: (docData.weatherForecast as any[]) || prev.weatherForecast || [],
         allVehicles: (scoring.vehicles as import('../types/index').RawVehicle[]) || prev.allVehicles || [],
-        lapHistory: (docData.lapHistory as LapData[]) || prev.lapHistory || [],
+        lapHistory: (docData.lapHistory as LapData[])
+            || (newLap ? (isNewSession ? [newLap] : [...prev.lapHistory, newLap].slice(-1000)) : prev.lapHistory),
         stintConfig: (docData.stintConfig as Record<string, import('../types/index').StintConfig>) || prev.stintConfig || {},
         stintNotes: (docData.stintNotes as Record<string, string>) || prev.stintNotes || {},
         trackMap: (docData.trackMap as MapPoint[]) || prev.trackMap || [],
@@ -710,6 +739,7 @@ export function processGameUpdate(prev: GameState, docData: RawDoc): GameState {
         // Processed bridge fields
         scActive: rules.sc ? scActive : prev.scActive,
         yellowFlag: scoring.flags ? yellowFlag : prev.yellowFlag,
+        yellowFlagState: scoring.flags ? yellowFlagState : prev.yellowFlagState,
         isRain: weatherStatus === "RAIN",
         isRaceRunning: scoring.time ? Boolean((scoring.time?.current ?? 0) > 0) : prev.isRaceRunning,
         trackName: scoring.track || prev.trackName,

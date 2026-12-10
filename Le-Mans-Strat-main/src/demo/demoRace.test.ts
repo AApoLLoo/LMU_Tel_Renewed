@@ -13,7 +13,6 @@ describe('demo race', () => {
         expect(s.allVehicles.map(v => v.position).sort((a, b) => a! - b!)).toEqual([...Array(12)].map((_, i) => i + 1));
         expect(s.allVehicles.filter(v => v.is_player === 1)).toHaveLength(1);
         expect(s.telemetry.laps).toBeGreaterThan(10);
-        expect(s.lapHistory).toHaveLength(s.telemetry.laps);
     });
 
     it('burns energy within a stint and refills after the stop', () => {
@@ -30,6 +29,6 @@ describe('demo race', () => {
 
     it('brings rain in the middle of the race', () => {
         expect(stateAt(600).isRain).toBe(false);
-        expect(stateAt(3300).isRain).toBe(true);
+        expect(stateAt(6500).isRain).toBe(true);
     });
 });

@@ -87,3 +87,33 @@ describe('processGameUpdate', () => {
         expect(prev).toEqual(INITIAL_GAME_STATE);
     });
 });
+
+describe('processGameUpdate: caution and lap history', () => {
+    const scoringUpdate = (laps: number, lastLap: number, flags = 0): Doc => ({
+        scoring: {
+            flags: { yellow_global: flags },
+            vehicles: [{ id: 7, is_player: 1, pit_stops: 2 }],
+            vehicle_data: { laps, last_lap: lastLap },
+        },
+    } as unknown as Doc);
+
+    it('reads the yellow phase, with -1 (invalid) as no yellow', () => {
+        expect(processGameUpdate(INITIAL_GAME_STATE, scoringUpdate(1, 100, -1)).yellowFlag).toBe(false);
+        const s = processGameUpdate(INITIAL_GAME_STATE, scoringUpdate(1, 100, 4));
+        expect(s.yellowFlag).toBe(true);
+        expect(s.yellowFlagState).toBe(4);
+    });
+
+    it('records each completed lap once, with its stint', () => {
+        let s = processGameUpdate(INITIAL_GAME_STATE, scoringUpdate(5, 101.5));
+        s = processGameUpdate(s, scoringUpdate(5, 101.5)); // same lap again: not duplicated
+        s = processGameUpdate(s, scoringUpdate(6, 102.0));
+        expect(s.lapHistory.map(l => [l.lapNumber, l.lapTime, l.stint])).toEqual([[5, 101.5, 2], [6, 102.0, 2]]);
+    });
+
+    it('starts the history over when a new session restarts the lap count', () => {
+        let s = processGameUpdate(INITIAL_GAME_STATE, scoringUpdate(30, 100));
+        s = processGameUpdate(s, scoringUpdate(1, 110));
+        expect(s.lapHistory.map(l => l.lapNumber)).toEqual([1]);
+    });
+});

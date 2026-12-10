@@ -228,8 +228,12 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 }
 
 // Time lost by one stop: pit lane plus the stop LMU estimates (default when it has none).
-const pitLossSeconds = (strategyEstPitTime: number) =>
+export const pitLossSeconds = (strategyEstPitTime: number) =>
     PIT_LANE_LOSS + (strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME);
+
+// Stops still needed for one resource (fuel in L, or virtual energy in %), refilling to full each time.
+export const stopsFor = (lapsLeft: number, current: number, capacity: number, consPerLap: number) =>
+    Math.max(0, Math.ceil((lapsLeft * consPerLap - current) / capacity));
 
 // Consumption per lap that finishes the race with one stop fewer. Fuel and virtual energy are checked
 // apart (each refills to full at a stop); the one needing more stops decides.
@@ -242,10 +246,8 @@ export function calculateFuelSaving(p: {
     if (p.lapsLeft <= 0 || p.fuelCurrent <= 0 || p.fuelCons <= 0) return undefined;
     const useVE = p.useVE && p.veCons > 0 && p.veCurrent > 0;
 
-    const stopsFor = (current: number, capacity: number, cons: number) =>
-        Math.max(0, Math.ceil((p.lapsLeft * cons - current) / capacity));
-    const fuelStops = stopsFor(p.fuelCurrent, p.tankCapacity, p.fuelCons);
-    const veStops = useVE ? stopsFor(p.veCurrent, 100, p.veCons) : 0;
+    const fuelStops = stopsFor(p.lapsLeft, p.fuelCurrent, p.tankCapacity, p.fuelCons);
+    const veStops = useVE ? stopsFor(p.lapsLeft, p.veCurrent, 100, p.veCons) : 0;
     const stops = Math.max(fuelStops, veStops);
     if (stops === 0) return undefined; // already goes to the flag
 

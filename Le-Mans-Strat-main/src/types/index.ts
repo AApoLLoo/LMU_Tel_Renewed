@@ -284,6 +284,7 @@ export interface LapData {
     tireWearRL: number;
     driverName: string;
     compound: string;
+    stint?: number; // my car's pit-stop count during this lap (tyre stint boundary)
 }
 
 export interface GameState {
@@ -328,6 +329,12 @@ export interface GameState {
     lastDriverSwapTime?: number;
     restapi: RestApiData;
     extendedPitLimit: number;
+    // LMU full-course yellow phase (rF2 mYellowFlagState): -1 invalid, 0 none, 1 pending, 2 pits closed,
+    // 3 pits open for lead-lap cars, 4 pits open, 5 last caution lap, 6 resume, 7 race halt.
+    yellowFlagState: number;
+    // Team drive-time rules, seconds; 0 = not enforced.
+    driverMinSeconds: number;
+    driverMaxSeconds: number;
 }
 
 export interface MapPoint {

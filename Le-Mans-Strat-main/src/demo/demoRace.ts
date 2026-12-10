@@ -1,4 +1,4 @@
-import type { LapData, MapPoint, RawDoc, RawVehicle, WeatherNode } from '../types';
+import type { MapPoint, RawDoc, RawVehicle, WeatherNode } from '../types';
 
 // Dev-only fake race. Builds the same payload the bridge sends, as a pure function of simulated time,
 // so every view can be worked on without the game or the server.
@@ -15,8 +15,10 @@ const VE_PER_LAP = 7.8; // % : energy runs out before fuel, as on a real Hyperca
 const STINT_LAPS = 12;
 const PIT_TIME = 62; // s
 const PLAYER = 1;
-const RAIN_START = 2400; // s of race time
-const RAIN_END = 4200;
+const RAIN_START = 5000; // s of race time: inside forecast node 1, so "rain soon" shows from the start
+const RAIN_END = 8000;
+const FORECAST_NODES = 5;
+const TYRE_DEG = 0.08; // s lost per lap of tyre age
 
 const DRIVERS = [
     { id: 1, name: 'A. Martin', color: '#3b82f6' },
@@ -51,7 +53,7 @@ const trackPoint = (frac: number): MapPoint => {
 };
 
 // Deterministic lap-to-lap variation, so a given time always gives the same payload.
-const noise = (seed: number) => Math.sin(seed * 12.9898) * 0.8;
+const noise = (seed: number) => Math.sin(seed * 12.9898) * 0.3;
 
 const rainAt = (t: number) => {
     if (t < RAIN_START || t > RAIN_END) return 0;
@@ -59,7 +61,13 @@ const rainAt = (t: number) => {
 };
 
 const lapTimeOf = (carIdx: number, lap: number, t: number) =>
-    CARS[carIdx][2] * (1 + rainAt(t) * 0.12) + noise(carIdx * 1000 + lap);
+    CARS[carIdx][2] * (1 + rainAt(t) * 0.12) + noise(carIdx * 1000 + lap) + TYRE_DEG * ((lap - 1) % STINT_LAPS);
+
+// Full-course yellow every 25 min, through LMU's phases: pending, pits closed, pits open, resume.
+const yellowPhaseAt = (t: number) => {
+    const c = t % 1500;
+    return c < 30 ? 1 : c < 90 ? 2 : c < 210 ? 4 : c < 240 ? 6 : 0;
+};
 
 // Sent once when the demo starts: lineup and race settings, which the user may then edit.
 export const demoSetup = (): RawDoc => ({
@@ -70,6 +78,8 @@ export const demoSetup = (): RawDoc => ({
     fuelCons: FUEL_PER_LAP,
     veCons: VE_PER_LAP,
     trackMap: Array.from({ length: 200 }, (_, i) => trackPoint(i / 200)),
+    driverMinSeconds: 3600,
+    driverMaxSeconds: 9000,
 });
 
 export const demoPayload = (t: number): RawDoc & { sessionTimeRemainingSeconds: number } => {
@@ -128,34 +138,22 @@ export const demoPayload = (t: number): RawDoc & { sessionTimeRemainingSeconds: 
     const speed = 190 + 110 * Math.cos(frac * 2 * Math.PI * 5);
     const braking = Math.cos(frac * 2 * Math.PI * 5) < -0.6;
     const rain = rainAt(t);
-    const compound = rain > 0.2 ? 'WET' : 'MEDIUM';
+    // Tyres only change at a stop: the car stays on the compound chosen when its stint started.
+    const stintStartT = Math.floor(myLaps / STINT_LAPS) * STINT_LAPS * CARS[PLAYER][2];
+    const compound = rainAt(stintStartT) > 0.2 ? 'WET' : 'MEDIUM';
 
-    const lapHistory: LapData[] = Array.from({ length: myLaps }, (_, n) => {
-        const lap = n + 1;
-        const stintLap = ((lap - 1) % STINT_LAPS) + 1;
-        const lapT = (lap * CARS[PLAYER][2]) % RACE_SECONDS;
-        return {
-            lapNumber: lap,
-            lapTime: lapTimeOf(PLAYER, lap, lapT),
-            fuelUsed: FUEL_PER_LAP + noise(lap) * 0.1,
-            veUsed: VE_PER_LAP + noise(lap + 7) * 0.3,
-            tireWearFL: 100 - 0.6 * stintLap,
-            tireWearRL: 100 - 0.5 * stintLap,
-            driverName: DRIVERS[Math.floor((lap - 1) / STINT_LAPS) % DRIVERS.length].name,
-            compound: rainAt(lapT) > 0.2 ? 'WET' : 'MEDIUM',
-        };
-    });
-
-    const forecast: WeatherNode[] = [0, 1, 2, 3, 4].map(k => {
-        const r = rainAt(t + k * 900);
-        return { rain: r, cloud: Math.min(1, 0.3 + r), temp: 22 - r * 4 };
+    // LMU forecast nodes, evenly spread over the race (the bridge sends no node times).
+    const nodeLen = RACE_SECONDS / FORECAST_NODES;
+    const forecast: WeatherNode[] = Array.from({ length: FORECAST_NODES }, (_, k) => {
+        const rainy = k * nodeLen < RAIN_END && (k + 1) * nodeLen > RAIN_START;
+        return { rain: rainy ? 0.8 : 0.05, cloud: rainy ? 0.9 : 0.3, temp: rainy ? 18 : 22 };
     });
 
     return {
         sessionTimeRemainingSeconds: Math.max(0, RACE_SECONDS - t),
         scoring: {
             time: { current: t, end: RACE_SECONDS, session: 'RACE' },
-            flags: { yellow_global: t % 1500 < 90 ? 1 : 0 },
+            flags: { yellow_global: yellowPhaseAt(t) },
             track: TRACK_NAME,
             length: TRACK_LENGTH,
             vehicles,
@@ -205,6 +203,5 @@ export const demoPayload = (t: number): RawDoc & { sessionTimeRemainingSeconds: 
         lastLapVEConsumption: VE_PER_LAP + noise(myLaps + 7) * 0.3,
         averageConsumptionVE: VE_PER_LAP,
         weatherForecast: forecast,
-        lapHistory,
     };
 };
