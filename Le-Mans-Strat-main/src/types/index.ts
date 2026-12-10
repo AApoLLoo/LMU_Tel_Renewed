@@ -183,6 +183,7 @@ export interface StrategyData {
     targetVECons: number;
     pitPrediction?: {
         predictedPosition: number;
+        predictedClassPosition: number;
         carAhead: string | null;
         carBehind: string | null;
         gapToAhead: number;
@@ -207,6 +208,7 @@ export interface RawVehicle {
     sectors_best?: number[];
     sectors_cur?: number[];
     sectors_last?: number[]; // last completed lap: [S1, S1+S2]
+    lap_dist?: number; // m into the current lap
     est_lap_time?: number;
     laps_behind_leader?: number;
     laps_behind_next?: number;

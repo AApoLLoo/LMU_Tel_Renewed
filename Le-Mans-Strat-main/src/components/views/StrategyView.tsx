@@ -150,8 +150,10 @@ const StrategyView: React.FC<StrategyViewProps> = ({
                                         Pit Exit
                                     </h2>
                                     <div className="text-4xl font-black mt-1 text-white">
-                                        P{pitPrediction.predictedPosition}
+                                        P{pitPrediction.predictedClassPosition}
+                                        <span className="text-xs font-bold text-slate-500 ml-1">CLASS</span>
                                     </div>
+                                    <div className="text-[11px] font-bold text-slate-500">P{pitPrediction.predictedPosition} overall</div>
                                 </div>
                                 <div className={`text-right px-2 py-1 rounded text-xs font-bold ${
                                     pitPrediction.trafficLevel === 'CLEAR' ? 'bg-emerald-500/20 text-emerald-400' :
@@ -163,11 +165,11 @@ const StrategyView: React.FC<StrategyViewProps> = ({
                             </div>
                             <div className="flex flex-col gap-1 mt-2 text-xs font-medium z-10">
                                 <div className="flex justify-between text-slate-400">
-                                    <span className="flex items-center gap-1"><ArrowUp size={10}/> Ahead</span>
+                                    <span className="flex items-center gap-1"><ArrowUp size={10}/> Class ahead</span>
                                     <span>{pitPrediction.carAhead || '-'} (+{pitPrediction.gapToAhead.toFixed(1)}s)</span>
                                 </div>
                                 <div className="flex justify-between text-slate-400">
-                                    <span className="flex items-center gap-1"><ArrowDown size={10}/> Behind</span>
+                                    <span className="flex items-center gap-1"><ArrowDown size={10}/> Class behind</span>
                                     <span>{pitPrediction.carBehind || '-'} (-{pitPrediction.gapToBehind.toFixed(1)}s)</span>
                                 </div>
                             </div>

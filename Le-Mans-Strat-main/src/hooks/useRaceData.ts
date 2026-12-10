@@ -273,7 +273,8 @@ export const useRaceData = (teamId: string) => {
             manualVETarget,
             isHypercar,
             isLMGT3,
-            allVehicles: gameState.allVehicles
+            allVehicles: gameState.allVehicles,
+            trackLength: gameState.trackLength
         });
     }, [
         gameState.telemetry.laps, gameState.telemetry.fuel, gameState.telemetry.VE,
@@ -281,7 +282,7 @@ export const useRaceData = (teamId: string) => {
         gameState.telemetry.carCategory, gameState.telemetry.leaderLaps, gameState.telemetry.leaderAvgLapTime,
         gameState.currentStint, gameState.stintConfig, gameState.stintAssignments, gameState.stintNotes,
         gameState.drivers, gameState.activeDriverId, gameState.avgLapTimeSeconds,
-        gameState.fuelCons, gameState.veCons, gameState.tankCapacity, gameState.allVehicles,
+        gameState.fuelCons, gameState.veCons, gameState.tankCapacity, gameState.allVehicles, gameState.trackLength,
         localRaceTime, isHypercar, isLMGT3, manualFuelTarget, manualVETarget, sessionMode
     ]);
 

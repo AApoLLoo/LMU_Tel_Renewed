@@ -41,6 +41,7 @@ export interface StrategyInput {
 
     // Vehicles for pit prediction
     allVehicles: RawVehicle[];
+    trackLength?: number; // m, enables the exact pit-exit prediction
 }
 
 type ComputedStint = Stint & {
@@ -59,7 +60,8 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
         fuelCons, veCons, tankCapacity: configTankCapacity,
         manualFuelTarget, manualVETarget,
         isHypercar,
-        allVehicles
+        allVehicles,
+        trackLength = 0
     } = input;
 
     // 1. CIBLES DE COURSE
@@ -197,7 +199,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     }
 
     // --- PRÉDICTION TRAFIC ---
-    const pitPrediction = calculatePitPrediction(allVehicles, strategyEstPitTime);
+    const pitPrediction = calculatePitPrediction(allVehicles, strategyEstPitTime, trackLength, avgLapTimeSeconds);
 
     return {
         stints,
@@ -215,58 +217,49 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 
 function calculatePitPrediction(
     allVehicles: RawVehicle[],
-    strategyEstPitTime: number
+    strategyEstPitTime: number,
+    trackLength: number,
+    myLapTime: number
 ) {
-    const pitLaneLoss = PIT_LANE_LOSS;
     const stationaryTime = strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME;
-    const totalPitLoss = pitLaneLoss + stationaryTime;
+    const totalPitLoss = PIT_LANE_LOSS + stationaryTime;
 
-    const myCar = allVehicles.find(v => Number(v.is_player) === 1);
-    const myGapToLeader = Number(myCar?.gap_leader || 0);
-    const myProjectedGap = myGapToLeader + totalPitLoss;
+    const me = allVehicles.find(v => Number(v.is_player) === 1);
+    if (!me) return undefined;
 
-    let predictedPos = 1;
-    let carAhead: string | null = null;
-    let carBehind: string | null = null;
-    let minGapAhead = 9999;
-    let minGapBehind = 9999;
-    let trafficCount = 0;
+    // Seconds a car is ahead of me in the race (negative = behind). Race distance (laps + lap_dist) is exact,
+    // lapped cars included; the gap to the leader is only a fallback for bridges that don't send lap_dist.
+    const useDistance = trackLength > 0 && myLapTime > 0 && me.lap_dist !== undefined;
+    const secondsAhead = (v: RawVehicle) => useDistance
+        ? ((Number(v.laps || 0) - Number(me.laps || 0)) * trackLength + Number(v.lap_dist || 0) - Number(me.lap_dist || 0))
+            / trackLength * myLapTime
+        : Number(me.gap_leader || 0) - Number(v.gap_leader || 0);
 
-    const sortedVehicles = [...allVehicles].sort((a, b) => Number(a.gap_leader || 0) - Number(b.gap_leader || 0));
+    // While I stop, every other car gains the whole pit loss on me.
+    const rivals = allVehicles
+        .filter(v => v !== me)
+        .map(v => ({ v, gap: secondsAhead(v) + totalPitLoss, sameClass: v.class === me.class }));
+    const ahead = rivals.filter(r => r.gap > 0);
+    const behind = rivals.filter(r => r.gap <= 0);
+    // Nearest class rivals: the cars that matter for the result.
+    const nearest = (list: typeof rivals) => list
+        .filter(r => r.sameClass)
+        .reduce<typeof rivals[number] | null>((best, r) => (!best || Math.abs(r.gap) < Math.abs(best.gap) ? r : best), null);
+    const carName = (v: RawVehicle) => v.driver || v.name || `Car #${v.id}`;
+    const classAhead = nearest(ahead);
+    const classBehind = nearest(behind);
 
-    for (const v of sortedVehicles) {
-        if (Number(v.is_player) === 1) continue;
-
-        const vGap = Number(v.gap_leader || 0);
-
-        if (vGap < myProjectedGap) {
-            predictedPos++;
-            const gap = myProjectedGap - vGap;
-            if (gap < minGapAhead) {
-                minGapAhead = gap;
-                carAhead = v.driver || v.name || `Car #${v.id}`;
-            }
-        } else {
-            const gap = vGap - myProjectedGap;
-            if (gap < minGapBehind) {
-                minGapBehind = gap;
-                carBehind = v.driver || v.name || `Car #${v.id}`;
-            }
-        }
-
-        if (Math.abs(vGap - myProjectedGap) < 5.0) trafficCount++;
-    }
-
-    let trafficLevel: 'CLEAR' | 'BUSY' | 'TRAFFIC' = 'CLEAR';
-    if (trafficCount >= 1) trafficLevel = 'BUSY';
-    if (trafficCount >= 3) trafficLevel = 'TRAFFIC';
+    // Traffic counts every class: a slower car still blocks the out-lap.
+    const trafficCount = rivals.filter(r => Math.abs(r.gap) < 5).length;
+    const trafficLevel: 'CLEAR' | 'BUSY' | 'TRAFFIC' = trafficCount >= 3 ? 'TRAFFIC' : trafficCount >= 1 ? 'BUSY' : 'CLEAR';
 
     return {
-        predictedPosition: predictedPos,
-        carAhead,
-        carBehind,
-        gapToAhead: minGapAhead === 9999 ? 0 : minGapAhead,
-        gapToBehind: minGapBehind === 9999 ? 0 : minGapBehind,
+        predictedPosition: ahead.length + 1,
+        predictedClassPosition: ahead.filter(r => r.sameClass).length + 1,
+        carAhead: classAhead ? carName(classAhead.v) : null,
+        carBehind: classBehind ? carName(classBehind.v) : null,
+        gapToAhead: classAhead ? classAhead.gap : 0,
+        gapToBehind: classBehind ? -classBehind.gap : 0,
         trafficLevel
     };
 }

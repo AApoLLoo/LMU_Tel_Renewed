@@ -107,6 +107,7 @@ export const demoPayload = (t: number): RawDoc & { sessionTimeRemainingSeconds: 
             sectors_cur: frac > 2 / 3 ? [curS1, curS1 + lapTimeOf(i, laps + 1, t) * 0.34] : frac > 1 / 3 ? [curS1] : [],
             sectors_best: laps > 0 ? [(meanLap - 0.6) * 0.32, (meanLap - 0.6) * 0.66] : [],
             in_pits: laps % STINT_LAPS === STINT_LAPS - 1 && frac > 0.95,
+            lap_dist: frac * TRACK_LENGTH,
             in_garage_stall: 0,
             pit_stops: Math.floor(laps / STINT_LAPS),
             penalties: 0,

@@ -98,6 +98,7 @@ describe('calculateStrategy: pit prediction', () => {
         }));
         expect(s.pitPrediction).toEqual({
             predictedPosition: 4,
+            predictedClassPosition: 4,
             carAhead: 'D3',
             carBehind: 'D4',
             gapToAhead: 3,
@@ -112,5 +113,35 @@ describe('calculateStrategy: pit prediction', () => {
             allVehicles: [car(3, 0), car(4, 200), car(9, 10, 1)],
         }));
         expect(s.pitPrediction).toMatchObject({ predictedPosition: 2, carAhead: 'D3', gapToAhead: 73 });
+    });
+
+    it('uses race distance when sent: lapped cars and class rivals', () => {
+        // 5000 m lap in 100 s → 50 m/s; pit loss 63 s. gap_leader is left at 0 to prove distance is used.
+        const at = (id: number, cls: string, laps: number, lap_dist: number, is_player = 0): RawVehicle =>
+            ({ id, class: cls, laps, lap_dist, gap_leader: 0, is_player, driver: `D${id}` }) as RawVehicle;
+        const s = calculateStrategy(baseInput({
+            trackLength: 5000,
+            allVehicles: [
+                at(9, 'Hypercar', 10, 1000, 1), // me
+                at(1, 'Hypercar', 10, 3000),    // 40 s ahead → stays ahead
+                at(2, 'LMGT3', 9, 4000),        // 40 s behind → passes me while I stop
+                at(3, 'Hypercar', 9, 3000),     // 60 s behind → rejoins 3 s ahead of me
+                at(4, 'Hypercar', 9, 1000),     // 100 s behind → stays 37 s behind
+                at(5, 'LMGT3', 8, 2000),        // two laps down → stays behind
+            ],
+        }));
+        expect(s.pitPrediction).toEqual({
+            predictedPosition: 4,
+            predictedClassPosition: 3,
+            carAhead: 'D3',
+            carBehind: 'D4',
+            gapToAhead: 3,
+            gapToBehind: 37,
+            trafficLevel: 'BUSY',
+        });
+    });
+
+    it('predicts nothing when my car is not in the timing', () => {
+        expect(calculateStrategy(baseInput({ allVehicles: [car(1, 0)] })).pitPrediction).toBeUndefined();
     });
 });
