@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import type { GameState, StrategyData, MapPoint, ChatMessage } from '../types';
-import { calculateStrategy } from '../engine/strategyEngine';
+import { calculateStrategy, pitLossSeconds } from '../engine/strategyEngine';
+import { calculateCautionPit } from '../engine/cautionPit';
+import { calculateRainCall } from '../engine/rainCall';
 import { INITIAL_GAME_STATE, processGameUpdate } from '../engine/gameUpdate';
 import { DEMO_SPEED, DEMO_TEAM_ID, demoPayload, demoSetup } from '../demo/demoRace';
 import { normalizeSessionMode } from '../utils/helpers';
@@ -287,6 +289,35 @@ export const useRaceData = (teamId: string) => {
         localRaceTime, isHypercar, isLMGT3, manualFuelTarget, manualVETarget, sessionMode
     ]);
 
+    // Race calls built on the strategy numbers (laps left, consumption, pace).
+    const { telemetry } = gameState;
+    const cautionPit = useMemo(() => sessionMode !== 'RACE' ? undefined : calculateCautionPit({
+        yellowFlagState: gameState.yellowFlagState,
+        onLeadLap: Number(gameState.allVehicles.find(v => Number(v.is_player) === 1)?.laps_behind_leader ?? 0) === 0,
+        pitLoss: pitLossSeconds(telemetry.strategyEstPitTime),
+        lapsLeft: strategyData.totalLaps - telemetry.laps,
+        fuelCurrent: telemetry.fuel.current,
+        tankCapacity: telemetry.fuel.max || gameState.tankCapacity,
+        fuelCons: strategyData.activeFuelCons,
+        useVE: strategyData.activeVECons > 0,
+        veCurrent: telemetry.VE.VEcurrent,
+        veCons: strategyData.activeVECons
+    }), [sessionMode, gameState.yellowFlagState, gameState.allVehicles, gameState.tankCapacity, telemetry, strategyData]);
+
+    const rainCall = useMemo(() => {
+        const sessionDuration = gameState.raceDurationHours * 3600;
+        return calculateRainCall({
+            compound: String(telemetry.tireCompounds?.fl ?? ''),
+            trackWetness: gameState.trackWetness,
+            rainIntensity: gameState.rainIntensity,
+            forecast: gameState.weatherForecast,
+            elapsed: Math.max(0, sessionDuration - localRaceTime),
+            sessionDuration,
+            lapTime: strategyData.activeLapTime
+        });
+    }, [telemetry.tireCompounds, gameState.trackWetness, gameState.rainIntensity, gameState.weatherForecast,
+        gameState.raceDurationHours, localRaceTime, strategyData.activeLapTime]);
+
     const confirmPitStop = () => {
         if (pitCooldownRef.current) return;
         pitCooldownRef.current = true;
@@ -350,7 +381,7 @@ export const useRaceData = (teamId: string) => {
     };
 
     return {
-        gameState, syncUpdate, status, localRaceTime, localStintTime, strategyData,
+        gameState, syncUpdate, status, localRaceTime, localStintTime, strategyData, cautionPit, rainCall,
         confirmPitStop, undoPitStop, resetRace, CHAT_ID, isHypercar, isLMGT3, isLMP3, isLMP2ELMS,
         sessionMode,
         setManualFuelTarget, setManualVETarget, updateStintConfig, updateStintConfigBulk, saveTrackMap,

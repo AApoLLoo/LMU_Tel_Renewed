@@ -38,7 +38,7 @@ const TeamDashboard = ({ teamId }: { teamId: string }) => {
     const teamName = teamId.toUpperCase().replace('-', ' #');
 
     const {
-        gameState, syncUpdate, status, localRaceTime, localStintTime, strategyData,
+        gameState, syncUpdate, status, localRaceTime, localStintTime, strategyData, cautionPit, rainCall,
         confirmPitStop, undoPitStop, resetRace,
         isHypercar, isLMGT3,
         sessionMode,
@@ -402,6 +402,14 @@ const TeamDashboard = ({ teamId }: { teamId: string }) => {
                                     onUpdateStint={updateStintConfig}
                                     onUpdateStintBulk={updateStintConfigBulk}
                                     onUpdateNote={(idx, val) => syncUpdate({ stintNotes: { ...gameState.stintNotes, [idx]: val } })}
+                                    cautionPit={cautionPit}
+                                    rainCall={rainCall}
+                                    lapHistory={gameState.lapHistory}
+                                    activeDriverId={gameState.activeDriverId}
+                                    raceTimeRemaining={localRaceTime}
+                                    driverMinSeconds={gameState.driverMinSeconds}
+                                    driverMaxSeconds={gameState.driverMaxSeconds}
+                                    onChangeDriveLimits={(min, max) => syncUpdate({ driverMinSeconds: min, driverMaxSeconds: max })}
                                 />
                             </ErrorBoundary>
                         )}

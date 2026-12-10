@@ -1,6 +1,12 @@
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Timer, Activity, Fuel, ArrowUp, ArrowDown, Zap, Settings2 } from 'lucide-react';
-import type { StrategyData, TelemetryData, Driver, SessionMode, RestApiData } from '../../types';
+import type { StrategyData, TelemetryData, Driver, SessionMode, RestApiData, LapData } from '../../types';
+import type { CautionPitCall } from '../../engine/cautionPit';
+import type { RainCall } from '../../engine/rainCall';
+import CautionPitCard from './CautionPitCard';
+import RainCallCard from './RainCallCard';
+import DriveTimeCard from './DriveTimeCard';
+import TyreDegCard from './TyreDegCard';
 
 interface StrategyViewProps {
     strategyData: StrategyData;
@@ -12,6 +18,14 @@ interface StrategyViewProps {
     onUpdateStint: (...args: [number, string, unknown]) => void;
     onUpdateStintBulk?: (...args: [number, Record<string, unknown>]) => void;
     onUpdateNote: (...args: [number, string]) => void;
+    cautionPit?: CautionPitCall;
+    rainCall?: RainCall;
+    lapHistory: LapData[];
+    activeDriverId: number | string;
+    raceTimeRemaining: number;
+    driverMinSeconds: number;
+    driverMaxSeconds: number;
+    onChangeDriveLimits: (minSeconds: number, maxSeconds: number) => void;
 }
 
 type StrategyStintWithSource = StrategyData['stints'][number] & {
@@ -19,7 +33,9 @@ type StrategyStintWithSource = StrategyData['stints'][number] & {
 };
 
 const StrategyView: React.FC<StrategyViewProps> = ({
-                                                       strategyData, sessionMode, telemetry, restApiData, drivers, onUpdateStint, onUpdateStintBulk, onUpdateNote
+                                                       strategyData, sessionMode, telemetry, restApiData, drivers, onUpdateStint, onUpdateStintBulk, onUpdateNote,
+                                                       cautionPit, rainCall, lapHistory, activeDriverId, raceTimeRemaining,
+                                                       driverMinSeconds, driverMaxSeconds, onChangeDriveLimits
                                                    }) => {
     const { pitPrediction, fuelSaving, totalLaps, activeLapTime, activeVECons } = strategyData;
     const stints = strategyData.stints as StrategyStintWithSource[];
@@ -138,6 +154,9 @@ const StrategyView: React.FC<StrategyViewProps> = ({
                 {/* --- PANNEAU GAUCHE : PRÉDICTIONS & PIT INFO --- */}
                 <div className="w-80 shrink-0 border-r border-white/5 p-4 flex flex-col gap-4 overflow-y-auto bg-[#0b1018]">
 
+                    {/* 0. CAUTION: only during a full-course yellow */}
+                    {cautionPit && <CautionPitCard call={cautionPit} />}
+
                     {/* 1. TRAFIC PREDICTION */}
                     {pitPrediction && sessionMode === 'RACE' && (
                         <div className={`rounded-xl border p-4 flex flex-col gap-2 bg-gradient-to-br from-slate-900 to-slate-950 border-white/10 relative overflow-hidden group`}>
@@ -213,6 +232,8 @@ const StrategyView: React.FC<StrategyViewProps> = ({
                         );
                     })()}
 
+                    {rainCall && <RainCallCard call={rainCall} />}
+
                     {/* 2. NEXT STOP INFO */}
                     <div className="grid grid-cols-2 gap-2">
                         <div className="bg-slate-900 border border-white/5 rounded-lg p-3">
@@ -248,6 +269,17 @@ const StrategyView: React.FC<StrategyViewProps> = ({
                             </div>
                         </div>
                     )}
+
+                    {/* 4. DRIVERS AND TYRES */}
+                    <DriveTimeCard
+                        drivers={drivers}
+                        activeDriverId={activeDriverId}
+                        raceTimeRemaining={raceTimeRemaining}
+                        minSeconds={driverMinSeconds}
+                        maxSeconds={driverMaxSeconds}
+                        onChangeLimits={onChangeDriveLimits}
+                    />
+                    <TyreDegCard lapHistory={lapHistory} />
                 </div>
 
                 {/* --- PANNEAU CENTRAL : PLANIFICATEUR --- */}
