@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { User, Lock, LogIn, Shield, UserCheck, Key } from 'lucide-react';
 import Button from './ui/Button';
 import Badge from './ui/Badge';

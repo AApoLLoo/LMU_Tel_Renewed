@@ -1,19 +1,5 @@
-import React, { createContext, useState, useContext } from 'react';
-
-interface User {
-    id: number;
-    username: string;
-}
-
-interface AuthContextType {
-    user: User | null;
-    token: string | null;
-    login: (token: string, user: User) => void;
-    logout: () => void;
-    isAuthenticated: boolean;
-}
-
-const AuthContext = createContext<AuthContextType>(null!);
+import React, { useState } from 'react';
+import { AuthContext, type User } from './useAuth';
 
 // Saved session from a previous visit, read once at startup.
 const readStoredSession = (): { token: string | null; user: User | null } => {
@@ -52,5 +38,3 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         </AuthContext.Provider>
     );
 };
-
-export const useAuth = () => useContext(AuthContext);

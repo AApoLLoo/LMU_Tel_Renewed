@@ -59,20 +59,23 @@ const TeamDashboard = ({ teamId }: { teamId: string }) => {
     const [showIncidentModal, setShowIncidentModal] = useState(false);
     const [chatInput, setChatInput] = useState("");
     const [username] = useState("Engineer");
-    const [layoutPresetVersion, setLayoutPresetVersion] = useState(0);
 
     const activeTabs = useMemo(() => TABS_BY_SESSION[sessionMode] || TABS_BY_SESSION.UNKNOWN, [sessionMode]);
 
     const layoutStorageKey = `layout_preset_${teamId}_${sessionMode}`;
-    const layoutPreset = useMemo<'FOCUS' | 'BALANCED' | 'OVERVIEW'>(() => {
+    const savedLayoutPreset = useMemo<'FOCUS' | 'BALANCED' | 'OVERVIEW'>(() => {
         const saved = localStorage.getItem(layoutStorageKey);
         if (saved === 'FOCUS' || saved === 'BALANCED' || saved === 'OVERVIEW') return saved;
         return sessionMode === 'RACE' || sessionMode === 'QUALIFY' ? 'FOCUS' : 'OVERVIEW';
-    }, [layoutStorageKey, sessionMode, layoutPresetVersion]);
+    }, [layoutStorageKey, sessionMode]);
+    // Preset picked in this visit, remembered per storage key (team + session mode).
+    const [layoutPresetChoice, setLayoutPresetChoice] =
+        useState<{ key: string; preset: 'FOCUS' | 'BALANCED' | 'OVERVIEW' } | null>(null);
+    const layoutPreset = layoutPresetChoice?.key === layoutStorageKey ? layoutPresetChoice.preset : savedLayoutPreset;
 
     const setAndPersistLayoutPreset = (preset: 'FOCUS' | 'BALANCED' | 'OVERVIEW') => {
         localStorage.setItem(layoutStorageKey, preset);
-        setLayoutPresetVersion(v => v + 1);
+        setLayoutPresetChoice({ key: layoutStorageKey, preset });
     };
 
     const effectiveViewMode = activeTabs.includes(viewMode) ? viewMode : (activeTabs[0] || 'STRATEGY');

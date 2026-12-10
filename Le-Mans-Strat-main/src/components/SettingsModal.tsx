@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Save, Plus, Trash2, Car, Users, Crown, Shield, Download, Upload, RotateCcw, RefreshCw } from 'lucide-react';
 import type { GameState, Driver } from '../types';
 import Panel from './ui/Panel';
@@ -177,7 +177,7 @@ export default function SettingsModal({
         clearStrategyOnly();
     };
 
-    const loadLineupMembers = async () => {
+    const loadLineupMembers = useCallback(async () => {
         setMembersLoading(true);
         setMembersError('');
         const token = localStorage.getItem('token');
@@ -204,7 +204,7 @@ export default function SettingsModal({
         } finally {
             setMembersLoading(false);
         }
-    };
+    }, [teamId]);
 
     const updateTeamRole = async (userId: number, role: 'LEADER' | 'MEMBER') => {
         setUpdatingUserId(userId);
@@ -258,7 +258,7 @@ export default function SettingsModal({
         if (activeTab === 'ADMIN' && canAccessAdmin) {
             loadLineupMembers();
         }
-    }, [activeTab, canAccessAdmin]);
+    }, [activeTab, canAccessAdmin, loadLineupMembers]);
 
     return (
         <ModalShell

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Timer, Activity, Fuel, ArrowUp, ArrowDown, Zap, Settings2 } from 'lucide-react';
 import type { StrategyData, TelemetryData, Driver, SessionMode, RestApiData } from '../../types';
 
@@ -73,38 +73,39 @@ const StrategyView: React.FC<StrategyViewProps> = ({
         Object.entries(patch).forEach(([k, v]) => onUpdateStint(id, k, v));
     };
 
-    useEffect(() => {
-        if (selectedStintId === null) return;
-
+    // Keyboard shortcuts for the selected stint; reads the latest stints and handlers when a key is pressed.
+    const onStintShortcut = useEffectEvent((evt: KeyboardEvent) => {
         const selectedStint = stints.find((s) => s.id === selectedStintId);
         if (!selectedStint || selectedStint.isDone) return;
 
-        const onKeyDown = (evt: KeyboardEvent) => {
-            const target = evt.target as HTMLElement | null;
-            const tag = (target?.tagName || '').toUpperCase();
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+        const target = evt.target as HTMLElement | null;
+        const tag = (target?.tagName || '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
 
-            if (evt.key === 'ArrowUp') {
-                evt.preventDefault();
-                updateBulk(selectedStint.id, { laps: Math.min(100, (selectedStint.lapsCount || 1) + 1) });
-            } else if (evt.key === 'ArrowDown') {
-                evt.preventDefault();
-                updateBulk(selectedStint.id, { laps: Math.max(1, (selectedStint.lapsCount || 1) - 1) });
-            } else if (evt.key === '8') {
-                evt.preventDefault();
-                updateBulk(selectedStint.id, { fuelEnergyRatio: 0.8 });
-            } else if (evt.key === '0') {
-                evt.preventDefault();
-                updateBulk(selectedStint.id, { fuelEnergyRatio: 1.0 });
-            } else if (evt.key === '2') {
-                evt.preventDefault();
-                updateBulk(selectedStint.id, { fuelEnergyRatio: 1.2 });
-            }
-        };
+        if (evt.key === 'ArrowUp') {
+            evt.preventDefault();
+            updateBulk(selectedStint.id, { laps: Math.min(100, (selectedStint.lapsCount || 1) + 1) });
+        } else if (evt.key === 'ArrowDown') {
+            evt.preventDefault();
+            updateBulk(selectedStint.id, { laps: Math.max(1, (selectedStint.lapsCount || 1) - 1) });
+        } else if (evt.key === '8') {
+            evt.preventDefault();
+            updateBulk(selectedStint.id, { fuelEnergyRatio: 0.8 });
+        } else if (evt.key === '0') {
+            evt.preventDefault();
+            updateBulk(selectedStint.id, { fuelEnergyRatio: 1.0 });
+        } else if (evt.key === '2') {
+            evt.preventDefault();
+            updateBulk(selectedStint.id, { fuelEnergyRatio: 1.2 });
+        }
+    });
 
+    useEffect(() => {
+        if (selectedStintId === null) return;
+        const onKeyDown = (evt: KeyboardEvent) => onStintShortcut(evt);
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [selectedStintId, stints]);
+    }, [selectedStintId]);
 
     return (
         <div className="h-full bg-[#050a10] flex flex-col font-display text-white overflow-hidden">
