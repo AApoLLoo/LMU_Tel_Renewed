@@ -1,0 +1,21 @@
+COLORS = {
+    "bg": "#0A0E1A",
+    "bg_gradient": "#151B2E",
+    "card": "#1A2336",
+    "card_hover": "#212E47",
+    "accent": "#6366F1",
+    "accent_hover": "#4F46E5",
+    "accent_light": "#818CF8",
+    "success": "#10B981",
+    "success_hover": "#059669",
+    "danger": "#EF4444",
+    "danger_hover": "#DC2626",
+    "warning": "#F59E0B",
+    "warning_hover": "#D97706",
+    "debug": "#A855F7",
+    "debug_hover": "#9333EA",
+    "text": "#F8FAFC",
+    "text_dim": "#64748B",
+    "text_subdim": "#475569",
+    "border": "#334155"
+}
