@@ -10,7 +10,6 @@ interface SetupManagerViewProps {
     applyingSetupId: string | null;
     applyStatus: { type: 'success' | 'error'; message: string } | null;
     onRefresh: () => void;
-    // eslint-disable-next-line no-unused-vars
     onApply: (_setupId: string) => void;
     lastTestedEndpoints?: { list: string; load: string };
 }

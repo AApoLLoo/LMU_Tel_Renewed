@@ -18,7 +18,6 @@ import imgGt3 from '../assets/LMGT3-MERC.jpg';
 import { API_BASE_URL } from '../constants';
 const VPS_API_URL = API_BASE_URL;
 
-/* eslint-disable no-unused-vars, @typescript-eslint/no-unused-vars */
 
 const CATEGORIES = ["Hypercar", "LMP2", "LMP2 (ELMS)", "LMP3", "GT3"];
 

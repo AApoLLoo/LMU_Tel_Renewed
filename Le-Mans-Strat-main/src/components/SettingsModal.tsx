@@ -9,7 +9,6 @@ import { API_BASE_URL } from '../constants';
 
 type SettingsTab = 'DRIVERS' | 'RACE' | 'DATA' | 'ADMIN';
 
-/* eslint-disable no-unused-vars */
 interface SettingsModalProps {
     teamId: string;
     gameState: GameState;
@@ -24,7 +23,6 @@ interface SettingsModalProps {
     canManageLineup: boolean;
     canAccessAdmin: boolean;
 }
-/* eslint-enable no-unused-vars */
 
 const toSafeNumber = (value: unknown, fallback: number, min?: number, max?: number): number => {
     const n = Number(value);

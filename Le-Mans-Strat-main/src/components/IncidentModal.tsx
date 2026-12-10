@@ -4,13 +4,11 @@ import Button from './ui/Button';
 import Badge from './ui/Badge';
 import ModalShell, { MODAL_FIELD_CLASS } from './ui/ModalShell';
 
-/* eslint-disable no-unused-vars */
 interface IncidentModalProps {
     lap: number;
     onClose: () => void;
     onSave: (...args: [string]) => void;
 }
-/* eslint-enable no-unused-vars */
 
 const IncidentModal: React.FC<IncidentModalProps> = ({ lap, onClose, onSave }) => {
     const [text, setText] = useState('');

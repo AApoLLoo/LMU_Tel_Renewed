@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Timer, Activity, Fuel, ArrowUp, ArrowDown, Zap, Settings2 } from 'lucide-react';
 import type { StrategyData, TelemetryData, Driver, SessionMode, RestApiData } from '../../types';
 
-/* eslint-disable no-unused-vars */
 interface StrategyViewProps {
     strategyData: StrategyData;
     sessionMode: SessionMode;
@@ -14,7 +13,6 @@ interface StrategyViewProps {
     onUpdateStintBulk?: (...args: [number, Record<string, unknown>]) => void;
     onUpdateNote: (...args: [number, string]) => void;
 }
-/* eslint-enable no-unused-vars */
 
 type StrategyStintWithSource = StrategyData['stints'][number] & {
     driverSource?: 'config' | 'legacy' | 'auto';

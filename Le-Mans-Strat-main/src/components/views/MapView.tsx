@@ -22,6 +22,20 @@ interface MapViewProps {
     onSaveMap?: (points: MapPoint[]) => void;
 }
 
+type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
+
+// Grow-only union of two bounds: the map only ever zooms out, so it never jumps.
+const growBounds = (prev: Bounds | null, next: Bounds | null): Bounds | null => {
+    if (!next) return prev;
+    if (!prev) return next;
+    return {
+        minX: Math.min(prev.minX, next.minX),
+        maxX: Math.max(prev.maxX, next.maxX),
+        minZ: Math.min(prev.minZ, next.minZ),
+        maxZ: Math.max(prev.maxZ, next.maxZ),
+    };
+};
+
 const getTrackKey = (name?: string, length?: number) => {
     const safeName = (name || '').trim().toUpperCase();
     const safeLen = Math.round(Number(length || 0));
@@ -46,10 +60,11 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
     const seenSectorsRef = useRef<Set<number>>(new Set());
     const lastTrackKeyRef = useRef<string>(getTrackKey(trackName, trackLength));
     const localTrackRef = useRef<MapPoint[]>(localTrack);
-    localTrackRef.current = localTrack;
+    // Declared before the recording effect so it runs first in the same commit.
+    useEffect(() => { localTrackRef.current = localTrack; }, [localTrack]);
 
     // Stable bounds: grow-only policy to prevent map jumping
-    const stableBoundsRef = useRef<{ minX: number; maxX: number; minZ: number; maxZ: number } | null>(null);
+    const [stableBounds, setStableBounds] = useState<Bounds | null>(null);
 
     // --- RESET ON TRACK CHANGE ---
     useEffect(() => {
@@ -57,6 +72,8 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
         if (!currentTrackKey || currentTrackKey === lastTrackKeyRef.current) return;
         lastTrackKeyRef.current = currentTrackKey;
 
+        // One reset per track change, alongside the recorder refs below: an extra render here is intended.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setLocalTrack([]);
         setHasCrossedStart(false);
         setIsRecording(true);
@@ -65,7 +82,7 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
         lastSectorChangeTimeRef.current = 0;
         seenSectorsRef.current = new Set();
         lastPosRef.current = null;
-        stableBoundsRef.current = null;
+        setStableBounds(null);
         console.log(`Map: new track detected: ${currentTrackKey} -> Reset`);
     }, [trackName, trackLength]);
 
@@ -120,6 +137,9 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
         if (lapIncreased || sectorStartTransition || joiningMidRace) {
             if (!hasCrossedStart) {
                 console.log('Map: START LINE DETECTED');
+                // The recorder consumes the live telemetry stream (one sample per update, 2 Hz); its
+                // state lives in refs and the drawn track in state, so updating state here is intended.
+                // eslint-disable-next-line react-hooks/set-state-in-effect
                 setHasCrossedStart(true);
                 setLocalTrack([{ x: tracer.x, z: tracer.z, sector: currentSector === -1 ? 1 : currentSector }]);
                 lastPosRef.current = { x: tracer.x, z: tracer.z };
@@ -167,7 +187,7 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
             lastSectorChangeTimeRef.current = 0;
             seenSectorsRef.current = new Set();
             lastPosRef.current = null;
-            stableBoundsRef.current = null;
+            setStableBounds(null);
             if (onSaveMap) onSaveMap([]);
         }
     };
@@ -203,22 +223,14 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
         };
     }, [activeTrack, vehicles]);
 
-    // Apply grow-only policy
-    useEffect(() => {
-        if (!rawBounds) return;
-        const prev = stableBoundsRef.current;
-        if (!prev) {
-            stableBoundsRef.current = { ...rawBounds };
-            return;
-        }
-        // Only expand, never shrink
-        stableBoundsRef.current = {
-            minX: Math.min(prev.minX, rawBounds.minX),
-            maxX: Math.max(prev.maxX, rawBounds.maxX),
-            minZ: Math.min(prev.minZ, rawBounds.minZ),
-            maxZ: Math.max(prev.maxZ, rawBounds.maxZ),
-        };
-    }, [rawBounds]);
+    // Apply grow-only policy while rendering (React's "adjust state when an input changes" pattern),
+    // so the bounds used below are never one render behind.
+    const [prevRawBounds, setPrevRawBounds] = useState(rawBounds);
+    if (rawBounds !== prevRawBounds) {
+        setPrevRawBounds(rawBounds);
+        setStableBounds(prev => growBounds(prev, rawBounds));
+    }
+    const currentStableBounds = stableBounds ?? rawBounds; // React re-renders at once after the setState above
 
     // Compute final bounds: if track is loaded, freeze them from track points only
     const bounds = useMemo(() => {
@@ -236,8 +248,8 @@ const MapView: React.FC<MapViewProps> = ({ vehicles = [], savedMap = [], onSaveM
             const pad = Math.max(rawW, rawH) * MAP_PADDING;
             return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
         }
-        return stableBoundsRef.current;
-    }, [isMapLoaded, activeTrack]);
+        return currentStableBounds;
+    }, [isMapLoaded, activeTrack, currentStableBounds]);
 
     const project = useCallback((x: number, z: number) => {
         if (!bounds) return { x: 0, y: 0 };

@@ -11,7 +11,6 @@ interface ChannelConfig {
     color: string;
     category: string;
     unit?: string;
-    // eslint-disable-next-line no-unused-vars
     dataKey: string | ((...args: any[]) => number);
     yAxisId: string;
     domain?: [number | string, number | string];

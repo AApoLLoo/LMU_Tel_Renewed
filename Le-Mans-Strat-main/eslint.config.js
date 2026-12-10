@@ -32,6 +32,9 @@ export default [
       ...tseslint.configs.recommendedTypeChecked.rules,
       ...reactHooks.configs['recommended-latest'].rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      // The base rule misreads TS (e.g. parameter names in function types); the TS rule below replaces it.
+      // (tseslint.configs.recommended is an array, so spreading its .rules above adds nothing.)
+      'no-unused-vars': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
