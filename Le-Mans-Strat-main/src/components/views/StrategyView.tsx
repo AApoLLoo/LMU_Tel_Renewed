@@ -21,7 +21,7 @@ type StrategyStintWithSource = StrategyData['stints'][number] & {
 const StrategyView: React.FC<StrategyViewProps> = ({
                                                        strategyData, sessionMode, telemetry, restApiData, drivers, onUpdateStint, onUpdateStintBulk, onUpdateNote
                                                    }) => {
-    const { pitPrediction, totalLaps, activeLapTime, activeVECons } = strategyData;
+    const { pitPrediction, fuelSaving, totalLaps, activeLapTime, activeVECons } = strategyData;
     const stints = strategyData.stints as StrategyStintWithSource[];
     const [showDriverSource, setShowDriverSource] = useState(false);
     const [selectedStintId, setSelectedStintId] = useState<number | null>(null);
@@ -175,6 +175,43 @@ const StrategyView: React.FC<StrategyViewProps> = ({
                             </div>
                         </div>
                     )}
+
+                    {/* 1b. ONE STOP LESS: consumption to aim for */}
+                    {fuelSaving && sessionMode === 'RACE' && (() => {
+                        // ponytail: fixed effort bands, tune per car once real stints are logged
+                        const effort = fuelSaving.savePct <= 3 ? { label: 'EASY', cls: 'bg-emerald-500/20 text-emerald-400' }
+                            : fuelSaving.savePct <= 8 ? { label: 'HARD', cls: 'bg-yellow-500/20 text-yellow-400' }
+                                : { label: 'TOO MUCH', cls: 'bg-red-500/20 text-red-400' };
+                        const row = (label: string, cons: number, target: number | null, unit: string, digits: number) => target !== null && (
+                            <div className="flex justify-between text-slate-400">
+                                <span>{label}</span>
+                                <span className="font-mono">
+                                    {cons.toFixed(digits)} → <span className="text-white font-bold">{target.toFixed(digits)}</span> {unit}
+                                    <span className="text-amber-400"> (−{(cons - target).toFixed(digits)})</span>
+                                </span>
+                            </div>
+                        );
+                        return (
+                            <div className="rounded-xl border border-white/10 p-4 flex flex-col gap-2 bg-gradient-to-br from-slate-900 to-slate-950">
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <h2 className="text-[10px] font-bold uppercase tracking-widest text-indigo-400">One stop less</h2>
+                                        <div className="text-2xl font-black mt-1 text-emerald-400">+{fuelSaving.timeGain.toFixed(0)} s</div>
+                                        <div className="text-[11px] font-bold text-slate-500">
+                                            {fuelSaving.stopsRemaining} → {fuelSaving.stopsRemaining - 1} stops · {fuelSaving.lapsLeft} laps left
+                                        </div>
+                                    </div>
+                                    <div className={`px-2 py-1 rounded text-xs font-bold ${effort.cls}`}>
+                                        {effort.label} · −{fuelSaving.savePct.toFixed(1)}%
+                                    </div>
+                                </div>
+                                <div className="flex flex-col gap-1 mt-1 text-xs font-medium">
+                                    {row('Fuel', fuelSaving.fuelCons, fuelSaving.fuelTarget, 'L/lap', 2)}
+                                    {row('Energy', fuelSaving.veCons, fuelSaving.veTarget, '%/lap', 1)}
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* 2. NEXT STOP INFO */}
                     <div className="grid grid-cols-2 gap-2">

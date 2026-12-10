@@ -181,6 +181,17 @@ export interface StrategyData {
     pitStopsRemaining: number;
     targetFuelCons: number;
     targetVECons: number;
+    // One stop fewer: consumption per lap to aim for (null = that resource already fits).
+    fuelSaving?: {
+        stopsRemaining: number;
+        lapsLeft: number;
+        fuelCons: number;
+        fuelTarget: number | null;
+        veCons: number;
+        veTarget: number | null;
+        savePct: number; // % of current consumption to save, worst of fuel and energy
+        timeGain: number; // s, one pit stop avoided
+    };
     pitPrediction?: {
         predictedPosition: number;
         predictedClassPosition: number;

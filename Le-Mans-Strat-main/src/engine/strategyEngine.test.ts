@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateStrategy, type StrategyInput } from './strategyEngine';
+import { calculateFuelSaving, calculateStrategy, type StrategyInput } from './strategyEngine';
 import type { RawVehicle } from '../types';
 
 const baseInput = (overrides: Partial<StrategyInput> = {}): StrategyInput => ({
@@ -143,5 +143,32 @@ describe('calculateStrategy: pit prediction', () => {
 
     it('predicts nothing when my car is not in the timing', () => {
         expect(calculateStrategy(baseInput({ allVehicles: [car(1, 0)] })).pitPrediction).toBeUndefined();
+    });
+});
+
+describe('calculateFuelSaving', () => {
+    const base = { lapsLeft: 40, fuelCurrent: 32, tankCapacity: 90, fuelCons: 3.1, useVE: false, veCurrent: 0, veCons: 0, pitLoss: 90 };
+
+    it('finds the fuel per lap that drops one stop', () => {
+        // Needs 40 × 3.1 = 124 L, has 32 → 92 L to add → 2 stops. One stop: (32 + 90) / 40 = 3.05 L/lap.
+        const s = calculateFuelSaving(base)!;
+        expect(s.stopsRemaining).toBe(2);
+        expect(s.fuelTarget).toBeCloseTo(3.05);
+        expect(s.veTarget).toBeNull();
+        expect(s.savePct).toBeCloseTo((1 - 3.05 / 3.1) * 100);
+        expect(s.timeGain).toBe(90);
+    });
+
+    it('only asks to save the resource that sets the stop count', () => {
+        // Energy: 30 × 8 = 240 %, has 50 → 2 stops. Fuel: 30 × 3 = 90 L, has 60 → 1 stop, already fits.
+        const s = calculateFuelSaving({ ...base, lapsLeft: 30, fuelCurrent: 60, fuelCons: 3, useVE: true, veCurrent: 50, veCons: 8 })!;
+        expect(s.stopsRemaining).toBe(2);
+        expect(s.fuelTarget).toBeNull();
+        expect(s.veTarget).toBeCloseTo(5); // (50 + 100) / 30
+        expect(s.savePct).toBeCloseTo(37.5);
+    });
+
+    it('returns nothing when the car already reaches the flag', () => {
+        expect(calculateFuelSaving({ ...base, lapsLeft: 10, fuelCurrent: 40 })).toBeUndefined();
     });
 });

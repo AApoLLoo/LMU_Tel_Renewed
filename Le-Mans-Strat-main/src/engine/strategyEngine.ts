@@ -42,6 +42,7 @@ export interface StrategyInput {
     // Vehicles for pit prediction
     allVehicles: RawVehicle[];
     trackLength?: number; // m, enables the exact pit-exit prediction
+    veCurrent?: number; // % of virtual energy left in the car
 }
 
 type ComputedStint = Stint & {
@@ -61,7 +62,8 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
         manualFuelTarget, manualVETarget,
         isHypercar,
         allVehicles,
-        trackLength = 0
+        trackLength = 0,
+        veCurrent = 0
     } = input;
 
     // 1. CIBLES DE COURSE
@@ -201,6 +203,15 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     // --- PRÉDICTION TRAFIC ---
     const pitPrediction = calculatePitPrediction(allVehicles, strategyEstPitTime, trackLength, avgLapTimeSeconds);
 
+    const fuelSaving = isRaceSession
+        ? calculateFuelSaving({
+            lapsLeft: totalLapsTarget - currentLap,
+            fuelCurrent, tankCapacity, fuelCons: activeFuelCons,
+            useVE, veCurrent, veCons: activeVECons,
+            pitLoss: pitLossSeconds(strategyEstPitTime)
+        })
+        : undefined;
+
     return {
         stints,
         totalLaps: totalLapsTarget,
@@ -211,7 +222,51 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
         pitStopsRemaining: Math.max(0, stints.length - 1 - currentStintIndex),
         targetFuelCons: manualFuelTarget ?? activeFuelCons,
         targetVECons: useVE ? (manualVETarget ?? activeVECons) : 0,
-        pitPrediction
+        pitPrediction,
+        fuelSaving
+    };
+}
+
+// Time lost by one stop: pit lane plus the stop LMU estimates (default when it has none).
+const pitLossSeconds = (strategyEstPitTime: number) =>
+    PIT_LANE_LOSS + (strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME);
+
+// Consumption per lap that finishes the race with one stop fewer. Fuel and virtual energy are checked
+// apart (each refills to full at a stop); the one needing more stops decides.
+export function calculateFuelSaving(p: {
+    lapsLeft: number;
+    fuelCurrent: number; tankCapacity: number; fuelCons: number;
+    useVE: boolean; veCurrent: number; veCons: number;
+    pitLoss: number;
+}) {
+    if (p.lapsLeft <= 0 || p.fuelCurrent <= 0 || p.fuelCons <= 0) return undefined;
+    const useVE = p.useVE && p.veCons > 0 && p.veCurrent > 0;
+
+    const stopsFor = (current: number, capacity: number, cons: number) =>
+        Math.max(0, Math.ceil((p.lapsLeft * cons - current) / capacity));
+    const fuelStops = stopsFor(p.fuelCurrent, p.tankCapacity, p.fuelCons);
+    const veStops = useVE ? stopsFor(p.veCurrent, 100, p.veCons) : 0;
+    const stops = Math.max(fuelStops, veStops);
+    if (stops === 0) return undefined; // already goes to the flag
+
+    // Only a resource that needs all `stops` has to be saved; the other already fits in one stop fewer.
+    const targetFor = (current: number, capacity: number) => (current + (stops - 1) * capacity) / p.lapsLeft;
+    const fuelTarget = fuelStops === stops ? targetFor(p.fuelCurrent, p.tankCapacity) : null;
+    const veTarget = useVE && veStops === stops ? targetFor(p.veCurrent, 100) : null;
+    const savePct = Math.max(
+        fuelTarget !== null ? (1 - fuelTarget / p.fuelCons) * 100 : 0,
+        veTarget !== null ? (1 - veTarget / p.veCons) * 100 : 0
+    );
+
+    return {
+        stopsRemaining: stops,
+        lapsLeft: p.lapsLeft,
+        fuelCons: p.fuelCons,
+        fuelTarget,
+        veCons: p.veCons,
+        veTarget,
+        savePct,
+        timeGain: p.pitLoss
     };
 }
 
@@ -221,8 +276,7 @@ function calculatePitPrediction(
     trackLength: number,
     myLapTime: number
 ) {
-    const stationaryTime = strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME;
-    const totalPitLoss = PIT_LANE_LOSS + stationaryTime;
+    const totalPitLoss = pitLossSeconds(strategyEstPitTime);
 
     const me = allVehicles.find(v => Number(v.is_player) === 1);
     if (!me) return undefined;

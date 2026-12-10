@@ -274,7 +274,8 @@ export const useRaceData = (teamId: string) => {
             isHypercar,
             isLMGT3,
             allVehicles: gameState.allVehicles,
-            trackLength: gameState.trackLength
+            trackLength: gameState.trackLength,
+            veCurrent: veStats.VEcurrent
         });
     }, [
         gameState.telemetry.laps, gameState.telemetry.fuel, gameState.telemetry.VE,
