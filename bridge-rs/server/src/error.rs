@@ -10,6 +10,9 @@ pub enum ApiError {
     BadRequest(String),
     #[error("Connexion requise")]
     Unauthorized,
+    /// Same text for an unknown user and a wrong password.
+    #[error("Pseudo ou mot de passe incorrect")]
+    BadLogin,
     #[error("Accès refusé")]
     Forbidden,
     #[error("Introuvable")]
@@ -28,7 +31,7 @@ impl ApiError {
     fn status(&self) -> StatusCode {
         match self {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::Unauthorized | ApiError::BadLogin => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden => StatusCode::FORBIDDEN,
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::Conflict(_) => StatusCode::CONFLICT,

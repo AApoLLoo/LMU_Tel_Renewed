@@ -1,9 +1,12 @@
 //! FBT team server: receives the bridges, owns each team's race state, serves the site.
 
+pub mod client_ip;
+pub mod auth;
 pub mod cloudflare;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod http;
 
 use axum::Router;
 use axum::http::{HeaderValue, Method, header};
@@ -23,6 +26,7 @@ pub const BODY_LIMIT: usize = 256 * 1024;
 pub struct AppState {
     pub db: PgPool,
     pub config: Arc<Config>,
+    pub limiter: Arc<client_ip::LoginLimiter>,
 }
 
 async fn health(State(s): State<AppState>) -> (axum::http::StatusCode, Json<serde_json::Value>) {
@@ -43,6 +47,7 @@ pub fn router(state: AppState) -> Router {
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
     Router::new()
         .route("/health", get(health))
+        .merge(http::accounts::routes())
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(cors)
         .with_state(state)
@@ -54,7 +59,7 @@ pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::J
     let db = db::connect(&config.database_url).await?;
     let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
     let addr = listener.local_addr()?;
-    let state = AppState { db, config: Arc::new(config) };
+    let state = AppState { db, config: Arc::new(config), limiter: Arc::default() };
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {

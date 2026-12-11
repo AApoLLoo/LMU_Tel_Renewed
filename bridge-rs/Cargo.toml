@@ -12,3 +12,9 @@ license = "UNLICENSED"
 lto = true
 codegen-units = 1
 strip = true
+
+# argon2 is unusably slow unoptimized: keep it fast in debug builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
