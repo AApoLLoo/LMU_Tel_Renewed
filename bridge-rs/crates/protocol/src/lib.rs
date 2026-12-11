@@ -1,0 +1,28 @@
+//! Messages exchanged between the bridge, the server and the site. Single source of truth;
+//! TypeScript types are generated into `bindings/`.
+//!
+//! Units: seconds, km/h, °C, kPa, litres, metres; virtual energy and wear as fractions 0–1.
+//! Wheels are `[FL, FR, RL, RR]`. A missing or non-finite value is `null`, never 0.
+
+pub mod bridge;
+pub mod lap;
+pub mod server;
+pub mod units;
+
+pub use bridge::*;
+pub use lap::*;
+pub use server::*;
+pub use units::*;
+
+pub const PROTOCOL_VERSION: u16 = 1;
+
+#[cfg(test)]
+mod tests;
+
+/// Writes the TypeScript bindings of every message (and the types they use) into `dir`.
+pub fn export_all(dir: &std::path::Path) {
+    use ts_rs::TS;
+    BridgeMessage::export_all_to(dir).expect("export BridgeMessage");
+    ServerMessage::export_all_to(dir).expect("export ServerMessage");
+    LapUpload::export_all_to(dir).expect("export LapUpload");
+}

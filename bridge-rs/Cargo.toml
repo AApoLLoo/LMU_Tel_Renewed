@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lmu-reader"]
+members = ["crates/lmu-reader", "crates/protocol"]
 
 [workspace.package]
 edition = "2024"
