@@ -1,0 +1,31 @@
+import * as f from './format'
+
+test('examples', () => {
+  expect(f.lapTime(100.323)).toBe('1:40.323')
+  expect(f.lapTime(59.9996)).toBe('1:00.000')
+  expect(f.gap(2.4)).toBe('+2.4')
+  expect(f.gap(-0.8)).toBe('-0.8')
+  expect(f.duration(3600 * 5 + 190)).toBe('5 h 03')
+  expect(f.duration(12 * 60 + 5)).toBe('12 min 05')
+  expect(f.duration(42)).toBe('42 s')
+  expect(f.duration(-3)).toBe('0 s')
+  expect(f.clock(5 * 3600 + 3 * 60 + 12)).toBe('05:03:12')
+  expect(f.liters(12.4)).toBe('12.4 L')
+  expect(f.liters(12.44, 2)).toBe('12.44 L')
+  expect(f.percent(78)).toBe('78 %')
+  expect(f.fraction(0.78)).toBe('78 %')
+  expect(f.fraction(0.784, 1)).toBe('78.4 %')
+  expect(f.celsius(92)).toBe('92 °C')
+  expect(f.kpa(172)).toBe('172 kPa')
+  expect(f.seconds(62)).toBe('62.0 s')
+})
+
+test('missing values wait', () => {
+  const all = [f.lapTime, f.gap, f.duration, f.clock, f.liters, f.percent, f.fraction, f.celsius, f.kpa, f.seconds]
+  for (const fn of all) {
+    for (const v of [null, undefined, NaN, Infinity, -Infinity]) {
+      expect(fn(v)).toBe(f.WAITING)
+    }
+  }
+  expect(f.WAITING).toBe('—')
+})
