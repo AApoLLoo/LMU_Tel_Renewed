@@ -29,3 +29,8 @@ test('missing values wait', () => {
   }
   expect(f.WAITING).toBe('—')
 })
+
+test('speed_in_kmh', () => {
+  expect(f.kmh(287.6)).toBe('288 km/h')
+  expect(f.kmh(null)).toBe(f.WAITING)
+})
