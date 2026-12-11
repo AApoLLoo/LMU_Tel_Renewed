@@ -1,26 +1,18 @@
 // Left column: who drives, who is next, and what the next stop needs.
 import { useMemo } from 'react'
 import { fraction, liters, seconds, WAITING } from '../format'
-import { fuelToAdd, pitTimeSeconds, strategyInputs } from '../engine/inputs'
+import { nextStopFuel, pitTimeSeconds, strategyInputs } from '../engine/inputs'
 import { calculateStrategy } from '../engine/strategyEngine'
-import { useLive } from '../live/useLive'
+import { useSampled } from '../live/useLive'
 import { parsePlan } from '../strategy/plan'
 import { Card } from '../ui/Card'
+import { Stat } from '../ui/Stat'
 import { useDashboard } from './context'
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded border border-white/5 bg-slate-900/70 p-2">
-      <div className="text-xs text-slate-400">{label}</div>
-      <div className="font-mono text-lg font-bold text-white">{value}</div>
-    </div>
-  )
-}
 
 export function DriverColumn() {
   const { store, team, members } = useDashboard()
-  // shortcut: reads the whole state, so it re-renders on every car packet (20 Hz); split by slice if it shows in profiling
-  const state = useLive(store, (s) => s)
+  const state = useSampled(store)
   const plan = useMemo(() => parsePlan(state.strategy.plan), [state.strategy.plan])
   const input = strategyInputs(state, plan, { carCategory: team.carCategory, members })
   const strategy = input ? calculateStrategy(input) : null
@@ -28,7 +20,7 @@ export function DriverColumn() {
   const next = strategy?.stints.find((s) => s.isNext)
   const me = state.field?.vehicles.find((v) => v.is_player)
   const presence = state.presence.find((p) => p.user === state.activeDriver)
-  const pitFuel = next ? fuelToAdd(plan, state.car, next.id) : null
+  const pitFuel = next && strategy ? nextStopFuel(plan, state.car, next, strategy.activeFuelCons) : null
 
   return (
     <div className="flex flex-col gap-3">

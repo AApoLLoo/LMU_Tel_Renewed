@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useNow } from '../useNow'
 import { indicatorText, type Tone } from './indicator'
 import { useLive } from '../live/useLive'
 import { useDashboard } from './context'
@@ -17,11 +17,7 @@ export function ConnectionIndicator() {
   const lastDataAt = useLive(store, (s) => s.lastDataAt)
   const activeDriver = useLive(store, (s) => s.activeDriver)
   const presence = useLive(store, (s) => s.presence)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(t)
-  }, [])
+  const now = useNow(500)
   const { tone, text } = indicatorText({ status, lastDataAt, activeDriver, presence }, now)
   return (
     <div role="status" className="flex items-center gap-2 text-sm font-bold text-slate-200">

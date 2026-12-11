@@ -153,3 +153,14 @@ export function driveInputs(s: LiveState, plan: RacePlan, team: TeamInfo): Drive
     maxSeconds: plan.race.drive_max_s,
   }
 }
+
+/**
+ * Litres to add at the next stop: the stint's plan setting if it has one, else what its planned
+ * laps burn; never more than the room left in the tank.
+ */
+export function nextStopFuel(plan: RacePlan, car: Car | null, next: { id: number; lapsCount: number }, fuelPerLap: number): number | null {
+  const configured = fuelToAdd(plan, car, next.id)
+  if (configured !== null || car?.fuel_l == null) return configured
+  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - car.fuel_l)
+  return Math.min(room, Math.max(0, next.lapsCount * fuelPerLap))
+}

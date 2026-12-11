@@ -2,7 +2,7 @@ import type { Car, Env, Snapshot } from '../protocol'
 import { DEMO_MEMBERS, DEMO_PLAN, demoSnapshot } from '../live/demo'
 import { createLiveStore, type LiveState } from '../live/store'
 import { DEFAULT_PLAN, setStint } from '../strategy/plan'
-import { cautionInputs, driveInputs, fuelToAdd, pitTimeSeconds, rainInputs, strategyInputs, vePercent } from './inputs'
+import { cautionInputs, driveInputs, fuelToAdd, nextStopFuel, pitTimeSeconds, rainInputs, strategyInputs, vePercent } from './inputs'
 import { calculateStrategy } from './strategyEngine'
 
 const team = { carCategory: 'Hypercar', members: DEMO_MEMBERS.map((m) => m.username) }
@@ -75,4 +75,12 @@ test('no_nan_with_empty_laps', () => {
   expect(hasNaN(cautionInputs(s, DEFAULT_PLAN, team))).toBe(false)
   expect(hasNaN(rainInputs(s))).toBe(false)
   expect(hasNaN(driveInputs(s, DEFAULT_PLAN, team))).toBe(false)
+})
+
+test('next_stop_fuel_from_laps_or_plan', () => {
+  const car = { fuel_l: 30, fuel_capacity_l: 90 } as Car
+  expect(nextStopFuel(DEFAULT_PLAN, car, { id: 2, lapsCount: 10 }, 3)).toBe(30)
+  expect(nextStopFuel(DEFAULT_PLAN, car, { id: 2, lapsCount: 40 }, 3)).toBe(60)
+  expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 'FULL' }), car, { id: 2, lapsCount: 10 }, 3)).toBe(60)
+  expect(nextStopFuel(DEFAULT_PLAN, null, { id: 2, lapsCount: 10 }, 3)).toBeNull()
 })
