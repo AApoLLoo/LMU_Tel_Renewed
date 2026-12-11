@@ -12,6 +12,21 @@ struct Cli {
 enum Command {
     /// Lance le serveur (par défaut).
     Serve,
+    /// Administration des comptes.
+    Admin {
+        #[command(subcommand)]
+        action: Admin,
+    },
+}
+
+#[derive(Subcommand)]
+enum Admin {
+    /// Donne le rôle d'admin global à un compte.
+    Grant { username: String },
+    /// Retire le rôle d'admin global.
+    Revoke { username: String },
+    /// Remplace le mot de passe d'un compte par un mot de passe temporaire, affiché.
+    ResetPassword { username: String },
 }
 
 #[tokio::main]
@@ -22,7 +37,23 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let cli = Cli::parse();
     let config = Config::from_env()?;
-    match cli.command.unwrap_or(Command::Serve) {
-        Command::Serve => fbt_server::serve(config).await,
+    let Some(Command::Admin { action }) = cli.command else {
+        return fbt_server::serve(config).await;
+    };
+    let db = fbt_server::db::connect(&config.database_url).await?;
+    let result = match action {
+        Admin::Grant { username } => fbt_server::cli::grant(&db, &username).await.map(|_| format!("{username} est maintenant admin")),
+        Admin::Revoke { username } => fbt_server::cli::revoke(&db, &username).await.map(|_| format!("{username} n'est plus admin")),
+        Admin::ResetPassword { username } => fbt_server::cli::reset_password(&db, &username).await.map(|p| format!("Mot de passe temporaire de {username} : {p}")),
+    };
+    match result {
+        Ok(msg) => {
+            println!("{msg}");
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }

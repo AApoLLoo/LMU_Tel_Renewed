@@ -101,3 +101,36 @@ impl Drop for TestApp {
         self.server.abort();
     }
 }
+
+/// Status and JSON body (Null when empty).
+pub async fn call(app: &TestApp, method: &str, path: &str, token: Option<&str>, body: Option<serde_json::Value>) -> (u16, serde_json::Value) {
+    let mut req = app.http().request(method.parse().unwrap(), format!("{}{path}", app.base));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let r = req.send().await.unwrap();
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(serde_json::Value::Null))
+}
+
+/// Registers `name` (password "motdepasse") and returns its token.
+pub async fn register(app: &TestApp, name: &str) -> String {
+    let (s, v) = call(app, "POST", "/api/auth/register", None, Some(serde_json::json!({"username": name, "password": "motdepasse"}))).await;
+    assert_eq!(s, 201, "register {name}: {v}");
+    v["token"].as_str().unwrap().to_string()
+}
+
+/// Creates team `id` with `token` as leader.
+pub async fn create_team(app: &TestApp, token: &str, id: &str, password: Option<&str>) {
+    let (s, v) = call(app, "POST", "/api/teams", Some(token), Some(serde_json::json!({"id": id, "car_category": "Hypercar", "password": password}))).await;
+    assert_eq!(s, 201, "create team {id}: {v}");
+}
+
+/// Makes `name` join team `id`.
+pub async fn join(app: &TestApp, token: &str, id: &str) {
+    let (s, v) = call(app, "POST", &format!("/api/teams/{id}/join"), Some(token), Some(serde_json::json!({}))).await;
+    assert_eq!(s, 200, "join {id}: {v}");
+}

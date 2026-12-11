@@ -2,11 +2,13 @@
 
 pub mod client_ip;
 pub mod auth;
+pub mod cli;
 pub mod cloudflare;
 pub mod config;
 pub mod db;
 pub mod error;
 pub mod http;
+pub mod teams;
 
 use axum::Router;
 use axum::http::{HeaderValue, Method, header};
@@ -48,6 +50,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .merge(http::accounts::routes())
+        .merge(http::teams::routes())
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(cors)
         .with_state(state)
