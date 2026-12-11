@@ -4,8 +4,10 @@ use crate::AppState;
 use crate::auth::{self, AuthUser};
 use crate::error::{ApiError, ApiResult};
 use crate::teams::{can_manage, can_read, membership, parse_role, role_str, valid_team_id};
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use crate::client_ip::client_ip;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use std::net::SocketAddr;
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use protocol::TeamRole;
@@ -52,7 +54,14 @@ struct JoinBody {
     password: Option<String>,
 }
 
-async fn join(State(s): State<AppState>, user: AuthUser, Path(id): Path<String>, Json(b): Json<JoinBody>) -> ApiResult<Response> {
+async fn join(
+    State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(b): Json<JoinBody>,
+) -> ApiResult<Response> {
     let team: Option<(Option<String>,)> = sqlx::query_as("SELECT password_hash FROM teams WHERE id = $1").bind(&id).fetch_optional(&s.db).await?;
     let (hash,) = team.ok_or(ApiError::NotFound)?;
     if membership(&s.db, &id, user.id).await?.is_some() {
@@ -62,6 +71,10 @@ async fn join(State(s): State<AppState>, user: AuthUser, Path(id): Path<String>,
         let Some(password) = b.password.filter(|p| !p.is_empty()) else {
             return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "Mot de passe d'équipe requis", "require_password": true }))).into_response());
         };
+        // Same budget as logins: a team password must not be guessable by brute force.
+        if !s.limiter.check(client_ip(s.config.proxy_mode, &s.config.cloudflare_ranges, peer, &headers), std::time::Instant::now()) {
+            return Err(ApiError::TooManyRequests);
+        }
         let ok = tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash)).await.map_err(|e| ApiError::Internal(e.into()))?;
         if !ok {
             return Err(ApiError::Forbidden);
@@ -158,6 +171,7 @@ async fn remove_member(State(s): State<AppState>, user: AuthUser, Path((id, user
     }
     sqlx::query("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2").bind(&id).bind(uid).execute(&mut *tx).await?;
     tx.commit().await?;
+    s.hub.kick(&id, &username).await;
     Ok(ok_json())
 }
 

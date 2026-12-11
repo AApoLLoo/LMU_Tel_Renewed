@@ -55,6 +55,7 @@ enum TeamCmd {
     SiteLeave { conn: ConnId },
     StrategyEdit { user: String, base_version: i64, plan: serde_json::Value, reply: oneshot::Sender<Result<StrategyDoc, EditError>> },
     Chat { user: String, text: String, reply: oneshot::Sender<Result<(), String>> },
+    Kick { user: String },
     Stop,
 }
 
@@ -103,6 +104,14 @@ impl Hub {
         let tx = self.inner.teams.lock().unwrap().remove(team_id);
         if let Some(tx) = tx {
             let _ = tx.send(TeamCmd::Stop).await;
+        }
+    }
+
+    /// For a member removed from the team: closes their bridges and screens (no task started).
+    pub async fn kick(&self, team_id: &str, user: &str) {
+        let tx = self.inner.teams.lock().unwrap().get(team_id).cloned();
+        if let Some(tx) = tx {
+            let _ = tx.send(TeamCmd::Kick { user: user.to_owned() }).await;
         }
     }
 }
@@ -182,6 +191,7 @@ struct BridgeConn {
 }
 
 struct SiteConn {
+    user: String,
     out: SiteOut,
 }
 
@@ -226,8 +236,11 @@ impl TeamTask {
     }
 
     async fn run(mut self, mut rx: mpsc::Receiver<TeamCmd>, me: mpsc::WeakSender<TeamCmd>) {
+        // Serving an empty state would let an edit overwrite the stored strategy: refuse clients
+        // instead (their channels close, they reconnect and a fresh task tries again).
         if let Err(e) = self.load().await {
             tracing::error!(team = %self.team_id, "loading team state failed: {e}");
+            return;
         }
         let mut tick = tokio::time::interval(self.timings.tick);
         let mut idle_since: Option<Instant> = None;
@@ -341,7 +354,7 @@ impl TeamTask {
                 let conn = self.conn_id();
                 let _ = out.car.send_replace(self.car.clone());
                 let _ = out.field.send_replace(self.field.clone());
-                self.sites.insert(conn, SiteConn { out });
+                self.sites.insert(conn, SiteConn { user, out });
                 let _ = reply.send((conn, self.snapshot()));
             }
             TeamCmd::SiteLeave { conn } => {
@@ -353,7 +366,22 @@ impl TeamTask {
             TeamCmd::Chat { user, text, reply } => {
                 let _ = reply.send(self.chat(user, text).await);
             }
+            TeamCmd::Kick { user } => self.kick(&user).await,
             TeamCmd::Stop => {}
+        }
+    }
+
+    /// Drops every connection of `user` (account names are unique case-insensitively).
+    async fn kick(&mut self, user: &str) {
+        let user = user.to_lowercase();
+        let Some(name) = self.accounts.keys().chain(self.sites.values().map(|s| &s.user)).find(|n| n.to_lowercase() == user).cloned() else {
+            return;
+        };
+        self.bridges.retain(|_, b| b.user != name);
+        self.sites.retain(|_, s| s.user != name);
+        if self.accounts.remove(&name).is_some() {
+            let changes = self.state.remove_user(&name);
+            self.apply(changes).await;
         }
     }
 
@@ -383,7 +411,7 @@ impl TeamTask {
         let changes = match msg {
             BridgeMessage::Hello(_) => return,
             BridgeMessage::Presence(p) => self.state.presence(&user, &p, now_ms()),
-            BridgeMessage::SessionStarted(s) => self.state.session_started(&user, &s, now_ms()),
+            BridgeMessage::SessionStarted(s) => self.state.session_started(&user, &s),
             BridgeMessage::LapCompleted(l) => self.state.lap_completed(&user, &l),
             live @ (BridgeMessage::Car(_) | BridgeMessage::Field(_) | BridgeMessage::Env(_)) => {
                 if self.state.active_driver() != Some(user.as_str()) {

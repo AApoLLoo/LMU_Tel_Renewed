@@ -120,3 +120,16 @@ async fn admin_can_delete_any_team() {
     let (_, mine) = call(&app, "GET", "/api/my-lineups", Some(&max), None).await;
     assert_eq!(mine, json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn team_password_attempts_are_limited() {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    let bob = register(&app, "bob").await;
+    create_team(&app, &max, "fbt", Some("secret12")).await;
+    let path = "/api/teams/fbt/join";
+    for _ in 0..10 {
+        assert_eq!(call(&app, "POST", path, Some(&bob), Some(json!({"password": "guess"}))).await.0, 403);
+    }
+    assert_eq!(call(&app, "POST", path, Some(&bob), Some(json!({"password": "secret12"}))).await.0, 429);
+}

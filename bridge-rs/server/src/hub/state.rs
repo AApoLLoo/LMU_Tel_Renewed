@@ -129,11 +129,15 @@ impl RaceState {
         self.active.as_deref() == Some(user)
     }
 
-    pub fn session_started(&mut self, user: &str, s: &SessionStarted, now_ms: u64) -> Vec<Change> {
+    /// Only a readable id of this team: the id names the team that owns the session row.
+    pub fn session_started(&mut self, user: &str, s: &SessionStarted) -> Vec<Change> {
         if !self.is_active(user) || self.session.as_ref().is_some_and(|cur| cur.session_id == s.session_id) {
             return Vec::new();
         }
-        let started_at_ms = crate::session_id::parse(&s.session_id).map_or(now_ms, |(_, _, unix)| unix * 1000);
+        let Some((_, _, unix)) = crate::session_id::parse(&s.session_id).filter(|(team, ..)| *team == self.team_id) else {
+            return Vec::new();
+        };
+        let started_at_ms = unix * 1000;
         let summary = SessionSummary { session_id: s.session_id.clone(), kind: s.kind, track: s.track.clone(), started_at_ms };
         self.session = Some(summary.clone());
         self.laps.clear();
@@ -222,7 +226,7 @@ mod tests {
     fn racing() -> RaceState {
         let mut s = RaceState::new("fbt");
         s.presence("max", &presence(DriverState::Driving), 1_000);
-        s.session_started("max", &started(SID), 1_000);
+        s.session_started("max", &started(SID));
         s
     }
 
@@ -276,7 +280,7 @@ mod tests {
         let mut s = racing();
         s.presence("lea", &presence(DriverState::Spectate), 1_000);
         assert!(s.lap_completed("lea", &lap(1, 210.0, Some(3.0))).is_empty());
-        assert!(s.session_started("lea", &started("fbt_RACE_2000"), 2_000).is_empty());
+        assert!(s.session_started("lea", &started("fbt_RACE_2000")).is_empty());
         assert_eq!(s.session().unwrap().session_id, SID);
         let c = s.lap_completed("max", &lap(1, 210.0, Some(3.0)));
         assert!(matches!(&c[..], [Change::Lap(l)] if l.driver == "max" && l.lap == 1), "{c:?}");
@@ -294,7 +298,7 @@ mod tests {
     #[test]
     fn lap_of_other_session_is_ignored() {
         let mut s = racing();
-        s.session_started("max", &started("fbt_RACE_2000"), 2_000);
+        s.session_started("max", &started("fbt_RACE_2000"));
         let late = lap(7, 210.0, Some(3.0)); // SID: the previous session
         assert!(s.lap_completed("max", &late).is_empty());
         assert!(s.laps().is_empty());
@@ -304,10 +308,10 @@ mod tests {
     fn new_session_resets_laps() {
         let mut s = racing();
         s.lap_completed("max", &lap(1, 210.0, Some(3.0)));
-        let c = s.session_started("max", &started("fbt_RACE_2000"), 2_000);
+        let c = s.session_started("max", &started("fbt_RACE_2000"));
         assert!(matches!(&c[..], [Change::Session(x)] if x.session_id == "fbt_RACE_2000" && x.started_at_ms == 2_000_000), "{c:?}");
         assert!(s.laps().is_empty());
-        assert!(s.session_started("max", &started("fbt_RACE_2000"), 3_000).is_empty(), "same session again: no change");
+        assert!(s.session_started("max", &started("fbt_RACE_2000")).is_empty(), "same session again: no change");
     }
 
     #[test]
@@ -365,5 +369,14 @@ mod tests {
         assert_eq!(restored.stints(), live.stints());
         assert_eq!(restored.averages(), live.averages());
         assert_eq!(restored.active_driver(), None, "presence is live only");
+    }
+
+    #[test]
+    fn session_of_other_team_is_ignored() {
+        let mut s = RaceState::new("fbt");
+        s.presence("max", &presence(DriverState::Driving), 1_000);
+        assert!(s.session_started("max", &started("other_RACE_1000")).is_empty());
+        assert!(s.session_started("max", &started("unreadable")).is_empty());
+        assert!(s.session().is_none());
     }
 }

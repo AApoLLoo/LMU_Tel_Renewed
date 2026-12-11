@@ -251,3 +251,14 @@ async fn slow_site_is_dropped_others_continue() {
     }
     assert!(queued <= 256, "the slow site's queue was closed once full ({queued} queued)");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unreadable_database_refuses_clients() {
+    // A task that could not load its state must not serve (and later overwrite) an empty one.
+    let db = sqlx::postgres::PgPoolOptions::new().acquire_timeout(Duration::from_millis(300)).connect_lazy("postgres://x:x@127.0.0.1:1/x").unwrap();
+    let hub = Hub::with_timings(db, timings());
+    let (so, mut site) = site_out();
+    hub.team("fbt").site_join("lea".into(), so).await;
+    let closed = tokio::time::timeout(Duration::from_secs(3), async { while site.events.recv().await.is_some() {} }).await;
+    assert!(closed.is_ok(), "site channel closed when the team state cannot be loaded");
+}

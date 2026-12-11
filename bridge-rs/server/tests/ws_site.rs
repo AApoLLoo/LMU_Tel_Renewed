@@ -185,3 +185,17 @@ async fn reconnect_gets_fresh_snapshot() {
     let (_, snap) = FakeSite::join(&r.app, &r.eng, "fbt").await;
     assert_eq!(snap.laps.iter().map(|l| l.lap).collect::<Vec<_>>(), [1, 2]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_member_loses_live_access() {
+    let r = setup().await;
+    let (mut site, _) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    let mut bridge = FakeBridge::connect(&r.app, &r.lea, "fbt").await;
+    bridge.recv().await;
+    let (keep, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let (status, _) = call(&r.app, "DELETE", "/api/teams/fbt/members/lea", Some(&r.max), None).await;
+    assert_eq!(status, 200);
+    site.closed_reason().await;
+    bridge.closed_reason().await;
+    drop(keep);
+}
