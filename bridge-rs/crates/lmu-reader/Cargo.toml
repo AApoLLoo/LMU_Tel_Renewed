@@ -1,0 +1,10 @@
+[package]
+name = "lmu-reader"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[build-dependencies]
+bindgen = "0.72"
