@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth_store;
+pub mod commands;
 pub mod config;
 pub mod convert;
 pub mod engine;
@@ -12,6 +13,78 @@ pub mod race;
 pub mod rates;
 pub mod recorder;
 
+use auth_store::KeyringStore;
+use commands::{AppState, Core};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("FBT Bridge")
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 pub fn run() {
-    tauri::Builder::default().run(tauri::generate_context!()).expect("error while running FBT Bridge");
+    let (core, config_error) = Core::load(data_dir(), Arc::new(KeyringStore::new("fbt-bridge")));
+    tauri::Builder::default()
+        // Must be first: a second launch only brings the running one forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .manage(AppState { core: tokio::sync::Mutex::new(core), engine: std::sync::Mutex::new(None) })
+        .invoke_handler(tauri::generate_handler![
+            commands::login,
+            commands::logout,
+            commands::list_teams,
+            commands::choose_team,
+            commands::get_boot_state,
+            commands::set_options
+        ])
+        .setup(move |app| {
+            let open = MenuItem::with_id(app, "open", "Ouvrir", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().expect("icon").clone())
+                .tooltip("FBT Bridge")
+                .menu(&Menu::with_items(app, &[&open, &quit])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "open" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(e) = config_error {
+                    let _ = handle.emit("log", log::LogLine { at_ms: 0, level: log::Level::Warn, text: e });
+                }
+                let state = handle.state::<AppState>();
+                let core = state.core.lock().await;
+                commands::restart_engine(&handle, &core);
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing hides to the tray; "Quitter" in the tray menu exits.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running FBT Bridge");
 }

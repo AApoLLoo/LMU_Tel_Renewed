@@ -1,1 +1,52 @@
 @import "tailwindcss";
+
+/* Dark racing theme, same spirit as the team site. */
+@layer base {
+  html,
+  body {
+    @apply bg-zinc-950 text-zinc-100 antialiased select-none;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  input:not([type="checkbox"]),
+  select {
+    @apply rounded border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none select-text focus:border-sky-500;
+  }
+  input[type="checkbox"] {
+    @apply h-4 w-4 accent-sky-500;
+  }
+  button:focus-visible,
+  summary:focus-visible {
+    @apply outline-2 outline-offset-2 outline-sky-500;
+  }
+}
+
+@layer components {
+  .racing {
+    @apply font-extrabold uppercase italic tracking-wide;
+  }
+  .tricolore {
+    @apply h-1 shrink-0;
+    background: linear-gradient(90deg, #0055a4 0 33.3%, #fff 33.3% 66.6%, #ef4135 66.6%);
+  }
+  .field {
+    @apply flex flex-col gap-1 text-xs uppercase tracking-wider text-zinc-400;
+  }
+  .btn {
+    @apply cursor-pointer rounded border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply cursor-pointer rounded bg-sky-600 px-4 py-2 text-sm font-bold uppercase italic tracking-wide text-white hover:bg-sky-500 disabled:opacity-50;
+  }
+  .icon-btn {
+    @apply cursor-pointer rounded px-2 py-1 text-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100;
+  }
+  .card {
+    @apply cursor-pointer rounded border border-zinc-800 bg-zinc-900 px-4 py-3 hover:border-sky-600;
+  }
+  .tab {
+    @apply cursor-pointer rounded px-4 py-1.5 text-sm font-bold uppercase italic text-zinc-400 hover:text-zinc-100;
+  }
+  .tab-on {
+    @apply bg-zinc-800 text-zinc-100;
+  }
+}

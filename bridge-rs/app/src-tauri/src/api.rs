@@ -21,7 +21,7 @@ pub struct Session {
     pub username: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, ts_rs::TS, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Lineup {
     pub id: String,

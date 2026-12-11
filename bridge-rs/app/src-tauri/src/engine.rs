@@ -86,7 +86,9 @@ pub struct UiState {
     pub track: Option<String>,
     pub session: Option<SessionKind>,
     pub record_laps: bool,
+    #[ts(type = "number")]
     pub laps_pending: usize,
+    #[ts(type = "number | null")]
     pub last_packet_age_ms: Option<u64>,
 }
 

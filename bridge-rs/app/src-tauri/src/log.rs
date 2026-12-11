@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     Info,
@@ -13,9 +13,10 @@ pub enum Level {
     Debug,
 }
 
-#[derive(Serialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, ts_rs::TS, Debug, Clone, PartialEq)]
 pub struct LogLine {
     /// Unix time in milliseconds.
+    #[ts(type = "number")]
     pub at_ms: u64,
     pub level: Level,
     pub text: String,

@@ -12,6 +12,8 @@ const FILE: &str = "config.json";
 pub struct Config {
     pub team_id: Option<String>,
     pub team_label: Option<String>,
+    /// Account name from the last login: the bridge compares it with the active driver.
+    pub username: Option<String>,
     pub record_laps: bool,
     pub debug: bool,
     pub server_url: String,
@@ -19,7 +21,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { team_id: None, team_label: None, record_laps: false, debug: false, server_url: DEFAULT_SERVER_URL.into() }
+        Self { team_id: None, team_label: None, username: None, record_laps: false, debug: false, server_url: DEFAULT_SERVER_URL.into() }
     }
 }
 
