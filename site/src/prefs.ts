@@ -31,11 +31,10 @@ export function loadPrefs(): Prefs {
 export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void] {
   const [prefs, setPrefs] = useState(loadPrefs)
   const update = useCallback((patch: Partial<Prefs>) => {
-    setPrefs((p) => {
-      const next = { ...p, ...patch }
-      localStorage.setItem(KEY, JSON.stringify(next))
-      return next
-    })
+    // From storage, not this copy: another screen may have changed another preference.
+    const next = { ...loadPrefs(), ...patch }
+    localStorage.setItem(KEY, JSON.stringify(next))
+    setPrefs(next)
   }, [])
   return [prefs, update]
 }
