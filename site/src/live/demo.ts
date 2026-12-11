@@ -340,3 +340,9 @@ export function startDemo(store: LiveStore, speed = 5): { stop(): void; editStra
     },
   }
 }
+
+/** The demo circuit's outline, closed, as the map would get from a recorded lap. */
+export function demoTrack(): { x: number; z: number }[] {
+  const points = Array.from({ length: 200 }, (_, i) => trackXZ(i / 200))
+  return [...points, points[0]!]
+}

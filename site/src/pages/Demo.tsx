@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import type { DashboardValue } from '../dashboard/context'
-import { DEMO_MEMBERS, DEMO_TEAM, startDemo } from '../live/demo'
+import { DEMO_MEMBERS, DEMO_TEAM, demoTrack, startDemo } from '../live/demo'
 import { createLiveStore } from '../live/store'
 import type { RacePlan } from '../strategy/plan'
 
@@ -22,6 +22,7 @@ export function Demo() {
       team: { id: DEMO_TEAM.id, carCategory: DEMO_TEAM.carCategory, role: 'leader' },
       members: DEMO_MEMBERS.map((m) => m.username),
       editStrategy,
+      loadTrack: () => Promise.resolve(demoTrack()),
     }),
     [store, editStrategy],
   )
