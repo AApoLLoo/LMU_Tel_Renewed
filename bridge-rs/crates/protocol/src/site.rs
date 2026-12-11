@@ -1,0 +1,152 @@
+//! Site ↔ server messages (WebSocket `/ws/site`, JSON text frames tagged by `t`).
+//! The server owns the race state; the site displays it and edits the shared strategy.
+
+use crate::bridge::{Car, DriverState, Env, Field, SessionKind};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+pub const SITE_PROTOCOL_VERSION: u16 = 1;
+
+/// Site → server.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum SiteRequest {
+    /// First message; the token never goes in the URL.
+    Hello { protocol_version: u16, token: String, team_id: String },
+    /// Replaces the plan if `base_version` is still the current version.
+    StrategyEdit {
+        base_version: i64,
+        #[ts(type = "unknown")]
+        plan: serde_json::Value,
+    },
+    ChatSend { text: String },
+}
+
+/// Server → site.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum SiteEvent {
+    Welcome { role: TeamRole },
+    Rejected { reason: SiteRejectReason, message: String },
+    Snapshot(Snapshot),
+    Car(Car),
+    Field(Field),
+    Env(Env),
+    Lap(LapRecord),
+    Stints { stints: Vec<Stint> },
+    Averages(Averages),
+    Presence { drivers: Vec<PresenceEntry> },
+    ActiveDriver { name: Option<String> },
+    Session(SessionSummary),
+    Strategy(StrategyDoc),
+    StrategyConflict { current: StrategyDoc },
+    Chat(ChatLine),
+    Error { message: String },
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TeamRole {
+    Leader,
+    Member,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteRejectReason {
+    BadToken,
+    NotMember,
+    BadVersion,
+    BadOrigin,
+}
+
+/// One completed lap of the live session, as the active driver's bridge reported it.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct LapRecord {
+    pub session_id: String,
+    pub lap: u32,
+    /// Account name of the driver.
+    pub driver: String,
+    pub lap_time: Option<f64>,
+    pub fuel_used: Option<f64>,
+    pub ve_used: Option<f64>,
+    pub invalidated: bool,
+    pub pit_lap: bool,
+}
+
+/// A run between two pit stops, with its driver.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Stint {
+    pub driver: String,
+    pub first_lap: u32,
+    pub last_lap: u32,
+    pub laps: u32,
+}
+
+/// Over the last valid laps (not invalidated, not pit laps, value present).
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct Averages {
+    pub fuel_per_lap: Option<f64>,
+    pub ve_per_lap: Option<f64>,
+    pub lap_time: Option<f64>,
+    pub laps_used: u32,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct PresenceEntry {
+    /// Account name.
+    pub user: String,
+    pub state: DriverState,
+    pub in_game_name: String,
+    #[ts(type = "number")]
+    pub last_seen_ms: u64,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct SessionSummary {
+    pub session_id: String,
+    pub kind: SessionKind,
+    pub track: String,
+    #[ts(type = "number")]
+    pub started_at_ms: u64,
+}
+
+/// The team's shared plan. Its shape belongs to the site; the server only versions it.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct StrategyDoc {
+    /// 0 until the first edit.
+    pub version: i64,
+    #[ts(type = "unknown")]
+    pub plan: serde_json::Value,
+    pub edited_by: Option<String>,
+}
+
+impl Default for StrategyDoc {
+    fn default() -> Self {
+        Self { version: 0, plan: serde_json::json!({}), edited_by: None }
+    }
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct ChatLine {
+    pub from: String,
+    pub text: String,
+    #[ts(type = "number")]
+    pub at_ms: u64,
+}
+
+/// Everything a site needs when it (re)connects.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub session: Option<SessionSummary>,
+    pub laps: Vec<LapRecord>,
+    pub stints: Vec<Stint>,
+    pub averages: Averages,
+    pub presence: Vec<PresenceEntry>,
+    pub active_driver: Option<String>,
+    pub strategy: StrategyDoc,
+    pub chat: Vec<ChatLine>,
+    pub car: Option<Car>,
+    pub field: Option<Field>,
+    pub env: Option<Env>,
+}
