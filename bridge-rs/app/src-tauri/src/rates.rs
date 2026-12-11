@@ -8,6 +8,13 @@ pub const ENV: Duration = Duration::from_secs(5);
 pub const PRESENCE: Duration = Duration::from_secs(1);
 pub const GAME_RETRY: Duration = Duration::from_secs(2);
 pub const UI: Duration = Duration::from_millis(250);
+/// Reconnection and upload retries: start here, double on each failure, cap at RETRY_MAX.
+pub const RETRY_MIN: Duration = Duration::from_secs(1);
+pub const RETRY_MAX: Duration = Duration::from_secs(30);
+
+pub fn next_retry(current: Duration) -> Duration {
+    (current * 2).min(RETRY_MAX)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Due {

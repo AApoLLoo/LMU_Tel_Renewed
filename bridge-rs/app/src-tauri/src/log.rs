@@ -1,0 +1,64 @@
+//! Log lines shown in the UI.
+
+use serde::Serialize;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+    Debug,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct LogLine {
+    /// Unix time in milliseconds.
+    pub at_ms: u64,
+    pub level: Level,
+    pub text: String,
+}
+
+/// Cheap to clone; forwards lines to the UI (or nowhere in tests).
+#[derive(Clone)]
+pub struct LogSink(Arc<dyn Fn(LogLine) + Send + Sync>);
+
+impl LogSink {
+    pub fn new(f: impl Fn(LogLine) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    pub fn discard() -> Self {
+        Self::new(|_| {})
+    }
+
+    /// Test helper: a sink and the lines it received.
+    pub fn collect() -> (Self, Arc<Mutex<Vec<LogLine>>>) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let l = lines.clone();
+        (Self::new(move |line| l.lock().unwrap().push(line)), lines)
+    }
+
+    pub fn log(&self, level: Level, text: impl Into<String>) {
+        let at_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        (self.0)(LogLine { at_ms, level, text: text.into() });
+    }
+
+    pub fn info(&self, text: impl Into<String>) {
+        self.log(Level::Info, text)
+    }
+
+    pub fn warn(&self, text: impl Into<String>) {
+        self.log(Level::Warn, text)
+    }
+
+    pub fn error(&self, text: impl Into<String>) {
+        self.log(Level::Error, text)
+    }
+
+    pub fn debug(&self, text: impl Into<String>) {
+        self.log(Level::Debug, text)
+    }
+}
