@@ -6,6 +6,7 @@ import type {
 } from '../protocol'
 import type { Lineup, Member } from '../api/client'
 import type { LiveStore } from './store'
+import type { RacePlan } from '../strategy/plan'
 
 export const DEMO_TEAM: Lineup = { id: 'demo-hypercar', carCategory: 'Hypercar', myRole: 'leader' }
 
@@ -53,7 +54,7 @@ const CARS: [string, string, number][] = [
   ['GT #92', 'LMGT3', 114.5],
 ]
 
-export const DEMO_PLAN = {
+export const DEMO_PLAN: RacePlan = {
   schema: 1,
   race: {
     duration_h: RACE_SECONDS / 3600, tank_l: TANK, fuel_per_lap: FUEL_PER_LAP, ve_per_lap: VE_PER_LAP * 100,
@@ -61,7 +62,7 @@ export const DEMO_PLAN = {
   },
   drivers: Object.fromEntries(DRIVERS.map((d) => [d.user, { color: d.color }])),
   stints: {},
-  notes: '',
+  notes: {},
 }
 
 // Deterministic lap-to-lap variation, so a given time always gives the same events.
