@@ -1,0 +1,341 @@
+// A fake 6 h Hypercar race, as a pure function of simulated time, sending the same events as the
+// server: every screen works without the game, the bridge or an account. Ported from the old
+// site's demoRace.ts. Strategy edits stay local to the browser.
+import type {
+  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, PresenceEntry, SiteEvent, Snapshot, Stint,
+} from '../protocol'
+import type { Lineup, Member } from '../api/client'
+import type { LiveStore } from './store'
+
+export const DEMO_TEAM: Lineup = { id: 'demo-hypercar', carCategory: 'Hypercar', myRole: 'leader' }
+
+const DRIVERS = [
+  { user: 'demo-martin', name: 'A. Martin', color: '#3b82f6' },
+  { user: 'demo-dubois', name: 'L. Dubois', color: '#ec4899' },
+  { user: 'demo-moreau', name: 'S. Moreau', color: '#22c55e' },
+]
+export const DEMO_MEMBERS: Member[] = DRIVERS.map((d, i) => ({ username: d.user, role: i === 0 ? 'leader' : 'member' }))
+/** The account the visitor plays in the demo. */
+export const DEMO_ME = DRIVERS[0]!.user
+
+const SESSION_ID = 'demo_RACE'
+const TRACK_NAME = 'Demo Circuit'
+const TRACK_LENGTH = 5400 // m
+const RACE_SECONDS = 6 * 3600
+const TANK = 90 // L
+const FUEL_PER_LAP = 3.1 // L
+const VE_PER_LAP = 0.078 // fraction: energy runs out before fuel, as on a real Hypercar
+const STINT_LAPS = 12
+const PIT_TIME = 62 // s
+const PLAYER = 1
+const RAIN_START = 5000 // s of race time
+const RAIN_END = 8000
+const FORECAST_NODES = 5
+const TYRE_DEG = 0.08 // s lost per lap of tyre age
+const AVERAGE_LAPS = 5 // as the server
+/** Where the demo starts: shortly before the rain, with a few stints behind. */
+const START_S = 4500
+const TICK_MS = 500
+
+// [driver, class, mean lap time in s]
+const CARS: [string, string, number][] = [
+  ['Rival Hyper #5', 'Hypercar', 100.2],
+  ['Demo Team #7', 'Hypercar', 100.6],
+  ['Rival Hyper #12', 'Hypercar', 101.1],
+  ['Rival Hyper #50', 'Hypercar', 101.5],
+  ['Proto #22', 'LMP2', 106.0],
+  ['Proto #28', 'LMP2', 106.4],
+  ['Proto #34', 'LMP2', 106.9],
+  ['Proto #41', 'LMP2', 107.3],
+  ['GT #46', 'LMGT3', 113.0],
+  ['GT #54', 'LMGT3', 113.4],
+  ['GT #77', 'LMGT3', 113.9],
+  ['GT #92', 'LMGT3', 114.5],
+]
+
+export const DEMO_PLAN = {
+  schema: 1,
+  race: {
+    duration_h: RACE_SECONDS / 3600, tank_l: TANK, fuel_per_lap: FUEL_PER_LAP, ve_per_lap: VE_PER_LAP * 100,
+    pit_time_s: PIT_TIME, drive_min_s: 3600, drive_max_s: 9000,
+  },
+  drivers: Object.fromEntries(DRIVERS.map((d) => [d.user, { color: d.color }])),
+  stints: {},
+  notes: '',
+}
+
+// Deterministic lap-to-lap variation, so a given time always gives the same events.
+const noise = (seed: number) => Math.sin(seed * 12.9898) * 0.3
+
+const rainAt = (t: number) =>
+  t < RAIN_START || t > RAIN_END ? 0 : Math.sin(((t - RAIN_START) / (RAIN_END - RAIN_START)) * Math.PI) * 0.7
+
+const lapTimeOf = (car: number, lap: number, t: number) =>
+  CARS[car]![2] * (1 + rainAt(t) * 0.12) + noise(car * 1000 + lap) + TYRE_DEG * ((lap - 1) % STINT_LAPS)
+
+// Full-course yellow every 25 min, through LMU's phases: pending, pits closed, pits open, resume.
+const yellowPhaseAt = (t: number) => {
+  const c = t % 1500
+  return c < 30 ? 1 : c < 90 ? 2 : c < 210 ? 4 : c < 240 ? 6 : 0
+}
+
+// Distance covered at mean pace; cars start a few metres apart on the grid.
+const distOf = (car: number, t: number) => Math.max(0, (t * TRACK_LENGTH) / CARS[car]![2] - car * 15)
+const myLaps = (t: number) => Math.floor(distOf(PLAYER, t) / TRACK_LENGTH)
+const driverOf = (lap: number) => DRIVERS[Math.floor((lap - 1) / STINT_LAPS) % DRIVERS.length]!
+const activeAt = (t: number) => driverOf(myLaps(t) + 1)
+
+function lapRecord(n: number): LapRecord {
+  return {
+    session_id: SESSION_ID,
+    lap: n,
+    driver: driverOf(n).user,
+    lap_time: lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2]),
+    fuel_used: FUEL_PER_LAP + noise(n) * 0.1,
+    ve_used: VE_PER_LAP + noise(n + 7) * 0.003,
+    invalidated: false,
+    pit_lap: n % STINT_LAPS === 0,
+  }
+}
+
+const lapsUntil = (t: number) => Array.from({ length: myLaps(t) }, (_, i) => lapRecord(i + 1))
+
+// Drivers change at every stop here, so grouping by driver gives the server's stints.
+function stintsOf(laps: LapRecord[]): Stint[] {
+  const out: Stint[] = []
+  for (const l of laps) {
+    const cur = out[out.length - 1]
+    if (cur && cur.driver === l.driver) {
+      cur.last_lap = l.lap
+      cur.laps++
+    } else out.push({ driver: l.driver, first_lap: l.lap, last_lap: l.lap, laps: 1 })
+  }
+  return out
+}
+
+function averagesOf(laps: LapRecord[]): Averages {
+  const last = laps.filter((l) => !l.invalidated && !l.pit_lap).slice(-AVERAGE_LAPS)
+  const mean = (f: (l: LapRecord) => number | null) =>
+    last.length ? last.reduce((sum, l) => sum + (f(l) ?? 0), 0) / last.length : null
+  return { fuel_per_lap: mean((l) => l.fuel_used), ve_per_lap: mean((l) => l.ve_used), lap_time: mean((l) => l.lap_time), laps_used: last.length }
+}
+
+function presenceAt(t: number): PresenceEntry[] {
+  const active = activeAt(t).user
+  const inPits = fieldAt(t).vehicles.find((v) => v.is_player)?.in_pits ?? false
+  return DRIVERS.map((d) => ({
+    user: d.user,
+    state: d.user === active ? (inPits ? 'pit' : 'driving') : 'idle',
+    in_game_name: d.name,
+    last_seen_ms: t * 1000,
+  }))
+}
+
+const trackXZ = (frac: number) => {
+  const a = frac * 2 * Math.PI
+  return { x: Math.round(800 * Math.cos(a) + 200 * Math.sin(2 * a)), z: Math.round(450 * Math.sin(a)) }
+}
+
+function fieldAt(t: number): Field {
+  const dist = CARS.map((_, i) => distOf(i, t))
+  const order = dist.map((d, i) => ({ d, i })).sort((a, b) => b.d - a.d)
+  const leaderDist = order[0]!.d
+  const vehicles: FieldVehicle[] = order.map(({ d, i }, rank) => {
+    const [driver, cls, meanLap] = CARS[i]!
+    const laps = Math.floor(d / TRACK_LENGTH)
+    const frac = d / TRACK_LENGTH - laps
+    const ahead = rank > 0 ? order[rank - 1]!.d : d
+    const pace = TRACK_LENGTH / meanLap // m/s
+    const inPits = laps % STINT_LAPS === STINT_LAPS - 1 && frac > 0.95
+    return {
+      id: i,
+      is_player: i === PLAYER,
+      driver,
+      vehicle: driver,
+      class: cls,
+      position: rank + 1,
+      class_position: order.slice(0, rank + 1).filter((o) => CARS[o.i]![1] === cls).length,
+      laps,
+      best_lap_s: laps > 0 ? meanLap - 0.6 : null,
+      last_lap_s: laps > 0 ? lapTimeOf(i, laps, t) : null,
+      estimated_lap_s: meanLap,
+      gap_leader_s: (leaderDist - d) / pace,
+      gap_next_s: (ahead - d) / pace,
+      laps_behind_leader: Math.floor((leaderDist - d) / TRACK_LENGTH),
+      laps_behind_next: Math.floor((ahead - d) / TRACK_LENGTH),
+      lap_distance_m: frac * TRACK_LENGTH,
+      sector: frac < 1 / 3 ? 1 : frac < 2 / 3 ? 2 : 0,
+      in_pits: inPits,
+      in_garage: false,
+      pit_state: inPits ? 3 : 0,
+      pit_stops: Math.floor(laps / STINT_LAPS),
+      penalties: 0,
+      stint_laps: laps % STINT_LAPS,
+      finish_status: 0,
+      fuel_fraction: null,
+      ...trackXZ(frac),
+    }
+  })
+  const rain = rainAt(t)
+  const yellow = yellowPhaseAt(t)
+  return {
+    session: {
+      kind: 'race',
+      track: TRACK_NAME,
+      track_length_m: TRACK_LENGTH,
+      elapsed_s: t,
+      end_s: RACE_SECONDS,
+      remaining_s: Math.max(0, RACE_SECONDS - t),
+      max_laps: null,
+      game_phase: yellow > 0 ? 6 : 5,
+      yellow_flag_state: yellow,
+      sector_flags: [0, 0, 0],
+      time_of_day_s: 14 * 3600 + t,
+      ambient_c: 22 - rain * 4,
+      track_c: 34 - rain * 10,
+      raining: rain,
+      cloud_coverage: Math.min(1, 0.3 + rain),
+      wetness_avg: Math.min(1, rain * 1.2),
+      wetness_min: 0,
+      wetness_max: Math.min(1, rain * 1.4),
+      wind: { x: 3.2, y: 0, z: 0 },
+    },
+    vehicles,
+  }
+}
+
+const four = <T,>(v: T): [T, T, T, T] => [v, v, v, v]
+
+function carAt(t: number): Car {
+  const laps = myLaps(t)
+  const meanLap = CARS[PLAYER]![2]
+  const lapsInStint = (distOf(PLAYER, t) / TRACK_LENGTH) % STINT_LAPS
+  const frac = distOf(PLAYER, t) / TRACK_LENGTH - laps
+  const wave = Math.cos(frac * 2 * Math.PI * 5)
+  const speed = 190 + 110 * wave
+  const braking = wave < -0.6
+  const wear = 1 - 0.006 * lapsInStint
+  // Tyres only change at a stop: the car stays on the compound chosen when its stint started.
+  const stintStartT = Math.floor(laps / STINT_LAPS) * STINT_LAPS * meanLap
+  const compound = rainAt(stintStartT) > 0.2 ? 'WET' : 'MEDIUM'
+  return {
+    lap: laps,
+    lap_distance_m: frac * TRACK_LENGTH,
+    gear: Math.min(7, Math.max(1, Math.round(speed / 45))),
+    rpm: 5000 + speed * 12,
+    max_rpm: 9000,
+    speed_kmh: speed,
+    inputs: { throttle: braking ? 0 : 1, brake: braking ? 0.8 : 0, clutch: 0, steering: Math.sin(frac * 2 * Math.PI * 5) * 0.3 },
+    fuel_l: TANK - FUEL_PER_LAP * lapsInStint,
+    fuel_capacity_l: TANK,
+    ve_fraction: 1 - VE_PER_LAP * lapsInStint,
+    oil_temp_c: 102,
+    water_temp_c: 86 - rainAt(t) * 4,
+    turbo_kpa: null,
+    engine_torque_nm: null,
+    steering_torque_nm: null,
+    local_velocity: null,
+    local_acceleration: null,
+    tyres: {
+      surface_c: [90, 89, 86, 85],
+      carcass_c: [92, 91, 88, 87],
+      inner_layer_c: [94, 93, 90, 89],
+      pressure_kpa: [172, 172, 168, 168],
+      wear: [wear, wear, wear - 0.01, wear - 0.01],
+      compound: four(compound),
+      flat: four(false),
+      detached: four(false),
+    },
+    brakes: { temp_c: [braking ? 650 : 420, braking ? 640 : 410, 380, 370], wear: [0.92, 0.92, 0.95, 0.95], rear_bias: 0.46 },
+    electronics: {
+      tc: 4, tc_max: 11, tc_slip: 3, tc_cut: 5, abs: 2, abs_max: 9, motor_map: 3, brake_migration: 1,
+      anti_sway_front: 4, anti_sway_rear: 3, tc_active: false, abs_active: braking, speed_limiter_active: false,
+      headlights: false, wiper_state: rainAt(t) > 0 ? 1 : 0,
+    },
+    hybrid: { battery_fraction: 0.6, motor_rpm: 9000, motor_torque_nm: 120, motor_temp_c: 70, motor_state: braking ? 3 : 2 },
+    damage: { dents: [0, 0, 0, 0, 0, 0, 0, 0], overheating: false, aero: 0, suspension: [0, 0, 0, 0] },
+    delta_best_s: noise(laps) * 0.8,
+    lap_invalidated: false,
+    gap_car_ahead_s: 1.8,
+    gap_car_behind_s: 2.6,
+  }
+}
+
+function envAt(t: number): Env {
+  // LMU forecast nodes, evenly spread over the race.
+  const nodeLen = RACE_SECONDS / FORECAST_NODES
+  const race: ForecastNode[] = Array.from({ length: FORECAST_NODES }, (_, k) => {
+    const rainy = k * nodeLen < RAIN_END && (k + 1) * nodeLen > RAIN_START
+    return { start_fraction: k / FORECAST_NODES, sky: rainy ? 4 : 1, temp_c: rainy ? 18 : 22, rain_chance: rainy ? 80 : 5 }
+  })
+  return {
+    time_scale: 1,
+    private_qualifying: 0,
+    track_clock_s: 14 * 3600 + t,
+    ve_current: null,
+    ve_max: null,
+    expected_fuel_per_lap: FUEL_PER_LAP,
+    expected_ve_per_lap: null,
+    penalty_time_s: 0,
+    steering_wheel_range_deg: 450,
+    pit_estimate: { penalties: 0, total: PIT_TIME },
+    stint_usage: null,
+    forecast: { practice: [], qualify: [], race },
+  }
+}
+
+export function demoSnapshot(raceSeconds: number): Snapshot {
+  const t = raceSeconds
+  const laps = lapsUntil(t)
+  return {
+    session: { session_id: SESSION_ID, kind: 'race', track: TRACK_NAME, started_at_ms: 0 },
+    laps,
+    stints: stintsOf(laps),
+    averages: averagesOf(laps),
+    presence: presenceAt(t),
+    active_driver: activeAt(t).user,
+    strategy: { version: 1, plan: DEMO_PLAN, edited_by: DEMO_ME },
+    chat: [],
+    car: carAt(t),
+    field: fieldAt(t),
+    env: envAt(t),
+  }
+}
+
+/** What the server would send between two race times: new laps, then the live data at `toS`. */
+export function demoEvents(fromS: number, toS: number): SiteEvent[] {
+  const events: SiteEvent[] = []
+  const from = myLaps(fromS)
+  const laps = lapsUntil(toS)
+  if (laps.length > from) {
+    for (const l of laps.slice(from)) events.push({ t: 'lap', ...l })
+    events.push({ t: 'stints', stints: stintsOf(laps) }, { t: 'averages', ...averagesOf(laps) })
+  }
+  if (activeAt(fromS) !== activeAt(toS)) events.push({ t: 'active_driver', name: activeAt(toS).user })
+  events.push({ t: 'presence', drivers: presenceAt(toS) })
+  events.push({ t: 'car', ...carAt(toS) }, { t: 'field', ...fieldAt(toS) }, { t: 'env', ...envAt(toS) })
+  return events
+}
+
+/** Plays the race into the store at `speed` simulated seconds per real second. */
+export function startDemo(store: LiveStore, speed = 5): { stop(): void; editStrategy(baseVersion: number, plan: unknown): void } {
+  let t = START_S
+  store.apply({ t: 'welcome', role: 'leader' }, Date.now())
+  store.apply({ t: 'snapshot', ...demoSnapshot(t) }, Date.now())
+  store.setStatus('live')
+  const timer = setInterval(() => {
+    const next = Math.min(RACE_SECONDS, t + (speed * TICK_MS) / 1000)
+    for (const e of demoEvents(t, next)) store.apply(e, Date.now())
+    t = next
+  }, TICK_MS)
+  return {
+    stop() {
+      clearInterval(timer)
+      store.setStatus('idle')
+    },
+    editStrategy(_baseVersion, plan) {
+      const version = store.getState().strategy.version + 1
+      store.apply({ t: 'strategy', version, plan, edited_by: DEMO_ME }, Date.now())
+    },
+  }
+}
