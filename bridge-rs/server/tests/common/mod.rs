@@ -136,38 +136,37 @@ pub async fn join(app: &TestApp, token: &str, id: &str) {
 }
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{BridgeMessage, Hello, ServerMessage};
+use protocol::{BridgeMessage, Hello, ServerMessage, SiteEvent, SiteRequest};
+use serde::{Serialize, de::DeserializeOwned};
+use std::marker::PhantomData;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-/// A bridge speaking the v1 protocol over a real WebSocket.
-pub struct FakeBridge {
+/// A WebSocket client receiving `In` messages.
+pub struct FakeClient<In> {
     ws: Ws,
+    _in: PhantomData<In>,
 }
 
-impl FakeBridge {
-    /// Connected, nothing sent yet.
-    pub async fn raw(app: &TestApp) -> FakeBridge {
-        let (ws, _) = tokio_tungstenite::connect_async(format!("{}/ws/bridge", app.ws)).await.expect("ws connects");
-        FakeBridge { ws }
+/// A bridge speaking the v1 protocol.
+pub type FakeBridge = FakeClient<ServerMessage>;
+/// A site screen.
+pub type FakeSite = FakeClient<SiteEvent>;
+
+impl<In: DeserializeOwned> FakeClient<In> {
+    async fn open(url: String, origin: Option<&str>) -> Self {
+        let mut req = url.into_client_request().unwrap();
+        if let Some(o) = origin {
+            req.headers_mut().insert("origin", o.parse().unwrap());
+        }
+        let (ws, _) = tokio_tungstenite::connect_async(req).await.expect("ws connects");
+        FakeClient { ws, _in: PhantomData }
     }
 
-    /// Connected and `hello` sent (protocol v1).
-    pub async fn connect(app: &TestApp, token: &str, team: &str) -> FakeBridge {
-        let mut b = Self::raw(app).await;
-        b.send(BridgeMessage::Hello(Hello {
-            protocol_version: protocol::PROTOCOL_VERSION,
-            bridge_version: "test".into(),
-            team_id: team.into(),
-            token: token.into(),
-        }))
-        .await;
-        b
-    }
-
-    pub async fn send(&mut self, m: BridgeMessage) {
+    pub async fn send(&mut self, m: impl Serialize) {
         self.send_text(serde_json::to_string(&m).unwrap()).await;
     }
 
@@ -175,8 +174,8 @@ impl FakeBridge {
         self.ws.send(Message::text(t)).await.expect("ws send");
     }
 
-    /// Next server message within `d`, or `None`.
-    pub async fn recv_within(&mut self, d: Duration) -> Option<ServerMessage> {
+    /// Next message within `d`, or `None` (also when the server closed).
+    pub async fn recv_within(&mut self, d: Duration) -> Option<In> {
         tokio::time::timeout(d, async {
             loop {
                 match self.ws.next().await {
@@ -191,8 +190,22 @@ impl FakeBridge {
         .flatten()
     }
 
-    pub async fn recv(&mut self) -> ServerMessage {
+    pub async fn recv(&mut self) -> In {
         self.recv_within(Duration::from_secs(2)).await.expect("expected a server message")
+    }
+
+    /// Skips messages until one matches, within 2 s.
+    pub async fn wait_for(&mut self, pred: impl Fn(&In) -> bool) -> In {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let m = self.recv_within(Duration::from_secs(2)).await.expect("connection open");
+                if pred(&m) {
+                    return m;
+                }
+            }
+        })
+        .await
+        .expect("expected message")
     }
 
     /// Reads until the server closes; returns the close reason ("" without a frame).
@@ -216,5 +229,48 @@ impl FakeBridge {
 
     pub async fn close(mut self) {
         let _ = self.ws.close(None).await;
+    }
+}
+
+impl FakeBridge {
+    /// Connected, nothing sent yet.
+    pub async fn raw(app: &TestApp) -> FakeBridge {
+        Self::open(format!("{}/ws/bridge", app.ws), None).await
+    }
+
+    /// Connected and `hello` sent (protocol v1).
+    pub async fn connect(app: &TestApp, token: &str, team: &str) -> FakeBridge {
+        let mut b = Self::raw(app).await;
+        b.send(BridgeMessage::Hello(Hello {
+            protocol_version: protocol::PROTOCOL_VERSION,
+            bridge_version: "test".into(),
+            team_id: team.into(),
+            token: token.into(),
+        }))
+        .await;
+        b
+    }
+}
+
+impl FakeSite {
+    pub async fn raw(app: &TestApp, origin: &str) -> FakeSite {
+        Self::open(format!("{}/ws/site", app.ws), Some(origin)).await
+    }
+
+    /// Connected from the site's origin with `hello` sent; `welcome` and `snapshot` not read yet.
+    pub async fn connect(app: &TestApp, token: &str, team: &str) -> FakeSite {
+        let mut s = Self::raw(app, SITE_ORIGIN).await;
+        s.send(SiteRequest::Hello { protocol_version: protocol::SITE_PROTOCOL_VERSION, token: token.into(), team_id: team.into() }).await;
+        s
+    }
+
+    /// Connected, `welcome` checked, returns the snapshot.
+    pub async fn join(app: &TestApp, token: &str, team: &str) -> (FakeSite, protocol::Snapshot) {
+        let mut s = Self::connect(app, token, team).await;
+        assert!(matches!(s.recv().await, SiteEvent::Welcome { .. }));
+        match s.recv().await {
+            SiteEvent::Snapshot(snap) => (s, snap),
+            other => panic!("expected snapshot, got {other:?}"),
+        }
     }
 }

@@ -225,3 +225,29 @@ async fn stopped_team_closes_its_clients() {
     let closed = tokio::time::timeout(Duration::from_secs(2), async { while site.events.recv().await.is_some() {} }).await;
     assert!(closed.is_ok(), "site channel closed when its team is deleted");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_site_is_dropped_others_continue() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, _rx) = bridge_out();
+    let (max, _) = team.bridge_join("max".into(), out).await;
+    let (slow_out, mut slow) = site_out(); // never read
+    team.site_join("slow".into(), slow_out).await;
+    let (ok_out, mut ok) = site_out();
+    team.site_join("ok".into(), ok_out).await;
+    let reader = tokio::spawn(async move {
+        ok.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 120)).await;
+    });
+    team.bridge_message(max, presence(DriverState::Driving)).await;
+    team.bridge_message(max, session("fbt_RACE_1000")).await;
+    for n in 1..=120 {
+        team.bridge_message(max, lap(n)).await; // 3 events per lap: > 256 in all
+    }
+    reader.await.unwrap();
+    let mut queued = 0;
+    while slow.events.recv().await.is_some() {
+        queued += 1;
+    }
+    assert!(queued <= 256, "the slow site's queue was closed once full ({queued} queued)");
+}

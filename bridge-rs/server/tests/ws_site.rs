@@ -1,0 +1,187 @@
+mod common;
+use common::*;
+use protocol::*;
+use serde_json::json;
+use std::time::Duration;
+
+/// max leads "fbt" and drives; lea and eng are members watching the site.
+struct Race {
+    app: TestApp,
+    max: String,
+    lea: String,
+    eng: String,
+}
+
+async fn setup() -> Race {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    let lea = register(&app, "lea").await;
+    let eng = register(&app, "eng").await;
+    create_team(&app, &max, "fbt", None).await;
+    join(&app, &lea, "fbt").await;
+    join(&app, &eng, "fbt").await;
+    Race { app, max, lea, eng }
+}
+
+/// max's bridge, connected and active driver.
+async fn driver(r: &Race) -> FakeBridge {
+    let mut b = FakeBridge::connect(&r.app, &r.max, "fbt").await;
+    b.recv().await;
+    b.send(BridgeMessage::Presence(Presence { state: DriverState::Driving, driver_name: "Max".into(), vehicle_index: Some(0), session_kind: SessionKind::Race })).await;
+    assert!(matches!(b.recv().await, ServerMessage::ActiveDriverChanged { .. }));
+    b.send(BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_RACE_1000".into(), kind: SessionKind::Race, track: "Spa".into(), driver_name: "Max".into() })).await;
+    b
+}
+
+fn lap(n: u32) -> BridgeMessage {
+    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(130.0), fuel_used: Some(2.5), ve_used: Some(0.04), invalidated: false, pit_lap: false })
+}
+
+fn is_lap(n: u32) -> impl Fn(&SiteEvent) -> bool {
+    move |e| matches!(e, SiteEvent::Lap(l) if l.lap == n)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_origin_rejected() {
+    let r = setup().await;
+    let mut s = FakeSite::raw(&r.app, "http://evil.test").await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: r.lea.clone(), team_id: "fbt".into() }).await;
+    assert!(matches!(s.recv().await, SiteEvent::Rejected { reason: SiteRejectReason::BadOrigin, .. }));
+    s.expect_closed_with("bad_origin").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn site_hello_checks_token_and_membership() {
+    let r = setup().await;
+    let bob = register(&r.app, "bob").await;
+    let mut s = FakeSite::connect(&r.app, "nope", "fbt").await;
+    assert!(matches!(s.recv().await, SiteEvent::Rejected { reason: SiteRejectReason::BadToken, .. }));
+    let mut s = FakeSite::connect(&r.app, &bob, "fbt").await;
+    assert!(matches!(s.recv().await, SiteEvent::Rejected { reason: SiteRejectReason::NotMember, .. }));
+    let mut s = FakeSite::connect(&r.app, &r.max, "fbt").await;
+    assert_eq!(s.recv().await, SiteEvent::Welcome { role: TeamRole::Leader });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn snapshot_after_hello_has_laps_and_strategy() {
+    let r = setup().await;
+    let mut b = driver(&r).await;
+    let (mut first, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    b.send(lap(1)).await;
+    b.send(lap(2)).await;
+    first.wait_for(is_lap(2)).await;
+    first.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({"stints": 6}) }).await;
+    first.wait_for(|e| matches!(e, SiteEvent::Strategy(_))).await;
+
+    let mut s = FakeSite::connect(&r.app, &r.lea, "fbt").await;
+    assert_eq!(s.recv().await, SiteEvent::Welcome { role: TeamRole::Member });
+    let SiteEvent::Snapshot(snap) = s.recv().await else { panic!("snapshot expected") };
+    assert_eq!(snap.laps.iter().map(|l| l.lap).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(snap.session.unwrap().track, "Spa");
+    assert_eq!(snap.active_driver.as_deref(), Some("max"));
+    assert_eq!((snap.strategy.version, snap.strategy.plan), (1, json!({"stints": 6})));
+    assert_eq!(snap.averages.laps_used, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn car_throttled_to_10hz() {
+    let r = setup().await;
+    let mut b = driver(&r).await;
+    let (mut s, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let reader = tokio::spawn(async move {
+        let mut laps = Vec::new();
+        while let Some(e) = s.recv_within(Duration::from_millis(600)).await {
+            if let SiteEvent::Car(c) = e {
+                laps.push(c.lap.unwrap());
+            }
+        }
+        laps
+    });
+    // interval keeps 40/s on average even with a coarse OS timer (sleep(25 ms) drifts on Windows).
+    let mut pace = tokio::time::interval(Duration::from_millis(25));
+    for i in 1..=40 {
+        pace.tick().await;
+        b.send(BridgeMessage::Car(Car { lap: Some(i), ..Car::default() })).await;
+    }
+    let got = reader.await.unwrap();
+    assert!((8..=12).contains(&got.len()), "received {} cars: {got:?}", got.len());
+    assert_eq!(got.last(), Some(&40));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lap_reaches_every_site_once() {
+    let r = setup().await;
+    let mut b = driver(&r).await;
+    let (mut s1, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let (mut s2, _) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    b.send(lap(1)).await;
+    b.send(lap(1)).await;
+    b.send(lap(2)).await;
+    for s in [&mut s1, &mut s2] {
+        let mut ones = 0;
+        loop {
+            match s.recv().await {
+                SiteEvent::Lap(l) if l.lap == 1 => ones += 1,
+                SiteEvent::Lap(l) if l.lap == 2 => break,
+                _ => {}
+            }
+        }
+        assert_eq!(ones, 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn strategy_conflict_to_author_only() {
+    let r = setup().await;
+    let (mut a, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let (mut b, _) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    a.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({"a": 1}) }).await;
+    let v1 = a.wait_for(|e| matches!(e, SiteEvent::Strategy(_))).await;
+    assert_eq!(b.wait_for(|e| matches!(e, SiteEvent::Strategy(_))).await, v1);
+    b.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({"b": 2}) }).await;
+    let SiteEvent::Strategy(doc) = v1 else { unreachable!() };
+    assert_eq!(b.recv().await, SiteEvent::StrategyConflict { current: doc.clone() });
+    assert_eq!(doc.edited_by.as_deref(), Some("eng"));
+    assert_eq!(a.recv_within(Duration::from_millis(300)).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_broadcast_and_too_long_rejected() {
+    let r = setup().await;
+    let (mut a, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let (mut b, _) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    a.send(SiteRequest::ChatSend { text: "box this lap".into() }).await;
+    for s in [&mut a, &mut b] {
+        match s.recv().await {
+            SiteEvent::Chat(c) => assert_eq!((c.from.as_str(), c.text.as_str()), ("eng", "box this lap")),
+            other => panic!("{other:?}"),
+        }
+    }
+    b.send(SiteRequest::ChatSend { text: "x".repeat(1001) }).await;
+    assert!(matches!(b.recv().await, SiteEvent::Error { .. }));
+    assert_eq!(a.recv_within(Duration::from_millis(300)).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleted_team_closes_site_socket() {
+    let r = setup().await;
+    let (mut s, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let (status, _) = call(&r.app, "DELETE", "/api/teams/fbt", Some(&r.max), None).await;
+    assert_eq!(status, 200);
+    s.closed_reason().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconnect_gets_fresh_snapshot() {
+    let r = setup().await;
+    let mut b = driver(&r).await;
+    let (s, snap) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    assert!(snap.laps.is_empty());
+    s.close().await;
+    b.send(lap(1)).await;
+    let (mut watcher, _) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    b.send(lap(2)).await;
+    watcher.wait_for(is_lap(2)).await;
+    let (_, snap) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    assert_eq!(snap.laps.iter().map(|l| l.lap).collect::<Vec<_>>(), [1, 2]);
+}
