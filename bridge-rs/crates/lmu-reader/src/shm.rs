@@ -38,6 +38,8 @@ pub struct ShmSource {
     lock: GameLock,
     /// (hold, data); `None` on LMU builds that predate the update events.
     events: Option<(Handle, Handle)>,
+    /// Fallback only: bytes of the last frame, so frozen data (game gone) is not taken as a new frame.
+    last: Option<Box<[u8]>>,
 }
 
 impl ShmSource {
@@ -56,7 +58,7 @@ impl ShmSource {
             (Some(h), Some(d)) => Some((h, d)),
             _ => None,
         };
-        Ok(Self { view, lock, events })
+        Ok(Self { view, lock, events, last: None })
     }
 
     pub fn uses_fallback(&self) -> bool {
@@ -86,7 +88,17 @@ impl GameSource for ShmSource {
             return Ok(FrameStatus::LockBusy);
         }
         // SAFETY: the view spans a whole SharedMemoryObjectOut and the game does not write while we hold its lock.
-        snap.apply_frame(unsafe { &*(self.view.addr.Value as *const SharedMemoryObjectOut) });
+        let obj = unsafe { &*(self.view.addr.Value as *const SharedMemoryObjectOut) };
+        if self.events.is_none() {
+            // SAFETY: same region, read as bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(obj as *const _ as *const u8, size_of::<SharedMemoryObjectOut>()) };
+            if self.last.as_deref() == Some(bytes) {
+                self.lock.unlock();
+                return Ok(FrameStatus::Timeout);
+            }
+            self.last = Some(bytes.into());
+        }
+        snap.apply_frame(obj);
         self.lock.unlock();
         Ok(FrameStatus::NewFrame)
     }

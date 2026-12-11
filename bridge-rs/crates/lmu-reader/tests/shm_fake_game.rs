@@ -185,3 +185,23 @@ fn game_gone_is_detected() {
     drop(src);
     assert!(matches!(ShmSource::open(&n), Err(ReaderError::GameNotRunning)));
 }
+
+/// Without update events, a game that quit leaves frozen data: unchanged data must not count as a frame.
+#[test]
+fn fallback_unchanged_data_is_timeout() {
+    let n = unique_names();
+    let data = Mapping::create(&n.data, size_of::<SharedMemoryObjectOut>());
+    let obj = unsafe { &mut *data.ptr::<SharedMemoryObjectOut>() };
+    obj.generic.events[0] = SharedMemoryEvent_SME_UPDATE_TELEMETRY;
+    obj.telemetry.activeVehicles = 1;
+    obj.telemetry.telemInfo[0].mGear = 1;
+    let mut src = ShmSource::open(&n).unwrap();
+    assert!(src.uses_fallback());
+    let mut snap = Snapshot::new();
+    let wait = Duration::from_millis(200);
+    assert_eq!(src.next_frame(&mut snap, wait).unwrap(), FrameStatus::NewFrame);
+    assert_eq!(src.next_frame(&mut snap, wait).unwrap(), FrameStatus::Timeout);
+    obj.telemetry.telemInfo[0].mGear = 2;
+    assert_eq!(src.next_frame(&mut snap, wait).unwrap(), FrameStatus::NewFrame);
+    assert_eq!({ snap.telemetry(0).unwrap().mGear }, 2);
+}
