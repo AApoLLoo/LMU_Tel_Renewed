@@ -2,3 +2,5 @@ target/
 node_modules/
 dist/
 captures/
+app/src-tauri/gen/
+target-test/
