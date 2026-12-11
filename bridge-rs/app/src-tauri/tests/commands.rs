@@ -122,3 +122,19 @@ fn ui_bindings_are_up_to_date() {
 fn ui_bindings_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/bindings")
 }
+
+#[test]
+fn update_blocked_while_driving() {
+    use fbt_bridge_lib::commands::can_install_update;
+    use fbt_bridge_lib::engine::UiState;
+    use protocol::DriverState;
+    let with = |state| {
+        let mut s = UiState::default();
+        s.driver.state = state;
+        s
+    };
+    assert!(!can_install_update(&with(DriverState::Driving)));
+    assert!(!can_install_update(&with(DriverState::Pit)));
+    assert!(can_install_update(&with(DriverState::Idle)));
+    assert!(can_install_update(&with(DriverState::Spectate)));
+}

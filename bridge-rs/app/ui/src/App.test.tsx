@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { emit, invokeMock } from "./test-utils";
 import App from "./App";
@@ -22,4 +22,18 @@ it("goes back to the login screen when the session expires", async () => {
   expect(await screen.findByText(/FBT 24h/)).toBeTruthy();
   await act(async () => emit("auth-expired", null));
   expect(await screen.findByRole("button", { name: "Se connecter" })).toBeTruthy();
+});
+
+it("offers an update and shows why it cannot install while driving", async () => {
+  const base = invokeMock.getMockImplementation()!;
+  invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+    cmd === "install_update" ? Promise.reject("Mise à jour impossible pendant que tu roules") : base(cmd, args),
+  );
+  render(<App />);
+  await screen.findByText(/FBT 24h/);
+  await act(async () => emit("update-available", { version: "0.2.0" }));
+  expect(screen.getByText(/Mise à jour 0.2.0 disponible/)).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Installer" })));
+  expect(await screen.findByText("Mise à jour impossible pendant que tu roules")).toBeTruthy();
+  expect(invokeMock).toHaveBeenCalledWith("install_update");
 });

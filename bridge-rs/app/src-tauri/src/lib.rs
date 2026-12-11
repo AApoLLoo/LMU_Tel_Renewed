@@ -38,14 +38,16 @@ pub fn run() {
     tauri::Builder::default()
         // Must be first: a second launch only brings the running one forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
-        .manage(AppState { core: tokio::sync::Mutex::new(core), engine: std::sync::Mutex::new(None) })
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(AppState { core: tokio::sync::Mutex::new(core), engine: std::sync::Mutex::new(None), update: tokio::sync::Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             commands::login,
             commands::logout,
             commands::list_teams,
             commands::choose_team,
             commands::get_boot_state,
-            commands::set_options
+            commands::set_options,
+            commands::install_update
         ])
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Ouvrir", true, None::<&str>)?;
@@ -75,6 +77,8 @@ pub fn run() {
                 let state = handle.state::<AppState>();
                 let core = state.core.lock().await;
                 commands::restart_engine(&handle, &core);
+                drop(core);
+                commands::check_update(handle.clone()).await;
             });
             Ok(())
         })

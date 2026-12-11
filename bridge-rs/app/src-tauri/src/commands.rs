@@ -5,8 +5,9 @@ use crate::api::{ApiError, Lineup, ServerApi};
 use crate::auth_store::TokenStore;
 use crate::config::Config;
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
-use crate::log::{LogLine, LogSink};
+use crate::log::{Level, LogLine, LogSink};
 use lmu_reader::{GameSource, ShmNames, ShmSource};
+use protocol::DriverState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -126,6 +127,7 @@ pub fn export_ui_bindings(dir: &Path) {
 pub struct AppState {
     pub core: tokio::sync::Mutex<Core>,
     pub engine: std::sync::Mutex<Option<Engine>>,
+    pub update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 fn stop_engine(app: &AppHandle) {
@@ -140,13 +142,7 @@ pub fn restart_engine(app: &AppHandle, core: &Core) {
     stop_engine(app);
     let Some(params) = core.engine_params() else { return };
     let factory: SourceFactory = Box::new(|| ShmSource::open(&ShmNames::lmu()).map(|s| Box::new(s) as Box<dyn GameSource>));
-    let log = LogSink::new({
-        let app = app.clone();
-        move |line| {
-            let _ = app.emit("log", line);
-        }
-    });
-    let engine = Engine::start(factory, params, log);
+    let engine = Engine::start(factory, params, app_log(app));
     let mut ui = engine.ui_state();
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -212,4 +208,49 @@ pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps
         restart_engine(&app, &core);
     }
     Ok(())
+}
+
+fn app_log(app: &AppHandle) -> LogSink {
+    let app = app.clone();
+    LogSink::new(move |line| {
+        let _ = app.emit("log", line);
+    })
+}
+
+/// An update never installs while the driver is in the car: the restart would cut the telemetry.
+pub fn can_install_update(state: &UiState) -> bool {
+    !matches!(state.driver.state, DriverState::Driving | DriverState::Pit)
+}
+
+#[derive(Serialize, Clone)]
+struct UpdateAvailable {
+    version: String,
+}
+
+/// Called once at startup; tells the UI when a newer signed release exists.
+pub async fn check_update(app: AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    let found = match app.updater() {
+        Ok(u) => u.check().await,
+        Err(e) => Err(e),
+    };
+    match found {
+        Ok(Some(update)) => {
+            let _ = app.emit("update-available", UpdateAvailable { version: update.version.clone() });
+            *app.state::<AppState>().update.lock().await = Some(update);
+        }
+        Ok(None) => {}
+        Err(e) => app_log(&app).log(Level::Warn, format!("Vérification des mises à jour impossible : {e}")),
+    }
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let ui = state.engine.lock().unwrap().as_ref().map(|e| e.ui_state().borrow().clone()).unwrap_or_default();
+    if !can_install_update(&ui) {
+        return Err("Mise à jour impossible pendant que tu roules : réessaie depuis les menus du jeu".into());
+    }
+    let update = state.update.lock().await.take().ok_or("Aucune mise à jour disponible")?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("Échec de la mise à jour : {e}"))?;
+    app.restart()
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, on } from "./api";
+import { api, errorText, on } from "./api";
 import type { BootState } from "./bindings/BootState";
 import type { LogLine } from "./bindings/LogLine";
 import type { UiState } from "./bindings/UiState";
@@ -38,6 +38,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [ui, setUi] = useState<UiState>(EMPTY_UI);
   const [logs, setLogs] = useState<LogLine[]>([]);
+  const [update, setUpdate] = useState<{ version: string; error?: string } | null>(null);
 
   const refresh = useCallback(async (next?: Screen) => {
     const b = await api.bootState();
@@ -50,6 +51,7 @@ export default function App() {
     const offs = [
       on<UiState>("ui-state", setUi),
       on<LogLine>("log", (l) => setLogs((prev) => [...prev.slice(-(MAX_LINES - 1)), l])),
+      on<{ version: string }>("update-available", (u) => setUpdate(u)),
       on<null>("auth-expired", () => {
         setUi(EMPTY_UI);
         setScreen("login");
@@ -57,6 +59,14 @@ export default function App() {
     ];
     return () => offs.forEach((off) => off());
   }, [refresh]);
+
+  async function installUpdate() {
+    try {
+      await api.installUpdate();
+    } catch (e) {
+      setUpdate((u) => u && { ...u, error: errorText(e) });
+    }
+  }
 
   async function logout() {
     await api.logout();
@@ -82,6 +92,17 @@ export default function App() {
           </div>
         )}
       </header>
+      {update && (
+        <div role="status" className="flex flex-col gap-1 border-b border-sky-800 bg-sky-950/60 px-5 py-2 text-sm">
+          <div className="flex items-center gap-3">
+            <span>Mise à jour {update.version} disponible</span>
+            <button className="btn ml-auto" onClick={installUpdate}>
+              Installer
+            </button>
+          </div>
+          {update.error && <p className="text-xs text-amber-300">{update.error}</p>}
+        </div>
+      )}
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {screen === "loading" && <p className="p-6 text-sm text-zinc-400">Démarrage…</p>}
         {screen === "login" && <Login onLoggedIn={() => refresh()} />}

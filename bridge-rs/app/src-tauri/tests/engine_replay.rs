@@ -153,3 +153,38 @@ async fn ui_state_throttled() {
     assert_eq!(s.game, GameStatus::OnTrack);
     assert!(s.fuel_l.is_some());
 }
+
+/// Replays a capture made in the real game (`cargo run -p lmu-reader --example capture -- captures/reel.fbtcap 120`).
+/// Run by hand: `cargo test -p fbt-bridge --test engine_replay -- --ignored replay_real_capture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn replay_real_capture() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../captures/reel.fbtcap");
+    if !path.exists() {
+        eprintln!("{} absent: nothing to replay", path.display());
+        return;
+    }
+    let (url, got) = fake_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let source = Mutex::new(Some(ReplaySource::from_file(&path).expect("readable capture")));
+    let factory: SourceFactory = Box::new(move || match source.lock().unwrap().take() {
+        Some(s) => Ok(Box::new(s) as Box<dyn GameSource>),
+        None => Err(ReaderError::GameNotRunning),
+    });
+    let engine = Engine::start(factory, params(url, dir.path().into()), LogSink::discard());
+    let mut ui = engine.ui_state();
+    let mut on_track = false;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline && !on_track {
+        if tokio::time::timeout(Duration::from_millis(500), ui.changed()).await.is_ok() {
+            on_track = ui.borrow().game == GameStatus::OnTrack;
+        }
+    }
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let s: UiState = ui.borrow().clone();
+    engine.stop();
+    assert!(on_track, "never on track");
+    let got = got.lock().unwrap();
+    assert!(got.iter().filter(|t| *t == "car").count() > 20, "few car messages: {got:?}");
+    println!("position {:?} fuel {:?} lap {:?} last lap {:?}", s.position, s.fuel_l, s.lap, s.last_lap_time);
+}
