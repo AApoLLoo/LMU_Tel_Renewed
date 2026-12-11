@@ -3,6 +3,7 @@
 pub mod api;
 pub mod convert;
 pub mod lap_queue;
+pub mod link;
 pub mod log;
 pub mod race;
 pub mod rates;

@@ -20,6 +20,8 @@ protocol = { path = "../../crates/protocol" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 thiserror = "2"
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]
 lmu-reader = { path = "../../crates/lmu-reader", features = ["testing"] }
