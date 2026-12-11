@@ -1,0 +1,88 @@
+//! FBT team server: receives the bridges, owns each team's race state, serves the site.
+
+pub mod cloudflare;
+pub mod config;
+pub mod db;
+pub mod error;
+
+use axum::Router;
+use axum::http::{HeaderValue, Method, header};
+use axum::routing::get;
+use axum::{Json, extract::State};
+use config::Config;
+use sqlx::PgPool;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::limit::RequestBodyLimitLayer;
+
+/// Default request body limit (`/api/laps` has its own).
+pub const BODY_LIMIT: usize = 256 * 1024;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: PgPool,
+    pub config: Arc<Config>,
+}
+
+async fn health(State(s): State<AppState>) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    match sqlx::query("SELECT 1").execute(&s.db).await {
+        Ok(_) => (axum::http::StatusCode::OK, Json(serde_json::json!({ "ok": true }))),
+        Err(e) => {
+            tracing::warn!("health: database unreachable: {e}");
+            (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "ok": false })))
+        }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    let origin = HeaderValue::from_str(&state.config.site_origin).expect("SITE_ORIGIN is a valid header value");
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list([origin]))
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+    Router::new()
+        .route("/health", get(health))
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .layer(cors)
+        .with_state(state)
+}
+
+/// Connects to the database, binds `listen_addr` and serves in a background task.
+/// Returns the bound address (useful with port 0) and the task.
+pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
+    let db = db::connect(&config.database_url).await?;
+    let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
+    let addr = listener.local_addr()?;
+    let state = AppState { db, config: Arc::new(config) };
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let task = tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app).await {
+            tracing::error!("server stopped: {e}");
+        }
+    });
+    Ok((addr, task))
+}
+
+/// Runs the server until Ctrl-C / SIGTERM.
+pub async fn serve(config: Config) -> anyhow::Result<()> {
+    tracing::info!(listen = %config.listen_addr, proxy_mode = ?config.proxy_mode, "starting");
+    let (addr, task) = spawn(config).await?;
+    tracing::info!(%addr, "listening");
+    tokio::select! {
+        _ = task => {}
+        _ = shutdown_signal() => tracing::info!("shutting down"),
+    }
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! { _ = ctrl_c => {}, _ = term.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = ctrl_c.await;
+}
