@@ -17,6 +17,15 @@ pub fn parse(id: &str) -> Option<(&str, SessionKind, u64)> {
     Some((team, kind, unix))
 }
 
+/// How a session kind is stored in `sessions.kind`: its protocol name (`race`, `qualify`…).
+pub fn kind_str(k: SessionKind) -> String {
+    serde_json::to_value(k).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+pub fn parse_kind(s: &str) -> SessionKind {
+    serde_json::from_value(serde_json::Value::String(s.into())).unwrap_or(SessionKind::Practice)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,6 +2,7 @@
 //! sessions, laps, strategy and chat before broadcasting them.
 
 use super::state::{Change, RaceState};
+use crate::session_id::{kind_str, parse_kind};
 use protocol::*;
 use sqlx::{PgPool, Row};
 use std::collections::{HashMap, VecDeque};
@@ -172,13 +173,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn kind_str(k: SessionKind) -> String {
-    serde_json::to_value(k).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
-}
 
-fn parse_kind(s: &str) -> SessionKind {
-    serde_json::from_value(serde_json::Value::String(s.into())).unwrap_or(SessionKind::Practice)
-}
 
 struct BridgeConn {
     user: String,

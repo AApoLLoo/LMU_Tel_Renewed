@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod hub;
+pub mod retention;
 pub mod http;
 pub mod session_id;
 pub mod teams;
@@ -55,9 +56,11 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .merge(http::accounts::routes())
         .merge(http::teams::routes())
+        .merge(http::laps::routes())
         .route("/ws/bridge", get(ws::bridge::handler))
         .route("/ws/site", get(ws::site::handler))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .merge(http::laps::upload_routes())
         .layer(cors)
         .with_state(state)
 }
@@ -68,6 +71,7 @@ pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::J
     let db = db::connect(&config.database_url).await?;
     let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
     let addr = listener.local_addr()?;
+    tokio::spawn(retention::run(db.clone(), config.retention_days));
     let state = AppState { hub: hub::Hub::new(db.clone()), db, config: Arc::new(config), limiter: Arc::default() };
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move {
