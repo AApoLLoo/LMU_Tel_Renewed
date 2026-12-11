@@ -1,0 +1,369 @@
+//! Race state of one team, without I/O or clock: callers pass `now_ms`.
+
+pub use protocol::{Averages, LapRecord, PresenceEntry, SessionSummary, Stint};
+use protocol::{DriverState, LapCompleted, Presence, SessionStarted};
+use std::collections::BTreeMap;
+
+pub const PRESENCE_TTL_MS: u64 = 15_000;
+/// Averages use the last N valid laps (not invalidated, not pit laps, value present).
+pub const AVERAGE_LAPS: usize = 5;
+
+/// What the team task must persist (`Session`, `Lap`) and broadcast.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    ActiveDriver(Option<String>),
+    Presence,
+    Session(SessionSummary),
+    Lap(LapRecord),
+}
+
+#[derive(Debug, Clone)]
+struct Seen {
+    state: DriverState,
+    in_game_name: String,
+    last_seen_ms: u64,
+    /// When this driver last got into the car (Driving or Pit); `None` when out of it.
+    in_car_since_ms: Option<u64>,
+}
+
+fn in_car(s: DriverState) -> bool {
+    matches!(s, DriverState::Driving | DriverState::Pit)
+}
+
+pub struct RaceState {
+    team_id: String,
+    ttl_ms: u64,
+    /// By account name.
+    presence: BTreeMap<String, Seen>,
+    active: Option<String>,
+    session: Option<SessionSummary>,
+    /// Ordered by lap number.
+    laps: Vec<LapRecord>,
+}
+
+impl RaceState {
+    pub fn new(team_id: &str) -> Self {
+        Self { team_id: team_id.into(), ttl_ms: PRESENCE_TTL_MS, presence: BTreeMap::new(), active: None, session: None, laps: Vec::new() }
+    }
+
+    pub fn with_ttl(mut self, ttl_ms: u64) -> Self {
+        self.ttl_ms = ttl_ms;
+        self
+    }
+
+    /// After a restart: the last session and its laps from the database; presence starts empty.
+    pub fn restore(team_id: &str, session: Option<SessionSummary>, mut laps: Vec<LapRecord>) -> Self {
+        laps.sort_by_key(|l| l.lap);
+        Self { session, laps, ..Self::new(team_id) }
+    }
+
+    pub fn team_id(&self) -> &str {
+        &self.team_id
+    }
+
+    pub fn active_driver(&self) -> Option<&str> {
+        self.active.as_deref()
+    }
+
+    pub fn session(&self) -> Option<&SessionSummary> {
+        self.session.as_ref()
+    }
+
+    pub fn laps(&self) -> &[LapRecord] {
+        &self.laps
+    }
+
+    pub fn presence_entries(&self) -> Vec<PresenceEntry> {
+        self.presence
+            .iter()
+            .map(|(user, s)| PresenceEntry { user: user.clone(), state: s.state, in_game_name: s.in_game_name.clone(), last_seen_ms: s.last_seen_ms })
+            .collect()
+    }
+
+    /// The driver who got into the car most recently. A driver who stays in the car keeps the
+    /// seat until someone else gets in or they get out: no flapping when two bridges report driving.
+    fn compute_active(&self) -> Option<String> {
+        self.presence.iter().filter_map(|(u, s)| s.in_car_since_ms.map(|t| (t, u))).max().map(|(_, u)| u.clone())
+    }
+
+    fn refresh_active(&mut self, changes: &mut Vec<Change>) {
+        let next = self.compute_active();
+        if next != self.active {
+            self.active = next.clone();
+            changes.push(Change::ActiveDriver(next));
+        }
+    }
+
+    pub fn presence(&mut self, user: &str, p: &Presence, now_ms: u64) -> Vec<Change> {
+        let prev_since = self.presence.get(user).and_then(|s| s.in_car_since_ms);
+        let in_car_since_ms = if in_car(p.state) { Some(prev_since.unwrap_or(now_ms)) } else { None };
+        self.presence.insert(user.into(), Seen { state: p.state, in_game_name: p.driver_name.clone(), last_seen_ms: now_ms, in_car_since_ms });
+        let mut changes = vec![Change::Presence];
+        self.refresh_active(&mut changes);
+        changes
+    }
+
+    /// Drops presences not refreshed for more than the TTL.
+    pub fn expire(&mut self, now_ms: u64) -> Vec<Change> {
+        let ttl = self.ttl_ms;
+        let before = self.presence.len();
+        self.presence.retain(|_, s| now_ms.saturating_sub(s.last_seen_ms) <= ttl);
+        let mut changes = Vec::new();
+        if self.presence.len() != before {
+            changes.push(Change::Presence);
+            self.refresh_active(&mut changes);
+        }
+        changes
+    }
+
+    pub fn remove_user(&mut self, user: &str) -> Vec<Change> {
+        let mut changes = Vec::new();
+        if self.presence.remove(user).is_some() {
+            changes.push(Change::Presence);
+            self.refresh_active(&mut changes);
+        }
+        changes
+    }
+
+    fn is_active(&self, user: &str) -> bool {
+        self.active.as_deref() == Some(user)
+    }
+
+    pub fn session_started(&mut self, user: &str, s: &SessionStarted, now_ms: u64) -> Vec<Change> {
+        if !self.is_active(user) || self.session.as_ref().is_some_and(|cur| cur.session_id == s.session_id) {
+            return Vec::new();
+        }
+        let started_at_ms = crate::session_id::parse(&s.session_id).map_or(now_ms, |(_, _, unix)| unix * 1000);
+        let summary = SessionSummary { session_id: s.session_id.clone(), kind: s.kind, track: s.track.clone(), started_at_ms };
+        self.session = Some(summary.clone());
+        self.laps.clear();
+        vec![Change::Session(summary)]
+    }
+
+    pub fn lap_completed(&mut self, user: &str, l: &LapCompleted) -> Vec<Change> {
+        let current = self.session.as_ref().is_some_and(|s| s.session_id == l.session_id);
+        if !self.is_active(user) || !current || l.lap == 0 {
+            return Vec::new();
+        }
+        let Err(at) = self.laps.binary_search_by_key(&l.lap, |x| x.lap) else { return Vec::new() };
+        let record = LapRecord {
+            session_id: l.session_id.clone(),
+            lap: l.lap,
+            driver: user.into(),
+            lap_time: l.lap_time,
+            fuel_used: l.fuel_used,
+            ve_used: l.ve_used,
+            invalidated: l.invalidated,
+            pit_lap: l.pit_lap,
+        };
+        self.laps.insert(at, record.clone());
+        vec![Change::Lap(record)]
+    }
+
+    /// A new stint starts when the driver changes, or on the lap after a pit lap. Consecutive pit
+    /// laps (in-lap and out-lap of one stop) start a single stint, at the last of them.
+    pub fn stints(&self) -> Vec<Stint> {
+        let mut out: Vec<Stint> = Vec::new();
+        let mut prev: Option<&LapRecord> = None;
+        for l in &self.laps {
+            let split = match (out.last(), prev) {
+                (Some(cur), Some(p)) => cur.driver != l.driver || (p.pit_lap && cur.first_lap < p.lap),
+                _ => true,
+            };
+            if split {
+                out.push(Stint { driver: l.driver.clone(), first_lap: l.lap, last_lap: l.lap, laps: 1 });
+            } else if let Some(cur) = out.last_mut() {
+                cur.last_lap = l.lap;
+                cur.laps += 1;
+            }
+            prev = Some(l);
+        }
+        out
+    }
+
+    /// Each value is the mean over the last [`AVERAGE_LAPS`] valid laps that have it;
+    /// `laps_used` is the number of laps behind `fuel_per_lap`.
+    pub fn averages(&self) -> Averages {
+        let valid: Vec<&LapRecord> = self.laps.iter().filter(|l| !l.invalidated && !l.pit_lap).collect();
+        let mean = |f: &dyn Fn(&LapRecord) -> Option<f64>| -> (Option<f64>, u32) {
+            let vals: Vec<f64> = valid.iter().rev().filter_map(|l| f(l)).take(AVERAGE_LAPS).collect();
+            if vals.is_empty() { (None, 0) } else { (Some(vals.iter().sum::<f64>() / vals.len() as f64), vals.len() as u32) }
+        };
+        let (fuel_per_lap, laps_used) = mean(&|l| l.fuel_used.filter(|v| v.is_finite()));
+        Averages {
+            fuel_per_lap,
+            ve_per_lap: mean(&|l| l.ve_used.filter(|v| v.is_finite())).0,
+            lap_time: mean(&|l| l.lap_time.filter(|v| v.is_finite() && *v > 0.0)).0,
+            laps_used,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::{DriverState, LapCompleted, Presence, SessionKind, SessionStarted};
+
+    const SID: &str = "fbt_RACE_1000";
+
+    fn presence(state: DriverState) -> Presence {
+        Presence { state, driver_name: "in game".into(), vehicle_index: Some(0), session_kind: SessionKind::Race }
+    }
+
+    fn started(id: &str) -> SessionStarted {
+        SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "x".into() }
+    }
+
+    fn lap(n: u32, time: f64, fuel: Option<f64>) -> LapCompleted {
+        LapCompleted { session_id: SID.into(), lap: n, lap_time: Some(time), fuel_used: fuel, ve_used: Some(0.1), invalidated: false, pit_lap: false }
+    }
+
+    /// `max` driving, session SID started.
+    fn racing() -> RaceState {
+        let mut s = RaceState::new("fbt");
+        s.presence("max", &presence(DriverState::Driving), 1_000);
+        s.session_started("max", &started(SID), 1_000);
+        s
+    }
+
+    #[test]
+    fn active_driver_is_latest_to_get_in_the_car() {
+        let mut s = RaceState::new("fbt");
+        let c = s.presence("max", &presence(DriverState::Driving), 1_000);
+        assert!(c.contains(&Change::ActiveDriver(Some("max".into()))), "{c:?}");
+        s.presence("lea", &presence(DriverState::Driving), 2_000);
+        assert_eq!(s.active_driver(), Some("lea"), "lea got in last");
+        // max keeps reporting Driving: no flapping back.
+        let c = s.presence("max", &presence(DriverState::Driving), 3_000);
+        assert_eq!(s.active_driver(), Some("lea"));
+        assert!(!c.iter().any(|c| matches!(c, Change::ActiveDriver(_))), "{c:?}");
+        // Pit counts as in the car and does not reset the order.
+        s.presence("lea", &presence(DriverState::Pit), 4_000);
+        assert_eq!(s.active_driver(), Some("lea"));
+        // lea gets out: max is the only one left in the car.
+        let c = s.presence("lea", &presence(DriverState::Idle), 5_000);
+        assert_eq!(s.active_driver(), Some("max"));
+        assert!(c.contains(&Change::ActiveDriver(Some("max".into()))));
+    }
+
+    #[test]
+    fn spectate_and_idle_never_active() {
+        let mut s = RaceState::new("fbt");
+        s.presence("max", &presence(DriverState::Spectate), 1_000);
+        s.presence("lea", &presence(DriverState::Idle), 1_000);
+        assert_eq!(s.active_driver(), None);
+        assert_eq!(s.presence_entries().len(), 2);
+    }
+
+    #[test]
+    fn presence_expires_after_15s() {
+        let mut s = RaceState::new("fbt");
+        s.presence("max", &presence(DriverState::Driving), 1_000);
+        assert!(s.expire(16_000).is_empty(), "exactly 15 s is still alive");
+        let c = s.expire(16_001);
+        assert!(c.contains(&Change::ActiveDriver(None)) && c.contains(&Change::Presence), "{c:?}");
+        assert!(s.presence_entries().is_empty());
+    }
+
+    #[test]
+    fn remove_user_clears_active() {
+        let mut s = racing();
+        assert!(s.remove_user("max").contains(&Change::ActiveDriver(None)));
+    }
+
+    #[test]
+    fn laps_only_from_active_driver() {
+        let mut s = racing();
+        s.presence("lea", &presence(DriverState::Spectate), 1_000);
+        assert!(s.lap_completed("lea", &lap(1, 210.0, Some(3.0))).is_empty());
+        assert!(s.session_started("lea", &started("fbt_RACE_2000"), 2_000).is_empty());
+        assert_eq!(s.session().unwrap().session_id, SID);
+        let c = s.lap_completed("max", &lap(1, 210.0, Some(3.0)));
+        assert!(matches!(&c[..], [Change::Lap(l)] if l.driver == "max" && l.lap == 1), "{c:?}");
+    }
+
+    #[test]
+    fn duplicate_lap_ignored() {
+        let mut s = racing();
+        s.lap_completed("max", &lap(1, 210.0, Some(3.0)));
+        assert!(s.lap_completed("max", &lap(1, 999.0, Some(9.0))).is_empty());
+        assert_eq!(s.laps().len(), 1);
+        assert_eq!(s.laps()[0].lap_time, Some(210.0));
+    }
+
+    #[test]
+    fn lap_of_other_session_is_ignored() {
+        let mut s = racing();
+        s.session_started("max", &started("fbt_RACE_2000"), 2_000);
+        let late = lap(7, 210.0, Some(3.0)); // SID: the previous session
+        assert!(s.lap_completed("max", &late).is_empty());
+        assert!(s.laps().is_empty());
+    }
+
+    #[test]
+    fn new_session_resets_laps() {
+        let mut s = racing();
+        s.lap_completed("max", &lap(1, 210.0, Some(3.0)));
+        let c = s.session_started("max", &started("fbt_RACE_2000"), 2_000);
+        assert!(matches!(&c[..], [Change::Session(x)] if x.session_id == "fbt_RACE_2000" && x.started_at_ms == 2_000_000), "{c:?}");
+        assert!(s.laps().is_empty());
+        assert!(s.session_started("max", &started("fbt_RACE_2000"), 3_000).is_empty(), "same session again: no change");
+    }
+
+    #[test]
+    fn stint_splits_on_driver_change_and_after_pit_lap() {
+        let mut s = racing();
+        for n in 1..=3 {
+            s.lap_completed("max", &lap(n, 210.0, Some(3.0)));
+        }
+        // In-lap 4 and out-lap 5 both see the pits: one stop, the new stint starts at the out-lap.
+        s.lap_completed("max", &LapCompleted { pit_lap: true, ..lap(4, 240.0, Some(3.0)) });
+        s.lap_completed("max", &LapCompleted { pit_lap: true, fuel_used: None, ..lap(5, 250.0, None) });
+        s.lap_completed("max", &lap(6, 210.0, Some(3.0)));
+        s.presence("lea", &presence(DriverState::Driving), 9_000);
+        s.lap_completed("lea", &lap(7, 211.0, Some(3.1)));
+        let stints: Vec<_> = s.stints().into_iter().map(|t| (t.driver, t.first_lap, t.last_lap, t.laps)).collect();
+        assert_eq!(stints, vec![("max".into(), 1, 4, 4), ("max".into(), 5, 6, 2), ("lea".into(), 7, 7, 1)]);
+    }
+
+    #[test]
+    fn averages_skip_pit_invalid_and_null() {
+        let mut s = racing();
+        s.lap_completed("max", &lap(1, 200.0, Some(9.0))); // oldest valid: outside the last 5 for lap time
+        s.lap_completed("max", &lap(2, 210.0, Some(2.0)));
+        s.lap_completed("max", &LapCompleted { pit_lap: true, ..lap(3, 300.0, Some(1.0)) });
+        s.lap_completed("max", &LapCompleted { invalidated: true, ..lap(4, 100.0, Some(1.0)) });
+        s.lap_completed("max", &lap(5, 212.0, None));
+        s.lap_completed("max", &lap(6, 214.0, Some(4.0)));
+        s.lap_completed("max", &lap(7, 216.0, Some(3.0)));
+        s.lap_completed("max", &lap(8, 218.0, Some(3.0)));
+        let a = s.averages();
+        // Valid laps: 1, 2, 5, 6, 7, 8. Lap time over the last 5: 2, 5, 6, 7, 8.
+        assert_eq!(a.lap_time, Some((210.0 + 212.0 + 214.0 + 216.0 + 218.0) / 5.0));
+        // Fuel over the last 5 valid laps that have a value: 1, 2, 6, 7, 8.
+        assert_eq!(a.fuel_per_lap, Some((9.0 + 2.0 + 4.0 + 3.0 + 3.0) / 5.0));
+        assert_eq!(a.laps_used, 5);
+        assert!((a.ve_per_lap.unwrap() - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn averages_null_without_valid_lap() {
+        let mut s = racing();
+        assert_eq!(s.averages(), Averages::default());
+        s.lap_completed("max", &LapCompleted { pit_lap: true, ..lap(1, 300.0, Some(1.0)) });
+        assert_eq!(s.averages().fuel_per_lap, None);
+        assert_eq!(s.averages().laps_used, 0);
+    }
+
+    #[test]
+    fn restore_rebuilds_stints_and_averages() {
+        let mut live = racing();
+        for n in 1..=3 {
+            live.lap_completed("max", &lap(n, 210.0, Some(3.0)));
+        }
+        let restored = RaceState::restore("fbt", live.session().cloned(), live.laps().to_vec());
+        assert_eq!(restored.stints(), live.stints());
+        assert_eq!(restored.averages(), live.averages());
+        assert_eq!(restored.active_driver(), None, "presence is live only");
+    }
+}
