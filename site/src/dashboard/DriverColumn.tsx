@@ -20,7 +20,7 @@ export function DriverColumn() {
   const next = strategy?.stints.find((s) => s.isNext)
   const me = state.field?.vehicles.find((v) => v.is_player)
   const presence = state.presence.find((p) => p.user === state.activeDriver)
-  const pitFuel = next && strategy ? nextStopFuel(plan, state.car, next, strategy.activeFuelCons) : null
+  const pitFuel = next && strategy && input ? nextStopFuel(plan, state.car, next, strategy.activeFuelCons, input.currentLap) : null
 
   return (
     <div className="flex flex-col gap-3">

@@ -204,7 +204,12 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     const stintVECons = useVE && activeVECons > 0 ? activeVECons : 0
     const stintMaxLapsByVE = stintVECons > 0 ? Math.floor(100 / stintVECons) : 999
     const stintMaxLapsByFuel = Math.floor(tankCapacity / stintFuelCons)
-    const stintMaxLaps = useVE ? Math.min(stintMaxLapsByVE, stintMaxLapsByFuel) : stintMaxLapsByFuel
+    let stintMaxLaps = useVE ? Math.min(stintMaxLapsByVE, stintMaxLapsByFuel) : stintMaxLapsByFuel
+    if (simIdx === currentStintIndex) {
+      // The stint being driven ends when what is left in the car runs out; an unknown level (0) keeps a full tank.
+      if (fuelCurrent > 0) stintMaxLaps = Math.min(stintMaxLaps, Math.floor(fuelCurrent / stintFuelCons))
+      if (stintVECons > 0 && veCurrent > 0) stintMaxLaps = Math.min(stintMaxLaps, Math.floor(veCurrent / stintVECons))
+    }
 
     let lapsDuration = stintMaxLaps
     if (config.laps && config.laps > 0) lapsDuration = Math.min(config.laps, stintMaxLaps)

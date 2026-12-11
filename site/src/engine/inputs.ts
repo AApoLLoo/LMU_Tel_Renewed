@@ -32,13 +32,16 @@ export function pitTimeSeconds(env: Env | null): number | null {
 /** 0–1 → %. */
 export const vePercent = (f: number | null): number | null => (f === null ? null : f * 100)
 
-/** Litres to add at the stop before stint `stint`, from its plan setting (a target level, or FULL). */
-export function fuelToAdd(plan: RacePlan, car: Car | null, stint: number): number | null {
+/**
+ * Litres to add at the stop before stint `stint`, from its plan setting (a target level, or FULL),
+ * once `burnt` litres have gone between now and the stop.
+ */
+export function fuelToAdd(plan: RacePlan, car: Car | null, stint: number, burnt = 0): number | null {
   const target = plan.stints[stint]?.fuel
   if (target === undefined || car?.fuel_l == null) return null
-  const tank = car.fuel_capacity_l ?? plan.race.tank_l
-  const room = Math.max(0, tank - car.fuel_l)
-  const wanted = target === 'FULL' ? room : target - car.fuel_l
+  const arrival = Math.max(0, car.fuel_l - burnt)
+  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - arrival)
+  const wanted = target === 'FULL' ? room : target - arrival
   return Math.min(room, Math.max(0, wanted))
 }
 
@@ -155,12 +158,21 @@ export function driveInputs(s: LiveState, plan: RacePlan, team: TeamInfo): Drive
 }
 
 /**
- * Litres to add at the next stop: the stint's plan setting if it has one, else what its planned
- * laps burn; never more than the room left in the tank.
+ * Litres to add at the next stop, against what is left on arrival (laps to the stop × consumption
+ * burnt from today's level): the stint's plan setting if it has one, else the level its planned laps
+ * need; never more than the room left in the tank.
  */
-export function nextStopFuel(plan: RacePlan, car: Car | null, next: { id: number; lapsCount: number }, fuelPerLap: number): number | null {
-  const configured = fuelToAdd(plan, car, next.id)
+export function nextStopFuel(
+  plan: RacePlan,
+  car: Car | null,
+  next: { id: number; startLap: number; lapsCount: number },
+  fuelPerLap: number,
+  currentLap: number,
+): number | null {
+  const burnt = Math.max(0, next.startLap - currentLap) * fuelPerLap
+  const configured = fuelToAdd(plan, car, next.id, burnt)
   if (configured !== null || car?.fuel_l == null) return configured
-  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - car.fuel_l)
-  return Math.min(room, Math.max(0, next.lapsCount * fuelPerLap))
+  const arrival = Math.max(0, car.fuel_l - burnt)
+  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - arrival)
+  return Math.min(room, Math.max(0, next.lapsCount * fuelPerLap - arrival))
 }

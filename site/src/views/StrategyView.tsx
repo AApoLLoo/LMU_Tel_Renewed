@@ -117,7 +117,7 @@ export default function StrategyView() {
           {rainCall && <RainCallCard call={rainCall} />}
           <Card className="shrink-0" title="Prochain arrêt" data-testid="next-stop">
             <div className="grid grid-cols-2 gap-2">
-              <Stat label="Carburant à ajouter" value={next ? `+${liters(nextStopFuel(plan, state.car, next, data.activeFuelCons))}` : WAITING} tone="text-sky-300" />
+              <Stat label="Carburant à ajouter" value={next ? `+${liters(nextStopFuel(plan, state.car, next, data.activeFuelCons, input.currentLap))}` : WAITING} tone="text-sky-300" />
               <Stat label="Temps d'arrêt" value={seconds(pitTimeSeconds(state.env))} tone="text-amber-300" />
               {showEnergy && <Stat label="Énergie du relais" value={next?.virtualEnergy ?? WAITING} tone="text-cyan-300" />}
               {next && <Stat label="Pilote" value={next.driverId || WAITING} />}

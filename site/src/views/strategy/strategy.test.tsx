@@ -80,7 +80,7 @@ test('fuel_add_capped_by_tank', () => {
   setup(4500, { car })
   // Over 4 h left at 3.1 L/lap, far more than a tank: never more than the room left in it.
   expect(within(screen.getByTestId('fuel-calculator')).getByText('+10.0 L')).toBeTruthy()
-  expect(within(screen.getByTestId('next-stop')).getByText('+10.0 L')).toBeTruthy()
+  // The next stop counts the fuel left on arrival, not today's level: see next_stop_fuel_* in inputs.test.ts.
 })
 
 test('undo_shortcut', () => {

@@ -45,10 +45,26 @@ describe('calculateStrategy: stints', () => {
   it('limits stints by fuel for a non-hybrid car', () => {
     const s = calculateStrategy(baseInput())
     expect(s.lapsPerTank).toBe(25)
-    expect(s.stints.map((st) => st.lapsCount)).toEqual([25, 25, 9])
-    expect(s.stints[0]).toMatchObject({ startLap: 1, endLap: 26, isCurrent: true, fuel: '50.0 L (reste)' })
+    // The current stint lasts as long as the 50 L left: 50 / 3.9 = 12.8 → 12 laps.
+    expect(s.stints.map((st) => st.lapsCount)).toEqual([12, 25, 22])
+    expect(s.stints[0]).toMatchObject({ startLap: 1, endLap: 13, isCurrent: true, fuel: '50.0 L (reste)' })
     expect(s.pitStopsRemaining).toBe(2)
     expect(s.activeVECons).toBe(0)
+  })
+
+  it('ends the current stint when the fuel left runs out', () => {
+    const s = calculateStrategy(baseInput({ currentLap: 50, fuelCurrent: 10, raceTimeRemaining: 5000 }))
+    expect(s.stints[0]).toMatchObject({ startLap: 50, endLap: 52, isCurrent: true }) // 10 / 3.9 → 2 laps
+    expect(s.stints[1]!.startLap).toBe(52)
+  })
+
+  it('ends the current stint when the virtual energy left runs out', () => {
+    const s = calculateStrategy(baseInput({ isHypercar: true, carCategory: 'Hypercar', veAvgCons: 10, veCurrent: 35, fuelCurrent: 100 }))
+    expect(s.stints[0]!.lapsCount).toBe(3)
+  })
+
+  it('plans the current stint on a full tank while the fuel left is unknown', () => {
+    expect(calculateStrategy(baseInput({ fuelCurrent: 0 })).stints[0]!.lapsCount).toBe(25)
   })
 
   it('limits stints by virtual energy for a hypercar', () => {

@@ -78,9 +78,20 @@ test('no_nan_with_empty_laps', () => {
 })
 
 test('next_stop_fuel_from_laps_or_plan', () => {
+  // 30 L now, 10 laps at 3 L before the stop: the car comes in empty.
   const car = { fuel_l: 30, fuel_capacity_l: 90 } as Car
-  expect(nextStopFuel(DEFAULT_PLAN, car, { id: 2, lapsCount: 10 }, 3)).toBe(30)
-  expect(nextStopFuel(DEFAULT_PLAN, car, { id: 2, lapsCount: 40 }, 3)).toBe(60)
-  expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 'FULL' }), car, { id: 2, lapsCount: 10 }, 3)).toBe(60)
-  expect(nextStopFuel(DEFAULT_PLAN, null, { id: 2, lapsCount: 10 }, 3)).toBeNull()
+  const next = (lapsCount: number) => ({ id: 2, startLap: 10, lapsCount })
+  expect(nextStopFuel(DEFAULT_PLAN, car, next(10), 3, 0)).toBe(30)
+  expect(nextStopFuel(DEFAULT_PLAN, car, next(40), 3, 0)).toBe(90)
+  expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 'FULL' }), car, next(10), 3, 0)).toBe(90)
+  expect(nextStopFuel(DEFAULT_PLAN, null, next(10), 3, 0)).toBeNull()
+})
+
+test('next_stop_fuel_counts_fuel_burnt_before_the_stop', () => {
+  // 60 L now, 10 laps at 3 L to go: 30 L left on arrival.
+  const car = { fuel_l: 60, fuel_capacity_l: 90 } as Car
+  const next = { id: 2, startLap: 60, lapsCount: 20 }
+  expect(nextStopFuel(DEFAULT_PLAN, car, next, 3, 50)).toBe(30)
+  expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 'FULL' }), car, next, 3, 50)).toBe(60)
+  expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 75 }), car, next, 3, 50)).toBe(45)
 })
