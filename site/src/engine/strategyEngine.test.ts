@@ -1,0 +1,176 @@
+import type { FieldVehicle } from '../protocol'
+import { calculateFuelSaving, calculateStrategy, type StrategyInput } from './strategyEngine'
+
+const baseInput = (overrides: Partial<StrategyInput> = {}): StrategyInput => ({
+  currentLap: 1,
+  carCategory: 'LMP2',
+  fuelCurrent: 50,
+  fuelMax: 100,
+  fuelAvgCons: 3.9, // 100 / 3.9 = 25.6 → 25 full laps
+  veAvgCons: 0,
+  veLastLapCons: 0,
+  strategyEstPitTime: 0,
+  currentStint: 0,
+  raceTimeRemaining: 5900,
+  avgLapTimeSeconds: 100,
+  leaderLaps: 0,
+  leaderAvgLapTime: 0,
+  activeDriver: 'a',
+  sessionMode: 'RACE',
+  drivers: [{ user: 'a', color: '#fff', drivenS: 0 }, { user: 'b', color: '#000', drivenS: 0 }],
+  stintConfig: {},
+  stintNotes: {},
+  fuelCons: 3.5,
+  veCons: 2.5,
+  tankCapacity: 100,
+  isHypercar: false,
+  isLMGT3: false,
+  allVehicles: [],
+  ...overrides,
+})
+
+describe('calculateStrategy: race length', () => {
+  it('projects total laps from the leader when leader data exists', () => {
+    const s = calculateStrategy(baseInput({ leaderLaps: 10, leaderAvgLapTime: 200, raceTimeRemaining: 3600 }))
+    expect(s.totalLaps).toBe(10 + 3600 / 200)
+  })
+
+  it('falls back to own lap and average without leader data', () => {
+    const s = calculateStrategy(baseInput())
+    expect(s.totalLaps).toBe(1 + 5900 / 100)
+  })
+})
+
+describe('calculateStrategy: stints', () => {
+  it('limits stints by fuel for a non-hybrid car', () => {
+    const s = calculateStrategy(baseInput())
+    expect(s.lapsPerTank).toBe(25)
+    expect(s.stints.map((st) => st.lapsCount)).toEqual([25, 25, 9])
+    expect(s.stints[0]).toMatchObject({ startLap: 1, endLap: 26, isCurrent: true, fuel: '50.0 L (reste)' })
+    expect(s.pitStopsRemaining).toBe(2)
+    expect(s.activeVECons).toBe(0)
+  })
+
+  it('limits stints by virtual energy for a hypercar', () => {
+    const s = calculateStrategy(baseInput({ isHypercar: true, veAvgCons: 10, carCategory: 'Hypercar' }))
+    expect(s.stints[0]!.lapsCount).toBe(10)
+    expect(s.stints[0]!.virtualEnergy).toBe('100 %')
+    expect(s.activeVECons).toBe(10)
+  })
+
+  it('honours a configured stint length, capped by the tank', () => {
+    const s = calculateStrategy(baseInput({ stintConfig: { 1: { laps: 5 }, 2: { laps: 99 } } }))
+    expect(s.stints[1]!.lapsCount).toBe(5)
+    expect(s.stints[2]!.lapsCount).toBe(25)
+  })
+
+  it('marks past stints as done', () => {
+    const s = calculateStrategy(baseInput({ currentStint: 2 }))
+    expect(s.stints.slice(0, 2).every((st) => st.isDone && st.fuel === 'DONE')).toBe(true)
+    expect(s.stints[2]!.isCurrent).toBe(true)
+  })
+
+  it('shows the driver actually driving on the current stint, then rotates', () => {
+    const s = calculateStrategy(baseInput({ activeDriver: 'a' }))
+    expect(s.stints.map((st) => st.driverId)).toEqual(['a', 'b', 'a'])
+  })
+
+  it('uses the configured driver for a stint', () => {
+    const s = calculateStrategy(baseInput({ stintConfig: { 1: { driver: 'a' } } }))
+    expect(s.stints[1]!.driverId).toBe('a')
+  })
+
+  it('takes notes by stint index', () => {
+    const s = calculateStrategy(baseInput({ stintNotes: { 1: 'pneus pluie prêts' } }))
+    expect(s.stints[1]!.note).toBe('pneus pluie prêts')
+  })
+
+  it('looks ahead at most two tanks outside a race', () => {
+    const s = calculateStrategy(baseInput({ sessionMode: 'PRACTICE', raceTimeRemaining: 100_000 }))
+    expect(s.totalLaps).toBe(1 + 25 * 2)
+  })
+})
+
+describe('calculateStrategy: pit prediction', () => {
+  const car = (id: number, gap: number, is_player = false): FieldVehicle =>
+    ({ id, gap_leader_s: gap, is_player, driver: `D${id}`, lap_distance_m: null }) as FieldVehicle
+
+  it('predicts rejoin position, neighbours and traffic', () => {
+    // Pit loss = 28 s lane + 35 s default stationary = 63 s → projected gap 10 + 63 = 73 s.
+    const s = calculateStrategy(baseInput({
+      allVehicles: [car(1, 0), car(2, 50), car(3, 70), car(4, 100), car(9, 10, true)],
+    }))
+    expect(s.pitPrediction).toEqual({
+      predictedPosition: 4,
+      predictedClassPosition: 4,
+      carAhead: 'D3',
+      carBehind: 'D4',
+      gapToAhead: 3,
+      gapToBehind: 27,
+      trafficLevel: 'BUSY',
+    })
+  })
+
+  it('identifies my car by is_player only, never by an id equal to my position', () => {
+    // Car id 3 must not be mistaken for me just because I run P3.
+    const s = calculateStrategy(baseInput({ allVehicles: [car(3, 0), car(4, 200), car(9, 10, true)] }))
+    expect(s.pitPrediction).toMatchObject({ predictedPosition: 2, carAhead: 'D3', gapToAhead: 73 })
+  })
+
+  it('uses race distance when sent: lapped cars and class rivals', () => {
+    // 5000 m lap in 100 s → 50 m/s; pit loss 63 s. gap_leader is left at 0 to prove distance is used.
+    const at = (id: number, cls: string, laps: number, lap_distance_m: number, is_player = false): FieldVehicle =>
+      ({ id, class: cls, laps, lap_distance_m, gap_leader_s: 0, is_player, driver: `D${id}` }) as FieldVehicle
+    const s = calculateStrategy(baseInput({
+      trackLength: 5000,
+      allVehicles: [
+        at(9, 'Hypercar', 10, 1000, true), // me
+        at(1, 'Hypercar', 10, 3000), // 40 s ahead → stays ahead
+        at(2, 'LMGT3', 9, 4000), // 40 s behind → passes me while I stop
+        at(3, 'Hypercar', 9, 3000), // 60 s behind → rejoins 3 s ahead of me
+        at(4, 'Hypercar', 9, 1000), // 100 s behind → stays 37 s behind
+        at(5, 'LMGT3', 8, 2000), // two laps down → stays behind
+      ],
+    }))
+    expect(s.pitPrediction).toEqual({
+      predictedPosition: 4,
+      predictedClassPosition: 3,
+      carAhead: 'D3',
+      carBehind: 'D4',
+      gapToAhead: 3,
+      gapToBehind: 37,
+      trafficLevel: 'BUSY',
+    })
+  })
+
+  it('predicts nothing when my car is not in the timing', () => {
+    expect(calculateStrategy(baseInput({ allVehicles: [car(1, 0)] })).pitPrediction).toBeUndefined()
+  })
+})
+
+describe('calculateFuelSaving', () => {
+  const base = { lapsLeft: 40, fuelCurrent: 32, tankCapacity: 90, fuelCons: 3.1, useVE: false, veCurrent: 0, veCons: 0, pitLoss: 90 }
+
+  it('finds the fuel per lap that drops one stop', () => {
+    // Needs 40 × 3.1 = 124 L, has 32 → 92 L to add → 2 stops. One stop: (32 + 90) / 40 = 3.05 L/lap.
+    const s = calculateFuelSaving(base)!
+    expect(s.stopsRemaining).toBe(2)
+    expect(s.fuelTarget).toBeCloseTo(3.05)
+    expect(s.veTarget).toBeNull()
+    expect(s.savePct).toBeCloseTo((1 - 3.05 / 3.1) * 100)
+    expect(s.timeGain).toBe(90)
+  })
+
+  it('only asks to save the resource that sets the stop count', () => {
+    // Energy: 30 × 8 = 240 %, has 50 → 2 stops. Fuel: 30 × 3 = 90 L, has 60 → 1 stop, already fits.
+    const s = calculateFuelSaving({ ...base, lapsLeft: 30, fuelCurrent: 60, fuelCons: 3, useVE: true, veCurrent: 50, veCons: 8 })!
+    expect(s.stopsRemaining).toBe(2)
+    expect(s.fuelTarget).toBeNull()
+    expect(s.veTarget).toBeCloseTo(5) // (50 + 100) / 30
+    expect(s.savePct).toBeCloseTo(37.5)
+  })
+
+  it('returns nothing when the car already reaches the flag', () => {
+    expect(calculateFuelSaving({ ...base, lapsLeft: 10, fuelCurrent: 40 })).toBeUndefined()
+  })
+})
