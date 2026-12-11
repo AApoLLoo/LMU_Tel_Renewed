@@ -1,0 +1,106 @@
+//! FBT team server: receives the bridges, owns each team's race state, serves the site.
+
+pub mod client_ip;
+pub mod auth;
+pub mod cli;
+pub mod cloudflare;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod hub;
+pub mod retention;
+pub mod http;
+pub mod session_id;
+pub mod teams;
+pub mod ws;
+
+use axum::Router;
+use axum::http::{HeaderValue, Method, header};
+use axum::routing::get;
+use axum::{Json, extract::State};
+use config::Config;
+use sqlx::PgPool;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::limit::RequestBodyLimitLayer;
+
+/// Default request body limit (`/api/laps` has its own).
+pub const BODY_LIMIT: usize = 256 * 1024;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: PgPool,
+    pub config: Arc<Config>,
+    pub limiter: Arc<client_ip::LoginLimiter>,
+    pub hub: hub::Hub,
+}
+
+async fn health(State(s): State<AppState>) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    match sqlx::query("SELECT 1").execute(&s.db).await {
+        Ok(_) => (axum::http::StatusCode::OK, Json(serde_json::json!({ "ok": true }))),
+        Err(e) => {
+            tracing::warn!("health: database unreachable: {e}");
+            (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "ok": false })))
+        }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    let origin = HeaderValue::from_str(&state.config.site_origin).expect("SITE_ORIGIN is a valid header value");
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list([origin]))
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+    Router::new()
+        .route("/health", get(health))
+        .merge(http::accounts::routes())
+        .merge(http::teams::routes())
+        .merge(http::laps::routes())
+        .route("/ws/bridge", get(ws::bridge::handler))
+        .route("/ws/site", get(ws::site::handler))
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .merge(http::laps::upload_routes())
+        .layer(cors)
+        .with_state(state)
+}
+
+/// Connects to the database, binds `listen_addr` and serves in a background task.
+/// Returns the bound address (useful with port 0) and the task.
+pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
+    let db = db::connect(&config.database_url).await?;
+    let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
+    let addr = listener.local_addr()?;
+    tokio::spawn(retention::run(db.clone(), config.retention_days));
+    let state = AppState { hub: hub::Hub::new(db.clone()), db, config: Arc::new(config), limiter: Arc::default() };
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let task = tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app).await {
+            tracing::error!("server stopped: {e}");
+        }
+    });
+    Ok((addr, task))
+}
+
+/// Runs the server until Ctrl-C / SIGTERM.
+pub async fn serve(config: Config) -> anyhow::Result<()> {
+    tracing::info!(listen = %config.listen_addr, proxy_mode = ?config.proxy_mode, "starting");
+    let (addr, task) = spawn(config).await?;
+    tracing::info!(%addr, "listening");
+    tokio::select! {
+        _ = task => {}
+        _ = shutdown_signal() => tracing::info!("shutting down"),
+    }
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! { _ = ctrl_c => {}, _ = term.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = ctrl_c.await;
+}

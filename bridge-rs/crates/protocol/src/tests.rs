@@ -134,3 +134,88 @@ fn bindings_are_up_to_date() {
 fn normalize(s: &str) -> String {
     s.replace("\r\n", "\n")
 }
+
+fn site_requests() -> Vec<SiteRequest> {
+    vec![
+        SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: "jwt".into(), team_id: "fbt".into() },
+        SiteRequest::StrategyEdit { base_version: 3, plan: json!({"stints": [1, 2]}) },
+        SiteRequest::ChatSend { text: "box box".into() },
+    ]
+}
+
+fn site_events() -> Vec<SiteEvent> {
+    let lap = LapRecord {
+        session_id: "fbt_RACE_1".into(),
+        lap: 4,
+        driver: "max".into(),
+        lap_time: Some(211.4),
+        fuel_used: None,
+        ve_used: Some(0.08),
+        invalidated: false,
+        pit_lap: true,
+    };
+    let session = SessionSummary { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), started_at_ms: 1 };
+    let strategy = StrategyDoc { version: 2, plan: json!({"a": 1}), edited_by: Some("léa".into()) };
+    let chat = ChatLine { from: "léa".into(), text: "ok".into(), at_ms: 5 };
+    let presence = PresenceEntry { user: "max".into(), state: DriverState::Driving, in_game_name: "Max V".into(), last_seen_ms: 9 };
+    vec![
+        SiteEvent::Welcome { role: TeamRole::Leader },
+        SiteEvent::Rejected { reason: SiteRejectReason::BadOrigin, message: "x".into() },
+        SiteEvent::Snapshot(Snapshot {
+            session: Some(session.clone()),
+            laps: vec![lap.clone()],
+            stints: vec![Stint { driver: "max".into(), first_lap: 1, last_lap: 4, laps: 4 }],
+            averages: Averages { fuel_per_lap: Some(2.9), ve_per_lap: None, lap_time: Some(211.0), laps_used: 3 },
+            presence: vec![presence.clone()],
+            active_driver: Some("max".into()),
+            strategy: strategy.clone(),
+            chat: vec![chat.clone()],
+            car: Some(sample_car()),
+            field: None,
+            env: None,
+        }),
+        SiteEvent::Car(sample_car()),
+        SiteEvent::Field(Field::default()),
+        SiteEvent::Env(Env::default()),
+        SiteEvent::Lap(lap),
+        SiteEvent::Stints { stints: vec![] },
+        SiteEvent::Averages(Averages::default()),
+        SiteEvent::Presence { drivers: vec![presence] },
+        SiteEvent::ActiveDriver { name: None },
+        SiteEvent::Session(session),
+        SiteEvent::Strategy(strategy.clone()),
+        SiteEvent::StrategyConflict { current: strategy },
+        SiteEvent::Chat(chat),
+        SiteEvent::Error { message: "boom".into() },
+    ]
+}
+
+#[test]
+fn site_hello_serializes_with_tag() {
+    let v = serde_json::to_value(&site_requests()[0]).unwrap();
+    assert_eq!(v["t"], "hello");
+    assert_eq!(v["protocol_version"], 1);
+    assert_eq!(v["team_id"], "fbt");
+}
+
+#[test]
+fn roundtrip_every_site_message() {
+    for m in site_requests() {
+        let s = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<SiteRequest>(&s).unwrap(), m, "{s}");
+    }
+    for m in site_events() {
+        let s = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<SiteEvent>(&s).unwrap(), m, "{s}");
+    }
+    let v = serde_json::to_value(SiteEvent::StrategyConflict { current: StrategyDoc::default() }).unwrap();
+    assert_eq!(v["t"], "strategy_conflict");
+}
+
+#[test]
+fn empty_strategy_is_version_0() {
+    let d = StrategyDoc::default();
+    assert_eq!(d.version, 0);
+    assert_eq!(d.plan, json!({}));
+    assert_eq!(d.edited_by, None);
+}

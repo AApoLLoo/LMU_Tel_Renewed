@@ -51,7 +51,7 @@ async fn login_errors_are_readable_french() {
 #[tokio::test]
 async fn expired_token_on_teams_logs_out() {
     let server = MockServer::start().await;
-    Mock::given(method("GET")).and(path("/api/my-lineups")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
+    Mock::given(method("GET")).and(path("/api/my-lineups")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
     let (mut core, tokens, _dir) = core_with(&server).await;
     tokens.set("old").unwrap();
     assert_eq!(core.list_teams().await.unwrap_err(), "Session expirée, reconnecte-toi");

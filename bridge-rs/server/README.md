@@ -1,0 +1,141 @@
+# fbt-server
+
+Serveur d'équipe : reçoit les bridges des pilotes (`/ws/bridge`, `POST /api/laps`), tient l'état de
+la course de chaque équipe et le sert au site (`/ws/site`, API REST). Un seul exécutable Linux
+statique, une base PostgreSQL, Cloudflare devant.
+
+## Variables
+
+Toutes passent par l'environnement, jamais par un fichier du dépôt. Modèle commenté :
+[deploy/fbt-server.env.example](deploy/fbt-server.env.example).
+
+| Variable | Obligatoire | Défaut | Rôle |
+|---|---|---|---|
+| `DATABASE_URL` | oui | | PostgreSQL, avec `sslmode=require` au minimum |
+| `JWT_SECRET` | oui | | signe les jetons de connexion, 32 caractères minimum |
+| `SITE_ORIGIN` | oui | | origine exacte du site (CORS et contrôle de `/ws/site`) |
+| `LISTEN_ADDR` | non | `127.0.0.1:8080` | adresse d'écoute |
+| `PROXY_MODE` | non | `direct` | `direct`, `cloudflare-tunnel` ou `cloudflare-proxy` |
+| `CLOUDFLARE_IP_RANGES` | non | liste intégrée | plages Cloudflare, mode `cloudflare-proxy` seulement |
+| `LAP_SAMPLES_RETENTION_DAYS` | non | `30` | jours de conservation des échantillons d'analyse, `0` = toujours |
+| `RUST_LOG` | non | `info` | niveau des journaux |
+| `HELLO_TIMEOUT_MS` | non | `10000` | délai donné à un client WebSocket pour envoyer `hello` |
+
+## Construire l'exécutable
+
+Le workflow GitHub Actions `server` teste puis construit `fbt-server` pour
+`x86_64-unknown-linux-musl` et le publie en artefact (onglet *Actions* → dernier passage → *fbt-server*).
+Il tourne sur toute distribution Linux x86_64, sans dépendance.
+
+En local, sous Linux : `sudo apt install musl-tools`, puis dans `bridge-rs/` :
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+cargo build -p fbt-server --release --target x86_64-unknown-linux-musl
+```
+
+## Mise en route sur le VPS
+
+```sh
+# Utilisateur dédié, sans shell ni dossier personnel
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin fbt
+
+# Exécutable
+sudo install -m 755 fbt-server /usr/local/bin/fbt-server
+
+# Configuration : root seulement, elle contient le mot de passe de la base
+sudo install -m 600 -o root -g root fbt-server.env.example /etc/fbt-server.env
+sudo nano /etc/fbt-server.env        # remplacer toutes les valeurs
+
+# Service
+sudo install -m 644 fbt-server.service /etc/systemd/system/fbt-server.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now fbt-server
+journalctl -u fbt-server -f          # journaux
+curl -s http://127.0.0.1:8080/health # {"ok":true}
+```
+
+Au premier démarrage, le serveur crée ses tables (migrations intégrées).
+
+## Cloudflare : deux montages possibles
+
+### A. Tunnel Cloudflare (recommandé)
+
+`cloudflared` tourne sur le VPS et ouvre une connexion sortante vers Cloudflare. Aucun port n'est
+ouvert sur le VPS, et tout le trajet est chiffré.
+
+```
+LISTEN_ADDR="127.0.0.1:8080"
+PROXY_MODE="cloudflare-tunnel"
+```
+
+Dans le tableau de bord Cloudflare (*Zero Trust* → *Networks* → *Tunnels*), créer un tunnel,
+installer `cloudflared` sur le VPS avec la commande fournie, puis ajouter un *public hostname*
+(par exemple `api.mon-domaine`) vers le service `http://127.0.0.1:8080`. Les WebSockets passent
+sans réglage.
+
+### B. Proxy DNS Cloudflare (nuage orange)
+
+Cloudflare se connecte directement au port du VPS.
+
+```
+LISTEN_ADDR="0.0.0.0:8080"
+PROXY_MODE="cloudflare-proxy"
+```
+
+- Pare-feu : n'ouvrir le port 8080 qu'aux plages de https://www.cloudflare.com/ips/, sinon
+  n'importe qui peut contourner Cloudflare. Exemple avec `ufw` :
+  `for ip in $(curl -s https://www.cloudflare.com/ips-v4) $(curl -s https://www.cloudflare.com/ips-v6); do sudo ufw allow from $ip to any port 8080 proto tcp; done`
+- Le serveur ne fait pas de TLS lui-même. Dans ce montage, le trajet Cloudflare → VPS est en HTTP
+  clair (mode SSL « Flexible », port 8080) : les jetons et les mots de passe y circulent en clair.
+  C'est la raison de préférer le tunnel (A).
+- Si les plages Cloudflare changent, mettre à jour `CLOUDFLARE_IP_RANGES` (et le pare-feu).
+
+Dans les deux cas, `SITE_ORIGIN` est l'adresse du site, et le site appelle le serveur par le nom
+public choisi.
+
+## Base OVH Cloud Databases
+
+- `sslmode=require` au minimum : la connexion est chiffrée. L'ancien serveur désactivait la
+  vérification du certificat ; ne pas reproduire ça.
+- Mieux, `sslmode=verify-full` avec le certificat de l'autorité OVH (téléchargeable dans le
+  panneau du service de base de données) :
+  `DATABASE_URL="postgres://USER:PASSWORD@HOST:PORT/DB?sslmode=verify-full&sslrootcert=/etc/fbt-server/ovh-ca.pem"`
+  (fichier lisible par l'utilisateur `fbt`).
+- Autoriser l'IP du VPS dans les *authorized IPs* du service.
+
+## Premier administrateur
+
+Créer son compte depuis le site, puis sur le VPS :
+
+```sh
+sudo sh -c 'set -a; . /etc/fbt-server.env; /usr/local/bin/fbt-server admin grant MON_PSEUDO'
+```
+
+Même forme pour `admin revoke <pseudo>` et `admin reset-password <pseudo>` (affiche un mot de passe
+temporaire à transmettre à la personne).
+
+## Sauvegarde
+
+OVH sauvegarde automatiquement ses bases gérées. Pour une copie à soi :
+
+```sh
+sudo sh -c 'set -a; . /etc/fbt-server.env; pg_dump "$DATABASE_URL" -Fc -f /root/fbt-$(date +%F).dump'
+```
+
+Restauration : `pg_restore -d "$DATABASE_URL" --clean fbt-AAAA-MM-JJ.dump`.
+
+## Mettre à jour
+
+```sh
+sudo install -m 755 fbt-server /usr/local/bin/fbt-server
+sudo systemctl restart fbt-server
+```
+
+Les migrations éventuelles s'appliquent au démarrage. Les bridges et les écrans se reconnectent
+seuls ; l'état de course (tours, relais, stratégie, chat) est rechargé depuis la base.
+
+## `/health`
+
+`GET /health` répond `200 {"ok":true}` si la base répond à une requête, `503 {"ok":false}` sinon.
+Il ne dit rien des bridges ni des équipes.

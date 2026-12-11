@@ -29,6 +29,7 @@ fn readable(e: ApiError) -> String {
     match e {
         ApiError::Unauthorized => "Pseudo ou mot de passe incorrect".into(),
         ApiError::Network(_) => "Serveur injoignable, vérifie ta connexion ou l'adresse du serveur".into(),
+        ApiError::Rejected(reason) => reason,
         ApiError::Server(code, _) => format!("Le serveur a répondu par une erreur ({code}), réessaie plus tard"),
     }
 }

@@ -1,0 +1,264 @@
+mod common;
+use common::*;
+use fbt_server::hub::{EditError, Hub, SiteOut, Timings};
+use protocol::*;
+use std::time::Duration;
+use tokio::sync::{mpsc, watch};
+
+fn timings() -> Timings {
+    Timings { presence_ttl: Duration::from_millis(300), tick: Duration::from_millis(50), idle_stop: Duration::from_millis(200) }
+}
+
+async fn setup() -> (TestApp, Hub) {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    create_team(&app, &max, "fbt", None).await;
+    let hub = Hub::with_timings(app.db.clone(), timings());
+    (app, hub)
+}
+
+struct Site {
+    events: mpsc::Receiver<SiteEvent>,
+    car: watch::Receiver<Option<Car>>,
+}
+
+fn site_out() -> (SiteOut, Site) {
+    let (etx, events) = mpsc::channel(256);
+    let (ctx, car) = watch::channel(None);
+    let (ftx, _field) = watch::channel(None);
+    (SiteOut { events: etx, car: ctx, field: ftx }, Site { events, car })
+}
+
+impl Site {
+    /// Next event matching `pred`, within 2 s.
+    async fn wait(&mut self, pred: impl Fn(&SiteEvent) -> bool) -> SiteEvent {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let e = self.events.recv().await.expect("site channel open");
+                if pred(&e) {
+                    return e;
+                }
+            }
+        })
+        .await
+        .expect("expected site event")
+    }
+}
+
+fn bridge_out() -> (mpsc::Sender<ServerMessage>, mpsc::Receiver<ServerMessage>) {
+    mpsc::channel(64)
+}
+
+fn presence(state: DriverState) -> BridgeMessage {
+    BridgeMessage::Presence(Presence { state, driver_name: "x".into(), vehicle_index: Some(0), session_kind: SessionKind::Race })
+}
+
+fn session(id: &str) -> BridgeMessage {
+    BridgeMessage::SessionStarted(SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into() })
+}
+
+fn lap(n: u32) -> BridgeMessage {
+    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn laps_persist_and_reload_after_restart() {
+    let (app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, _rx) = bridge_out();
+    let (conn, active) = team.bridge_join("max".into(), out).await;
+    assert_eq!(active, None);
+    let (so, mut site) = site_out();
+    team.site_join("lea".into(), so).await;
+    team.bridge_message(conn, presence(DriverState::Driving)).await;
+    team.bridge_message(conn, session("fbt_RACE_1000")).await;
+    for n in 1..=3 {
+        team.bridge_message(conn, lap(n)).await;
+        site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == n)).await;
+    }
+    let before = match site.wait(|e| matches!(e, SiteEvent::Averages(_))).await {
+        SiteEvent::Averages(a) => a,
+        _ => unreachable!(),
+    };
+
+    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let (so, _s) = site_out();
+    let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
+    assert_eq!(snap.session.as_ref().unwrap().session_id, "fbt_RACE_1000");
+    assert_eq!(snap.session.unwrap().track, "Le Mans");
+    assert_eq!(snap.laps.iter().map(|l| l.lap).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(snap.laps[0].driver, "max");
+    assert_eq!(snap.stints, vec![Stint { driver: "max".into(), first_lap: 1, last_lap: 3, laps: 3 }]);
+    assert_eq!(snap.averages, before);
+    assert_eq!(snap.active_driver, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn presence_expires_and_active_driver_changes() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (lea_out, mut lea_rx) = bridge_out();
+    let (max_out, _max_rx) = bridge_out();
+    let (lea, _) = team.bridge_join("lea".into(), lea_out).await;
+    let (max, _) = team.bridge_join("max".into(), max_out).await;
+    let (so, mut site) = site_out();
+    team.site_join("eng".into(), so).await;
+    team.bridge_message(lea, presence(DriverState::Driving)).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    team.bridge_message(max, presence(DriverState::Driving)).await;
+    site.wait(|e| matches!(e, SiteEvent::ActiveDriver { name: Some(n) } if n == "max")).await;
+    // max's bridge goes silent without closing; lea keeps reporting.
+    let keep_alive = {
+        let team = team.clone();
+        tokio::spawn(async move {
+            loop {
+                team.bridge_message(lea, presence(DriverState::Driving)).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+    };
+    site.wait(|e| matches!(e, SiteEvent::ActiveDriver { name: Some(n) } if n == "lea")).await;
+    keep_alive.abort();
+    let got = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(ServerMessage::ActiveDriverChanged { active_driver: Some(n) }) = lea_rx.recv().await {
+                if n == "lea" {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(got.is_ok(), "lea's bridge was told it is the active driver");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn non_active_car_rejected_once() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, mut rx) = bridge_out();
+    let (lea, _) = team.bridge_join("lea".into(), out).await;
+    let (so, site) = site_out();
+    team.site_join("eng".into(), so).await;
+    team.bridge_message(lea, presence(DriverState::Spectate)).await;
+    team.bridge_message(lea, BridgeMessage::Car(Car::default())).await;
+    team.bridge_message(lea, BridgeMessage::Car(Car::default())).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut rejected = 0;
+    while let Ok(m) = rx.try_recv() {
+        if matches!(m, ServerMessage::Rejected { reason: RejectReason::NotActiveDriver, .. }) {
+            rejected += 1;
+        }
+    }
+    assert_eq!(rejected, 1);
+    assert!(site.car.borrow().is_none(), "car of a non-active driver never reaches the site");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn active_car_reaches_site() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, _rx) = bridge_out();
+    let (max, _) = team.bridge_join("max".into(), out).await;
+    let (so, mut site) = site_out();
+    team.site_join("eng".into(), so).await;
+    team.bridge_message(max, presence(DriverState::Driving)).await;
+    team.bridge_message(max, BridgeMessage::Car(Car { gear: Some(5), ..Car::default() })).await;
+    tokio::time::timeout(Duration::from_secs(2), site.car.wait_for(|c| c.as_ref().is_some_and(|c| c.gear == Some(5)))).await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn strategy_conflict_returns_current() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (so, mut site) = site_out();
+    let (_, snap) = team.site_join("lea".into(), so).await;
+    assert_eq!(snap.strategy.version, 0);
+    let v1 = team.strategy_edit("lea".into(), 0, serde_json::json!({"stints": 3})).await.unwrap();
+    assert_eq!((v1.version, v1.edited_by.as_deref()), (1, Some("lea")));
+    site.wait(|e| matches!(e, SiteEvent::Strategy(d) if d.version == 1)).await;
+    match team.strategy_edit("max".into(), 0, serde_json::json!({"stints": 4})).await {
+        Err(EditError::Conflict(cur)) => assert_eq!(cur, v1),
+        other => panic!("{other:?}"),
+    }
+    let big = serde_json::json!({"x": "a".repeat(300 * 1024)});
+    assert!(matches!(team.strategy_edit("max".into(), 1, big).await, Err(EditError::TooLarge)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_rate_limited_and_history_reloaded() {
+    let (app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (so, mut site) = site_out();
+    team.site_join("lea".into(), so).await;
+    team.chat("lea".into(), "box box".into()).await.unwrap();
+    site.wait(|e| matches!(e, SiteEvent::Chat(c) if c.text == "box box" && c.from == "lea")).await;
+    assert!(team.chat("lea".into(), "encore".into()).await.is_err(), "1 message per second");
+    assert!(team.chat("max".into(), "x".repeat(1001)).await.is_err(), "too long");
+    assert!(team.chat("max".into(), "   ".into()).await.is_err(), "empty");
+    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let (so, _s) = site_out();
+    let (_, snap) = hub2.team("fbt").site_join("x".into(), so).await;
+    assert_eq!(snap.chat.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["box box"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn idle_team_task_stops_and_restarts() {
+    let (_app, hub) = setup().await;
+    let (so, _s) = site_out();
+    let (conn, _) = hub.team("fbt").site_join("lea".into(), so).await;
+    assert!(hub.is_running("fbt"));
+    hub.team("fbt").site_leave(conn).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!hub.is_running("fbt"));
+    let (so, _s) = site_out();
+    let (_, snap) = hub.team("fbt").site_join("lea".into(), so).await;
+    assert_eq!(snap.strategy.version, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopped_team_closes_its_clients() {
+    let (_app, hub) = setup().await;
+    let (so, mut site) = site_out();
+    hub.team("fbt").site_join("lea".into(), so).await;
+    hub.stop_team("fbt").await;
+    let closed = tokio::time::timeout(Duration::from_secs(2), async { while site.events.recv().await.is_some() {} }).await;
+    assert!(closed.is_ok(), "site channel closed when its team is deleted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_site_is_dropped_others_continue() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, _rx) = bridge_out();
+    let (max, _) = team.bridge_join("max".into(), out).await;
+    let (slow_out, mut slow) = site_out(); // never read
+    team.site_join("slow".into(), slow_out).await;
+    let (ok_out, mut ok) = site_out();
+    team.site_join("ok".into(), ok_out).await;
+    let reader = tokio::spawn(async move {
+        ok.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 120)).await;
+    });
+    team.bridge_message(max, presence(DriverState::Driving)).await;
+    team.bridge_message(max, session("fbt_RACE_1000")).await;
+    for n in 1..=120 {
+        team.bridge_message(max, lap(n)).await; // 3 events per lap: > 256 in all
+    }
+    reader.await.unwrap();
+    let mut queued = 0;
+    while slow.events.recv().await.is_some() {
+        queued += 1;
+    }
+    assert!(queued <= 256, "the slow site's queue was closed once full ({queued} queued)");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unreadable_database_refuses_clients() {
+    // A task that could not load its state must not serve (and later overwrite) an empty one.
+    let db = sqlx::postgres::PgPoolOptions::new().acquire_timeout(Duration::from_millis(300)).connect_lazy("postgres://x:x@127.0.0.1:1/x").unwrap();
+    let hub = Hub::with_timings(db, timings());
+    let (so, mut site) = site_out();
+    hub.team("fbt").site_join("lea".into(), so).await;
+    let closed = tokio::time::timeout(Duration::from_secs(3), async { while site.events.recv().await.is_some() {} }).await;
+    assert!(closed.is_ok(), "site channel closed when the team state cannot be loaded");
+}

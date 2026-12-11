@@ -139,6 +139,11 @@ pub async fn run_uploader(queue: Arc<Mutex<LapQueue>>, api: ServerApi, mut token
                     log.error("Envoi des tours refusé : reconnecte-toi");
                     return;
                 }
+                // Sending it again would be refused again.
+                Err(ApiError::Rejected(reason)) => {
+                    log.warn(format!("Tour refusé par le serveur : {reason}, supprimé de la file"));
+                    queue.lock().unwrap().remove(&path);
+                }
                 Err(e) => {
                     log.warn(format!("Envoi d'un tour échoué ({e}), nouvel essai dans {} s", backoff.as_secs()));
                     tokio::time::sleep(backoff).await;
