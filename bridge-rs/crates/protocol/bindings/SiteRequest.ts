@@ -3,4 +3,4 @@
 /**
  * Site → server.
  */
-export type SiteRequest = { "t": "hello", protocol_version: number, token: string, team_id: string, } | { "t": "strategy_edit", base_version: bigint, plan: unknown, } | { "t": "chat_send", text: string, };
+export type SiteRequest = { "t": "hello", protocol_version: number, token: string, team_id: string, } | { "t": "strategy_edit", base_version: number, plan: unknown, } | { "t": "chat_send", text: string, };

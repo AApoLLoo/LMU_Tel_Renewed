@@ -7,4 +7,4 @@ export type StrategyDoc = {
 /**
  * 0 until the first edit.
  */
-version: bigint, plan: unknown, edited_by: string | null, };
+version: number, plan: unknown, edited_by: string | null, };

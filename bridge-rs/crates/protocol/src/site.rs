@@ -15,6 +15,7 @@ pub enum SiteRequest {
     Hello { protocol_version: u16, token: String, team_id: String },
     /// Replaces the plan if `base_version` is still the current version.
     StrategyEdit {
+        #[ts(type = "number")]
         base_version: i64,
         #[ts(type = "unknown")]
         plan: serde_json::Value,
@@ -115,6 +116,7 @@ pub struct SessionSummary {
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct StrategyDoc {
     /// 0 until the first edit.
+    #[ts(type = "number")]
     pub version: i64,
     #[ts(type = "unknown")]
     pub plan: serde_json::Value,

@@ -4,7 +4,7 @@ export type ForecastNode = {
 /**
  * Position in the session, 0 = start, 1 = finish.
  */
-start_fraction: number, sky: bigint | null, temp_c: number | null, 
+start_fraction: number, sky: number | null, temp_c: number | null, 
 /**
  * 0–100
  */

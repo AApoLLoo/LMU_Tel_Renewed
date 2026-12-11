@@ -230,7 +230,9 @@ pub struct FieldVehicle {
 /// Every 5 s: data from LMU's REST API.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
 pub struct Env {
+    #[ts(type = "number | null")]
     pub time_scale: Option<i64>,
+    #[ts(type = "number | null")]
     pub private_qualifying: Option<i64>,
     pub track_clock_s: Option<f64>,
     pub ve_current: Option<f64>,
@@ -259,6 +261,7 @@ pub struct Forecast {
 pub struct ForecastNode {
     /// Position in the session, 0 = start, 1 = finish.
     pub start_fraction: f64,
+    #[ts(type = "number | null")]
     pub sky: Option<i64>,
     pub temp_c: Option<f64>,
     /// 0–100
