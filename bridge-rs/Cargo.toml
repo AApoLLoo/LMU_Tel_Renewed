@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/lmu-reader", "crates/protocol", "app/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "UNLICENSED"
+
+# Smaller exe for the installer and the updater download.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,5 @@
+{
+  "VM_STEER_LOCK": { "stringValue": "540 deg" },
+  "VM_FUEL_CAPACITY": { "stringValue": "90.0L / 31.0 laps" },
+  "VM_VIRTUAL_ENERGY": { "stringValue": "100% / 12.5 laps" }
+}

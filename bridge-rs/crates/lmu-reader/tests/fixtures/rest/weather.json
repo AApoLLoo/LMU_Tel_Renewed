@@ -1,0 +1,9 @@
+{
+  "RACE": {
+    "START":   { "WNV_SKY": { "currentValue": 1 }, "WNV_TEMPERATURE": { "currentValue": 21.4 }, "WNV_RAIN_CHANCE": { "currentValue": 10 } },
+    "NODE_25": { "WNV_SKY": { "currentValue": 2 }, "WNV_TEMPERATURE": { "currentValue": 22.0 }, "WNV_RAIN_CHANCE": { "currentValue": 20 } },
+    "NODE_50": { "WNV_SKY": { "currentValue": 4 }, "WNV_TEMPERATURE": { "currentValue": 19.0 }, "WNV_RAIN_CHANCE": { "currentValue": 80 } },
+    "NODE_75": { "WNV_SKY": { "currentValue": 3 }, "WNV_TEMPERATURE": { "currentValue": 18.0 }, "WNV_RAIN_CHANCE": { "currentValue": 60 } },
+    "FINISH":  { "WNV_SKY": { "currentValue": 1 }, "WNV_TEMPERATURE": { "currentValue": 17.0 }, "WNV_RAIN_CHANCE": { "currentValue": 5 } }
+  }
+}

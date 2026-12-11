@@ -1,0 +1,277 @@
+//! Driver state, session changes and lap completion, tracked frame by frame.
+
+use crate::convert::{cstr, scoring_for, session_kind};
+use lmu_reader::Snapshot;
+use protocol::{DriverState, Field, LapCompleted, SessionKind, SessionStarted};
+use std::collections::HashMap;
+
+/// Below this, a fuel or energy change is treated as noise.
+const EPSILON: f64 = 0.01;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct RaceEvents {
+    pub presence_state: DriverState,
+    pub session_started: Option<SessionStarted>,
+    pub lap_completed: Option<LapCompleted>,
+}
+
+struct LapState {
+    number: i32,
+    start_fuel: f64,
+    start_ve: f64,
+    pit: bool,
+    invalid: bool,
+}
+
+pub struct RaceTracker {
+    team_id: String,
+    /// (raw LMU session type, session id)
+    session: Option<(i32, String)>,
+    lap: Option<LapState>,
+}
+
+fn kind_tag(k: SessionKind) -> &'static str {
+    match k {
+        SessionKind::Test => "TEST",
+        SessionKind::Practice => "PRACTICE",
+        SessionKind::Qualify => "QUALIFY",
+        SessionKind::Warmup => "WARMUP",
+        SessionKind::Race => "RACE",
+    }
+}
+
+impl RaceTracker {
+    pub fn new(team_id: String) -> Self {
+        Self { team_id, session: None, lap: None }
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.session.as_ref().map(|s| s.1.as_str())
+    }
+
+    pub fn update(&mut self, snap: &Snapshot, now_unix: u64) -> RaceEvents {
+        let info = snap.scoring_info();
+        let telem = snap.player_index().and_then(|i| snap.telemetry(i));
+        let scor = telem.and_then(|t| scoring_for(snap, t.mID));
+
+        let presence_state = match (telem, scor) {
+            (None, _) => DriverState::Spectate,
+            (Some(t), s) => {
+                let own = s.is_some_and(|s| s.mIsPlayer && s.mControl == 0);
+                let live = info.mInRealtime || t.mIgnitionStarter > 0;
+                match s {
+                    Some(s) if own && live && s.mInPits => DriverState::Pit,
+                    _ if own && live => DriverState::Driving,
+                    _ => DriverState::Idle,
+                }
+            }
+        };
+
+        let lap_now = telem.map(|t| t.mLapNumber);
+        let went_back = matches!((&self.lap, lap_now), (Some(l), Some(n)) if n < l.number);
+        let mut session_started = None;
+        if self.session.as_ref().is_none_or(|(raw, _)| *raw != info.mSession) || went_back {
+            let kind = session_kind(info.mSession);
+            let id = format!("{}_{}_{}", self.team_id, kind_tag(kind), now_unix);
+            let driver_name = scor.map(|s| cstr(&{ s.mDriverName })).unwrap_or_else(|| cstr(&{ info.mPlayerName }));
+            session_started = Some(SessionStarted { session_id: id.clone(), kind, track: cstr(&{ info.mTrackName }), driver_name });
+            self.session = Some((info.mSession, id));
+            self.lap = None;
+        }
+
+        let mut lap_completed = None;
+        if let Some(t) = telem {
+            let (fuel, ve, lap) = (t.mFuel, t.mVirtualEnergy as f64, t.mLapNumber);
+            let in_pits = scor.is_some_and(|s| s.mInPits);
+            let fresh = || LapState { number: lap, start_fuel: fuel, start_ve: ve, pit: in_pits, invalid: t.mLapInvalidated };
+            match &mut self.lap {
+                Some(l) if lap > l.number => {
+                    let pit_lap = l.pit || in_pits || fuel > l.start_fuel + EPSILON || ve > l.start_ve + EPSILON;
+                    let used = |start: f64, end: f64| (!pit_lap).then_some(start - end).filter(|d| *d > EPSILON);
+                    lap_completed = Some(LapCompleted {
+                        session_id: self.session.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
+                        lap: l.number.max(0) as u32,
+                        lap_time: scor
+                            .filter(|s| s.mTotalLaps as i32 >= l.number && s.mLastLapTime > 0.0)
+                            .map(|s| s.mLastLapTime),
+                        fuel_used: used(l.start_fuel, fuel),
+                        ve_used: used(l.start_ve, ve),
+                        invalidated: l.invalid,
+                        pit_lap,
+                    });
+                    *l = LapState { invalid: false, ..fresh() };
+                }
+                Some(l) => {
+                    l.pit |= in_pits;
+                    l.invalid |= t.mLapInvalidated;
+                }
+                None => self.lap = Some(fresh()),
+            }
+        }
+
+        RaceEvents { presence_state, session_started, lap_completed }
+    }
+}
+
+/// Laps since each car last left the pits.
+#[derive(Default)]
+pub struct StintTracker {
+    cars: HashMap<i32, (Option<u32>, bool)>,
+}
+
+impl StintTracker {
+    pub fn apply(&mut self, field: &mut Field) {
+        for v in &mut field.vehicles {
+            let laps = v.laps.unwrap_or(0);
+            // A car seen for the first time without stops has been out since the start; otherwise unknown.
+            let (exit_lap, was_in_pits) = self.cars.entry(v.id).or_insert(((v.pit_stops == 0).then_some(0), v.in_pits));
+            if *was_in_pits && !v.in_pits {
+                *exit_lap = Some(laps);
+            }
+            if exit_lap.is_some_and(|e| laps < e) {
+                *exit_lap = Some(0);
+            }
+            *was_in_pits = v.in_pits;
+            v.stint_laps = exit_lap.map(|e| laps - e);
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lmu_reader::testing::SnapBuilder;
+    use protocol::{DriverState, Field, FieldVehicle};
+
+    fn tracker() -> RaceTracker {
+        RaceTracker::new("fbt-24h".into())
+    }
+
+    #[test]
+    fn first_frame_starts_session() {
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(1);
+        let ev = tracker().update(&b.snapshot(), 1_765_400_000);
+        let s = ev.session_started.unwrap();
+        assert_eq!(s.session_id, "fbt-24h_RACE_1765400000");
+        assert!(ev.lap_completed.is_none());
+    }
+
+    #[test]
+    fn lap_completed_with_fuel() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).fuel(47.0);
+        let ev = t.update(&b.snapshot(), 2);
+        let lap = ev.lap_completed.unwrap();
+        assert_eq!(lap.lap, 3);
+        assert_eq!(lap.fuel_used, Some(3.0));
+        assert!(!lap.pit_lap);
+        assert!(ev.session_started.is_none());
+    }
+
+    #[test]
+    fn refuel_lap_has_no_fuel_used() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).fuel(80.0);
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert_eq!(lap.fuel_used, None);
+        assert!(lap.pit_lap);
+    }
+
+    #[test]
+    fn pit_visit_marks_pit_lap() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        b.in_pits(true);
+        t.update(&b.snapshot(), 1);
+        b.in_pits(false).lap(4).fuel(49.0);
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert!(lap.pit_lap);
+        assert_eq!(lap.fuel_used, None);
+    }
+
+    #[test]
+    fn lap_time_from_scoring_when_ready() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).fuel(47.0).set_scoring(0, |v| {
+            v.mLastLapTime = 211.442;
+            v.mTotalLaps = 3;
+        });
+        assert_eq!(t.update(&b.snapshot(), 2).lap_completed.unwrap().lap_time, Some(211.442));
+    }
+
+    #[test]
+    fn invalidated_seen_during_lap() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3);
+        t.update(&b.snapshot(), 1);
+        b.set_telem(0, |x| x.mLapInvalidated = true);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).set_telem(0, |x| x.mLapInvalidated = false);
+        assert!(t.update(&b.snapshot(), 2).lap_completed.unwrap().invalidated);
+    }
+
+    #[test]
+    fn lap_going_back_starts_new_session() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(12);
+        t.update(&b.snapshot(), 1);
+        b.lap(0);
+        let ev = t.update(&b.snapshot(), 2);
+        assert!(ev.session_started.is_some());
+        assert!(ev.lap_completed.is_none());
+    }
+
+    #[test]
+    fn session_type_change_starts_new_session() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(5, false).lap(2);
+        t.update(&b.snapshot(), 1);
+        b.session(10, false);
+        let s = t.update(&b.snapshot(), 2).session_started.unwrap();
+        assert!(s.session_id.contains("_RACE_"), "{}", s.session_id);
+    }
+
+    #[test]
+    fn driver_states() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false);
+        assert_eq!(t.update(&b.snapshot(), 1).presence_state, DriverState::Driving);
+        b.in_pits(true);
+        assert_eq!(t.update(&b.snapshot(), 1).presence_state, DriverState::Pit);
+        b.in_pits(false).set_scoring(0, |v| v.mControl = 1);
+        assert_eq!(t.update(&b.snapshot(), 1).presence_state, DriverState::Idle);
+        b.no_player();
+        assert_eq!(t.update(&b.snapshot(), 1).presence_state, DriverState::Spectate);
+    }
+
+    #[test]
+    fn stint_laps_reset_after_pit() {
+        let mut s = StintTracker::default();
+        let mut f = Field { vehicles: vec![FieldVehicle { id: 7, laps: Some(10), ..FieldVehicle::default() }], ..Field::default() };
+        s.apply(&mut f);
+        assert_eq!(f.vehicles[0].stint_laps, Some(10));
+        f.vehicles[0].in_pits = true;
+        s.apply(&mut f);
+        f.vehicles[0].in_pits = false;
+        f.vehicles[0].laps = Some(11);
+        s.apply(&mut f);
+        f.vehicles[0].laps = Some(14);
+        s.apply(&mut f);
+        assert_eq!(f.vehicles[0].stint_laps, Some(3));
+    }
+}
