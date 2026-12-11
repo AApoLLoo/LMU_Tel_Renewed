@@ -23,3 +23,10 @@ body {
   height: 3px;
   background: linear-gradient(90deg, #2563eb 0 33.3%, #f8fafc 33.3% 66.6%, #dc2626 66.6%);
 }
+
+/* Panel surface, shared by every card. */
+.fbt-panel {
+  background: linear-gradient(180deg, rgba(13, 19, 34, 0.95) 0%, rgba(8, 12, 24, 0.9) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+}

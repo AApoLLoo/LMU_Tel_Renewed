@@ -6,10 +6,10 @@ import '@fontsource/chakra-petch/700.css'
 import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/700.css'
 import './index.css'
+import { App } from './App'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <div className="fbt-band" />
-    <main className="p-6 italic font-bold">FBT</main>
+    <App />
   </StrictMode>,
 )
