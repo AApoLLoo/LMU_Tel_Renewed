@@ -82,7 +82,7 @@ Socle technique : Rust stable, `tokio`, `serde`, `reqwest` et `tokio-tungstenite
 Rôle : donner des instantanés cohérents des données du jeu, et rien d'autre.
 
 - Ouvre `LMU_Data` en lecture seule (`OpenFileMappingW` + `MapViewOfFile`). Si le jeu n'est pas lancé, renvoie une erreur typée `GameNotRunning`, pas une panique.
-- Structures Rust `#[repr(C, packed(4))]` générées avec `bindgen` à partir du header officiel du jeu, et committées (pas de génération au build, le header n'est pas dans le repo). Un test vérifie la taille de chaque structure par rapport au header.
+- Structures Rust générées avec `bindgen` à partir du header officiel du jeu, **à la compilation** (`build.rs`), depuis le dossier du jeu (`LMU_SDK_DIR`, par défaut le dossier Steam). Ni le header ni le code généré ne sont commités : la licence du header interdit sa redistribution et sa modification. Les tests de disposition mémoire générés par bindgen vérifient chaque structure.
 - Suit le mode d'emploi du header (`SharedMemoryInterface.hpp`, exemple en tête de fichier) :
   1. attendre une nouvelle image avec les événements `LMU_Data_HoldEvent` puis `LMU_Data_DataEvent` (attente de 200 ms au plus, pour pouvoir s'arrêter proprement) ;
   2. prendre le verrou partagé du jeu (mémoire `LMU_SharedMemoryLockData` + événement `LMU_SharedMemoryLockEvent`, même algorithme que `SharedMemoryLock`) ;
