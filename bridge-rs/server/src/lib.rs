@@ -11,6 +11,7 @@ pub mod hub;
 pub mod http;
 pub mod session_id;
 pub mod teams;
+pub mod ws;
 
 use axum::Router;
 use axum::http::{HeaderValue, Method, header};
@@ -54,6 +55,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .merge(http::accounts::routes())
         .merge(http::teams::routes())
+        .route("/ws/bridge", get(ws::bridge::handler))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(cors)
         .with_state(state)

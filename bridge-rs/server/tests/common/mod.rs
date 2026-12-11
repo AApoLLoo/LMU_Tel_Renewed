@@ -134,3 +134,87 @@ pub async fn join(app: &TestApp, token: &str, id: &str) {
     let (s, v) = call(app, "POST", &format!("/api/teams/{id}/join"), Some(token), Some(serde_json::json!({}))).await;
     assert_eq!(s, 200, "join {id}: {v}");
 }
+
+use futures_util::{SinkExt, StreamExt};
+use protocol::{BridgeMessage, Hello, ServerMessage};
+use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message;
+
+type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// A bridge speaking the v1 protocol over a real WebSocket.
+pub struct FakeBridge {
+    ws: Ws,
+}
+
+impl FakeBridge {
+    /// Connected, nothing sent yet.
+    pub async fn raw(app: &TestApp) -> FakeBridge {
+        let (ws, _) = tokio_tungstenite::connect_async(format!("{}/ws/bridge", app.ws)).await.expect("ws connects");
+        FakeBridge { ws }
+    }
+
+    /// Connected and `hello` sent (protocol v1).
+    pub async fn connect(app: &TestApp, token: &str, team: &str) -> FakeBridge {
+        let mut b = Self::raw(app).await;
+        b.send(BridgeMessage::Hello(Hello {
+            protocol_version: protocol::PROTOCOL_VERSION,
+            bridge_version: "test".into(),
+            team_id: team.into(),
+            token: token.into(),
+        }))
+        .await;
+        b
+    }
+
+    pub async fn send(&mut self, m: BridgeMessage) {
+        self.send_text(serde_json::to_string(&m).unwrap()).await;
+    }
+
+    pub async fn send_text(&mut self, t: String) {
+        self.ws.send(Message::text(t)).await.expect("ws send");
+    }
+
+    /// Next server message within `d`, or `None`.
+    pub async fn recv_within(&mut self, d: Duration) -> Option<ServerMessage> {
+        tokio::time::timeout(d, async {
+            loop {
+                match self.ws.next().await {
+                    Some(Ok(Message::Text(t))) => return Some(serde_json::from_str(&t).expect("server message")),
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return None,
+                    Some(Ok(_)) => continue,
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    pub async fn recv(&mut self) -> ServerMessage {
+        self.recv_within(Duration::from_secs(2)).await.expect("expected a server message")
+    }
+
+    /// Reads until the server closes; returns the close reason ("" without a frame).
+    pub async fn closed_reason(&mut self) -> String {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                match self.ws.next().await {
+                    Some(Ok(Message::Close(f))) => return f.map(|f| f.reason.to_string()).unwrap_or_default(),
+                    Some(Err(_)) | None => return String::new(),
+                    Some(Ok(_)) => continue,
+                }
+            }
+        })
+        .await
+        .expect("server closes the connection")
+    }
+
+    pub async fn expect_closed_with(&mut self, reason: &str) {
+        assert_eq!(self.closed_reason().await, reason);
+    }
+
+    pub async fn close(mut self) {
+        let _ = self.ws.close(None).await;
+    }
+}

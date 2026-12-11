@@ -26,6 +26,8 @@ pub struct Config {
     pub cloudflare_ranges: Vec<IpNet>,
     /// 0 = keep lap samples forever.
     pub retention_days: u32,
+    /// Time a WebSocket client has to send its `hello`.
+    pub hello_timeout: std::time::Duration,
 }
 
 impl std::fmt::Debug for Config {
@@ -71,6 +73,11 @@ impl Config {
             None => 30,
             Some(v) => v.parse().map_err(|_| ConfigError(format!("LAP_SAMPLES_RETENTION_DAYS doit être un nombre de jours ≥ 0 : {v}")))?,
         };
+        let hello_timeout = match get("HELLO_TIMEOUT_MS") {
+            None => 10_000,
+            Some(v) => v.parse().map_err(|_| ConfigError(format!("HELLO_TIMEOUT_MS doit être un nombre de millisecondes : {v}")))?,
+        };
+        let hello_timeout = std::time::Duration::from_millis(hello_timeout);
         Ok(Config {
             database_url: required("DATABASE_URL")?,
             jwt_secret,
@@ -79,6 +86,7 @@ impl Config {
             proxy_mode,
             cloudflare_ranges,
             retention_days,
+            hello_timeout,
         })
     }
 }
