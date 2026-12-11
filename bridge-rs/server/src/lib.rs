@@ -31,6 +31,7 @@ pub struct AppState {
     pub db: PgPool,
     pub config: Arc<Config>,
     pub limiter: Arc<client_ip::LoginLimiter>,
+    pub hub: hub::Hub,
 }
 
 async fn health(State(s): State<AppState>) -> (axum::http::StatusCode, Json<serde_json::Value>) {
@@ -64,7 +65,7 @@ pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::J
     let db = db::connect(&config.database_url).await?;
     let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
     let addr = listener.local_addr()?;
-    let state = AppState { db, config: Arc::new(config), limiter: Arc::default() };
+    let state = AppState { hub: hub::Hub::new(db.clone()), db, config: Arc::new(config), limiter: Arc::default() };
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {

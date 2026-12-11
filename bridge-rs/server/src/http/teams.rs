@@ -169,6 +169,7 @@ async fn delete_team(State(s): State<AppState>, user: AuthUser, Path(id): Path<S
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
+    s.hub.stop_team(&id).await;
     tracing::info!(team = %id, by = %user.username, "team deleted");
     Ok(ok_json())
 }
