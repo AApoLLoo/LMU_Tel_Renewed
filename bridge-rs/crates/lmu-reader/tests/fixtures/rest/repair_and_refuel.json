@@ -1,0 +1,9 @@
+{
+  "fuelInfo": { "currentVirtualEnergy": 612.5, "maxVirtualEnergy": 950.0 },
+  "wearables": {
+    "body": { "aero": 0.12 },
+    "brakes": [0.91, 0.92, 0.95, 0.96],
+    "suspension": [0.0, 0.05, 0.0, 0.0]
+  },
+  "sessionTime": { "timeOfDay": 52300.0 }
+}

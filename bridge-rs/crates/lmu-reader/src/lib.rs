@@ -7,6 +7,8 @@ mod game_lock;
 #[cfg(windows)]
 mod shm;
 pub mod snapshot;
+pub mod replay;
+pub mod rest;
 mod source;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -16,6 +18,7 @@ mod win;
 pub use error::ReaderError;
 #[cfg(windows)]
 pub use shm::{ShmNames, ShmSource};
+pub use replay::ReplaySource;
 pub use snapshot::Snapshot;
 pub use source::{FrameStatus, GameSource};
 
