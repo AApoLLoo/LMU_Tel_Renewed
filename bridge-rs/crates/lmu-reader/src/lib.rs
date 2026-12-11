@@ -1,6 +1,13 @@
 //! Reads Le Mans Ultimate data: shared memory and REST API.
 
 pub mod bindings;
+mod error;
+pub mod snapshot;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+pub use error::ReaderError;
+pub use snapshot::Snapshot;
 
 pub const MAX_VEHICLES: usize = 104;
 
