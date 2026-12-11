@@ -35,7 +35,11 @@ impl Scheduler {
         let mut tick = |i: usize, every: Duration| {
             let due = self.last[i].is_none_or(|t| now.saturating_duration_since(t) >= every);
             if due {
-                self.last[i] = Some(now);
+                // Keep a fixed cadence between uneven frames; after a long gap, restart from now instead of bursting.
+                self.last[i] = Some(match self.last[i] {
+                    Some(t) if now.saturating_duration_since(t) < every * 2 => t + every,
+                    _ => now,
+                });
             }
             due
         };
@@ -67,5 +71,22 @@ mod tests {
         }
         assert_eq!(cars, 10);
         assert_eq!(fields, 1);
+    }
+
+    #[test]
+    fn scheduler_keeps_cadence_with_uneven_frames() {
+        let mut s = Scheduler::default();
+        let t0 = Instant::now();
+        let cars = (0..=62).filter(|k| s.due(t0 + Duration::from_millis(16 * k)).car).count();
+        assert!((20..=21).contains(&cars), "{cars} car sends in ~1 s at 62 fps");
+    }
+
+    #[test]
+    fn scheduler_does_not_burst_after_a_gap() {
+        let mut s = Scheduler::default();
+        let t0 = Instant::now();
+        s.due(t0);
+        assert!(s.due(t0 + Duration::from_secs(2)).car);
+        assert!(!s.due(t0 + Duration::from_millis(2010)).car);
     }
 }
