@@ -9,6 +9,7 @@ testing = []
 
 [dependencies]
 thiserror = "2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Threading", "Win32_Security"] }
 
 [build-dependencies]
 bindgen = "0.72"

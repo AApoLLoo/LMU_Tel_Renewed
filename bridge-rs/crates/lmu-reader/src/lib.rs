@@ -2,12 +2,22 @@
 
 pub mod bindings;
 mod error;
+#[cfg(windows)]
+mod game_lock;
+#[cfg(windows)]
+mod shm;
 pub mod snapshot;
+mod source;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+#[cfg(windows)]
+mod win;
 
 pub use error::ReaderError;
+#[cfg(windows)]
+pub use shm::{ShmNames, ShmSource};
 pub use snapshot::Snapshot;
+pub use source::{FrameStatus, GameSource};
 
 pub const MAX_VEHICLES: usize = 104;
 
