@@ -26,9 +26,9 @@ test('login_stores_token_and_user', async () => {
     p === '/api/auth/login' ? [200, { token: 'jwt', user: { username: 'max' } }] : [200, { username: 'max', is_admin: true }],
   )
   renderAuth()
-  await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('anonymous'))
+  await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'))
   await act(async () => screen.getByText('login').click())
-  await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('max:true'))
+  await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('max:true'))
   expect(localStorage.getItem('fbt.token')).toBe('jwt')
 })
 
@@ -37,10 +37,10 @@ test('unauthorized_logs_out', async () => {
   let expired = false
   mockFetch((_m, p) => (p === '/api/me' && !expired ? [200, { username: 'max', is_admin: false }] : [401, { error: 'Connexion requise' }]))
   renderAuth()
-  await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('max:false'))
+  await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('max:false'))
   expired = true
   await act(async () => screen.getByText('teams').click())
-  await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('anonymous'))
+  await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'))
   expect(localStorage.getItem('fbt.token')).toBeNull()
 })
 
@@ -48,6 +48,6 @@ test('stale_token_cleared_at_start', async () => {
   localStorage.setItem('fbt.token', 'old')
   mockFetch(() => [401, { error: 'Connexion requise' }])
   renderAuth()
-  await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('anonymous'))
+  await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'))
   expect(localStorage.getItem('fbt.token')).toBeNull()
 })
