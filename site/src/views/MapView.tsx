@@ -44,13 +44,13 @@ export default function MapView() {
     })
   }, [store])
 
-  if (!field) return <Card title="Carte"><p className="text-sm text-fg-2">en attente des positions des voitures.</p></Card>
+  if (!field) return <Card title="Carte"><p className="text-sm text-slate-300">en attente des positions des voitures.</p></Card>
 
   const loaded = outline?.session === sessionId ? outline.points : null
   const path = loaded ?? trace
   const cars = field.vehicles.map((v) => ({ v, at: position(v) })).filter((c): c is { v: FieldVehicle; at: Point } => c.at !== null)
   const all = [...path, ...cars.map((c) => c.at)]
-  if (!all.length) return <Card title="Carte"><p className="text-sm text-fg-2">en attente des positions des voitures.</p></Card>
+  if (!all.length) return <Card title="Carte"><p className="text-sm text-slate-300">en attente des positions des voitures.</p></Card>
   const b = bounds(all)
   const toSvg = (p: Point) => project(p, b, SIZE)
   const d = path.length > 1 ? path.map((p, i) => { const q = toSvg(p); return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}` }).join(' ') + (loaded ? ' Z' : '') : ''
@@ -60,7 +60,7 @@ export default function MapView() {
 
   return (
     <Card>
-      {!loaded && <p className="mb-2 text-sm text-fg-2">tracé en cours : aucun tour enregistré avec positions, le circuit se dessine pendant que ta voiture roule.</p>}
+      {!loaded && <p className="mb-2 text-sm text-slate-300">tracé en cours : aucun tour enregistré avec positions, le circuit se dessine pendant que ta voiture roule.</p>}
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="mx-auto aspect-square w-full max-w-3xl" role="img" aria-label="Carte du circuit">
         <path data-testid="track" d={d} fill="none" stroke="#475569" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />
         {ordered.map(({ v, at }) => {
@@ -68,9 +68,9 @@ export default function MapView() {
           const labelled = v.is_player || selected.has(v.id)
           return (
             <g key={v.id} role="button" aria-label={v.driver} onClick={() => toggle(v.id)} className="cursor-pointer">
-              <circle cx={q.x} cy={q.y} r={v.is_player ? 18 : 11} fill={v.is_player ? PLAYER_COLOR : CLASS_COLOR[classKey(v.class)]} stroke={v.is_player ? '#eef0f5' : '#07080d'} strokeWidth={v.is_player ? 4 : 2} />
+              <circle cx={q.x} cy={q.y} r={v.is_player ? 18 : 11} fill={v.is_player ? PLAYER_COLOR : CLASS_COLOR[classKey(v.class)]} stroke={v.is_player ? '#fff' : '#0f172a'} strokeWidth={v.is_player ? 4 : 2} />
               {labelled && (
-                <text x={q.x + 22} y={q.y + 8} fontSize={26} fontWeight={500} fill="#eef0f5" stroke="#07080d" strokeWidth={5} paintOrder="stroke">
+                <text x={q.x + 22} y={q.y + 8} fontSize={26} fontWeight={700} fill="#f8fafc" stroke="#020617" strokeWidth={5} paintOrder="stroke">
                   {v.driver}
                 </text>
               )}
@@ -78,7 +78,7 @@ export default function MapView() {
           )
         })}
       </svg>
-      <p className="mt-2 text-xs text-fg-2">Ta voiture en cyan ; touche une voiture pour afficher ou masquer son nom.</p>
+      <p className="mt-2 text-xs text-slate-400">Ta voiture en cyan ; touche une voiture pour afficher ou masquer son nom.</p>
     </Card>
   )
 }

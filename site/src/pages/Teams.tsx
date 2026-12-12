@@ -1,24 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ChevronRight } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError, type Lineup } from '../api/client'
 import { useAuth } from '../api/useAuth'
+import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { TextField } from '../ui/Field'
 
 function TeamList({ teams }: { teams: Lineup[] }) {
-  if (!teams.length) return <p className="text-sm text-fg-2">Aucune équipe.</p>
+  if (!teams.length) return <p className="text-sm text-slate-300">Aucune équipe.</p>
   return (
-    <ul className="flex flex-col">
+    <ul className="flex flex-col gap-2">
       {teams.map((t) => (
-        <li key={t.id} className="border-b border-line last:border-0">
-          <Link to={`/equipe/${encodeURIComponent(t.id)}`} className="-mx-2 flex h-[52px] items-center justify-between gap-3 rounded-lg px-2 hover:bg-ink-raised">
-            <span className="flex flex-col">
-              <span className="font-medium text-fg-1">{t.id}</span>
-              <span className="text-xs text-fg-3">{t.myRole === 'leader' ? 'Chef d’équipe' : 'Membre'}</span>
+        <li key={t.id}>
+          <Link to={`/equipe/${encodeURIComponent(t.id)}`} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-900/60 px-4 py-3 hover:border-blue-400">
+            <span className="font-bold uppercase italic text-white">{t.id}</span>
+            <span className="flex gap-2">
+              {t.myRole === 'leader' && <Badge tone="info">Chef</Badge>}
             </span>
-            <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
           </Link>
         </li>
       ))}
@@ -69,15 +68,15 @@ export function Teams() {
     <div className="min-h-screen">
       <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-[22px] font-medium text-fg-1">Mes équipes</h1>
-          <div className="flex items-center gap-3 text-sm text-fg-2">
+          <h1 className="text-2xl font-bold uppercase italic text-white">Mes équipes</h1>
+          <div className="flex items-center gap-3 text-sm text-slate-300">
             <span>{user?.username}</span>
             <Button variant="ghost" onClick={logout}>Se déconnecter</Button>
           </div>
         </div>
         {notice && <Card variant="alert">{notice}</Card>}
         {error && <Card variant="alert"><span role="alert">{error}</span></Card>}
-        <Card>{mine ? <TeamList teams={mine} /> : <p className="text-sm text-fg-2">Chargement…</p>}</Card>
+        <Card>{mine ? <TeamList teams={mine} /> : <p className="text-sm text-slate-300">Chargement…</p>}</Card>
         {user?.isAdmin && (
           <Card title="Toutes les équipes (admin)"><TeamList teams={others} /></Card>
         )}
