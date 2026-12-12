@@ -1,5 +1,5 @@
 // Live timing: the whole field, redrawn on field packets (2 Hz) only.
-import { CLASS_COLOR, CLASS_LABEL, classKey, type ClassKey } from '../classes'
+import { carClass, raceClasses, type CarClass } from '../classes'
 import { useDashboard } from '../dashboard/context'
 import { fraction, gap, lapTime, sectorTime, WAITING } from '../format'
 import { useLive } from '../live/useLive'
@@ -12,16 +12,16 @@ const FINISH: Record<number, string> = { 1: 'arrivé', 2: 'abandon', 3: 'disqual
 const gapText = (seconds: number | null, lapsBehind: number | null) =>
   lapsBehind !== null && lapsBehind > 0 ? `+${lapsBehind} T` : seconds !== null && seconds > 0 ? gap(seconds) : WAITING
 
-function ClassTag({ k }: { k: ClassKey }) {
+function ClassTag({ k }: { k: CarClass }) {
   return (
-    <span className="inline-flex min-w-9 justify-center rounded px-1 text-xs font-bold text-black" style={{ backgroundColor: CLASS_COLOR[k] }}>
-      {CLASS_LABEL[k]}
+    <span className="inline-flex min-w-9 justify-center rounded px-1 text-xs font-bold text-black" style={{ backgroundColor: k.color }}>
+      {k.label}
     </span>
   )
 }
 
 function Row({ v, bestOverall, classBest }: { v: FieldVehicle; bestOverall: number | null; classBest: number[] }) {
-  const k = classKey(v.class)
+  const k = carClass(v.class)
   const best = v.best_lap_s !== null && v.best_lap_s === bestOverall
   return (
     <tr
@@ -60,29 +60,29 @@ export default function StandingsView() {
   const [prefs, setPrefs] = usePrefs()
   if (!field) return <Card title="Live"><p className="text-sm text-slate-300">en attente du classement : il arrive avec les données du bridge.</p></Card>
 
-  const present = [...new Set(field.vehicles.map((v) => classKey(v.class)))]
-  const filter = prefs.classFilter.filter((c) => present.includes(c as ClassKey))
+  const classes = raceClasses(field.vehicles)
+  const filter = prefs.classFilter.filter((c) => classes.some((k) => k.id === c))
   const shown = field.vehicles
-    .filter((v) => !filter.length || filter.includes(classKey(v.class)))
+    .filter((v) => !filter.length || filter.includes(carClass(v.class).id))
     .sort((a, b) => (a.position ?? 999) - (b.position ?? 999))
   const bests = field.vehicles.map((v) => v.best_lap_s).filter((t): t is number => t !== null && t > 0)
   const bestOverall = bests.length ? Math.min(...bests) : null
   // Best last sector of each class, highlighted in green.
-  const classBest = new Map<ClassKey, number[]>()
+  const classBest = new Map<string, number[]>()
   for (const v of field.vehicles) {
-    const best = classBest.get(classKey(v.class)) ?? [Infinity, Infinity, Infinity]
+    const best = classBest.get(carClass(v.class).id) ?? [Infinity, Infinity, Infinity]
     ;(v.last_sectors_s ?? []).forEach((t, i) => { if (t !== null && t < best[i]!) best[i] = t })
-    classBest.set(classKey(v.class), best)
+    classBest.set(carClass(v.class).id, best)
   }
-  const toggle = (k: ClassKey) => setPrefs({ classFilter: filter.includes(k) ? filter.filter((c) => c !== k) : [...filter, k] })
+  const toggle = (k: string) => setPrefs({ classFilter: filter.includes(k) ? filter.filter((c) => c !== k) : [...filter, k] })
   const chip = (on: boolean) => `min-h-9 rounded-lg border px-3 text-sm font-bold ${on ? 'border-blue-400 bg-blue-600 text-white' : 'border-slate-600 text-slate-200 hover:bg-white/10'}`
 
   return (
     <Card>
       <div className="mb-3 flex flex-wrap gap-2">
         <button type="button" aria-pressed={!filter.length} className={chip(!filter.length)} onClick={() => setPrefs({ classFilter: [] })}>Toutes</button>
-        {present.map((k) => (
-          <button key={k} type="button" aria-pressed={filter.includes(k)} className={chip(filter.includes(k))} onClick={() => toggle(k)}>{CLASS_LABEL[k]}</button>
+        {classes.map((k) => (
+          <button key={k.id} type="button" aria-pressed={filter.includes(k.id)} className={chip(filter.includes(k.id))} onClick={() => toggle(k.id)}>{k.label}</button>
         ))}
       </div>
       <div className="overflow-x-auto">
@@ -106,7 +106,7 @@ export default function StandingsView() {
               <th className="px-2 py-1 text-right">Carb.</th>
             </tr>
           </thead>
-          <tbody>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} classBest={classBest.get(classKey(v.class))!} />)}</tbody>
+          <tbody>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} classBest={classBest.get(carClass(v.class).id)!} />)}</tbody>
         </table>
       </div>
       <p className="mt-2 text-xs text-slate-400">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement.</p>

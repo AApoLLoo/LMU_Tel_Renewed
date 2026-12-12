@@ -1,5 +1,5 @@
 // The car ahead and the car behind, and whether the gaps move.
-import { CLASS_COLOR, CLASS_LABEL, classKey } from '../../classes'
+import { carClass } from '../../classes'
 import { gapTrend } from '../../engine/gapTrend'
 import { WAITING } from '../../format'
 import type { WallData } from './useWall'
@@ -15,12 +15,12 @@ export function GapsCard({ wall }: { wall: WallData }) {
   const behind = pos === null ? undefined : vehicles.find((v) => v.position === pos + 1)
   const front = gapTrend(wall.history.gapsAhead)
   const back = gapTrend(wall.history.gapsBehind)
-  const cls = ahead ? classKey(ahead.class) : null
+  const cls = ahead ? carClass(ahead.class) : null
   return (
     <section data-testid="gaps" className="fbt-panel rounded-xl px-5 py-4">
       {ahead && cls ? (
         <div className="flex justify-between">
-          <span className="text-xs text-fg-3">Devant : <span className="rounded px-1 text-[11px] font-medium text-white" style={{ backgroundColor: CLASS_COLOR[cls] }}>{CLASS_LABEL[cls]}</span> {ahead.vehicle}</span>
+          <span className="text-xs text-fg-3">Devant : <span className="rounded px-1 text-[11px] font-medium text-white" style={{ backgroundColor: cls.color }}>{cls.label}</span> {ahead.vehicle}</span>
           <span className="font-mono font-bold">{me?.gap_next_s == null ? WAITING : `+${s1(me.gap_next_s)}`}</span>
         </div>
       ) : <div className="text-xs text-fg-3">Devant : personne, on est en tête</div>}

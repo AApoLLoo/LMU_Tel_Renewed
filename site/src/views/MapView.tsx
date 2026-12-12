@@ -1,6 +1,6 @@
 // Circuit map: drawn from positions along the lap, of a recorded lap and of every car on track (2 Hz), so it shows before we drive.
 import { useEffect, useState } from 'react'
-import { CLASS_COLOR, CLASS_LABEL, classKey, type ClassKey } from '../classes'
+import { carClass, raceClasses } from '../classes'
 import { useDashboard } from '../dashboard/context'
 import { useLive } from '../live/useLive'
 import type { Field, FieldVehicle } from '../protocol'
@@ -14,7 +14,6 @@ const position = (v: FieldVehicle): Point | null => (v.x !== null && v.z !== nul
 /** Cars on the racing line: not in the pit lane or the garage, with a position and a distance along the lap. */
 const onTrack = (f: Field): TrackPoint[] =>
   f.vehicles.flatMap((v) => (!v.in_pits && !v.in_garage && v.x !== null && v.z !== null && v.lap_distance_m !== null ? [{ x: v.x, z: v.z, d: v.lap_distance_m }] : []))
-const CLASS_ORDER = Object.keys(CLASS_LABEL) as ClassKey[]
 
 export default function MapView() {
   const { store, loadTrack } = useDashboard()
@@ -69,7 +68,7 @@ export default function MapView() {
   const d = runs.map((r) => r.map((p, i) => { const q = toSvg(p); return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}` }).join(' ')).join(' ') + (closed ? ' Z' : '')
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   // Our car last, so it is drawn on top.
-  const classes = new Set(field.vehicles.filter((v) => !v.is_player).map((v) => classKey(v.class)))
+  const classes = raceClasses(field.vehicles.filter((v) => !v.is_player))
   const ordered = [...cars].sort((a, c) => Number(a.v.is_player) - Number(c.v.is_player))
 
   return (
@@ -80,7 +79,7 @@ export default function MapView() {
         {ordered.map(({ v, at }) => {
           const q = toSvg(at)
           const labelled = v.is_player || selected.has(v.id)
-          const color = v.is_player ? PLAYER_COLOR : CLASS_COLOR[classKey(v.class)]
+          const color = v.is_player ? PLAYER_COLOR : carClass(v.class).color
           const pit = v.in_pits || v.in_garage
           // Names near the right edge go on the left of the dot, so they are not cut off.
           const left = q.x > SIZE * 0.7
@@ -98,8 +97,8 @@ export default function MapView() {
       </svg>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
         <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: PLAYER_COLOR }} />Toi</span>
-        {CLASS_ORDER.filter((k) => classes.has(k)).map((k) => (
-          <span key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: CLASS_COLOR[k] }} />{CLASS_LABEL[k]}</span>
+        {classes.map((c) => (
+          <span key={c.id} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />{c.label}</span>
         ))}
         <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-slate-400" />aux stands</span>
         <span>· touche une voiture pour afficher son nom</span>

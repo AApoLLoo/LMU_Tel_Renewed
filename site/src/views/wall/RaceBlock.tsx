@@ -1,5 +1,5 @@
 // Time left, track time, lap, finish time and where we stand.
-import { CLASS_COLOR, CLASS_LABEL, classKey } from '../../classes'
+import { carClass } from '../../classes'
 import { clock, trackTime, WAITING } from '../../format'
 import { useNow } from '../../useNow'
 import type { WallData } from './useWall'
@@ -12,7 +12,7 @@ export function RaceBlock({ wall }: { wall: WallData }) {
   const me = wall.state.field!.vehicles.find((v) => v.is_player)
   const remaining = session.remaining_s
   const finish = remaining == null ? WAITING : new Date(now + remaining * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-  const cls = me ? classKey(me.class) : null
+  const cls = me ? carClass(me.class) : null
   return (
     <section className="fbt-panel rounded-xl p-5">
       <div className="text-xs text-fg-3">Reste · {session.track}</div>
@@ -24,7 +24,7 @@ export function RaceBlock({ wall }: { wall: WallData }) {
       </div>
       {me?.position != null && cls && (
         <div className="mt-4 flex items-center gap-2">
-          <span className="rounded px-1.5 text-xs font-medium text-white" style={{ backgroundColor: CLASS_COLOR[cls] }}>{CLASS_LABEL[cls]}</span>
+          <span className="rounded px-1.5 text-xs font-medium text-white" style={{ backgroundColor: cls.color }}>{cls.label}</span>
           <span className="text-lg font-bold italic">P{me.position}</span>
           {me.class_position != null && <span className="text-fg-2">· {rank(me.class_position)} de la classe</span>}
         </div>

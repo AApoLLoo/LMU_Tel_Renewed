@@ -86,3 +86,13 @@ test('live_timing_shows_sectors', () => {
   expect(within(row).getByText('35.000')).toBeTruthy()
   expect(within(row).getByText('35.500')).toBeTruthy()
 })
+
+test('classes_come_from_the_race', () => {
+  const field = demoSnapshot(4500).field!
+  field.vehicles = field.vehicles.map((v) => (v.driver === 'Proto #22' ? { ...v, class: 'LMP2_ELMS' } : v))
+  setup(field)
+  expect(within(rowOf('Proto #22')).getByText('LMP2_ELMS')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'LMP2_ELMS' }))
+  expect(rowOf('Proto #22')).toBeTruthy()
+  expect(screen.queryByRole('row', { name: /Proto #28/ })).toBeNull()
+})
