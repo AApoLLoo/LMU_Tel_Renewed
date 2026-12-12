@@ -314,6 +314,8 @@ impl TeamTask {
                     invalidated: r.get("invalidated"),
                     pit_lap: r.get("pit_lap"),
                     sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
+                    tyre_wear: [None; 4],
+                    stationary_s: None,
                 })
                 .collect();
         }

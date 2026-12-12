@@ -107,7 +107,7 @@ mod tests {
     use protocol::LapCompleted;
 
     fn lap_done() -> LapCompleted {
-        LapCompleted { session_id: "s".into(), lap: 3, lap_time: Some(200.0), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3] }
+        LapCompleted { session_id: "s".into(), lap: 3, lap_time: Some(200.0), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None }
     }
 
     fn feed(r: &mut LapRecorder, b: &mut SnapBuilder, dists: impl Iterator<Item = f64>) {

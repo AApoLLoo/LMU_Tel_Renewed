@@ -8,4 +8,12 @@ fuel_used: number | null, ve_used: number | null, invalidated: boolean, pit_lap:
 /**
  * Split sector times; `None` without a lap time.
  */
-sectors_s: [number | null, number | null, number | null], };
+sectors_s: [number | null, number | null, number | null], 
+/**
+ * Tyre wear left at the end of the lap (1 = new), FL FR RL RR.
+ */
+tyre_wear: [number | null, number | null, number | null, number | null], 
+/**
+ * Time stopped in the pit box during the lap, in seconds; `None` when the car did not stop.
+ */
+stationary_s: number | null, };

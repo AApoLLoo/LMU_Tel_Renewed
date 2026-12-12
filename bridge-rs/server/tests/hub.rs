@@ -58,7 +58,7 @@ fn session(id: &str) -> BridgeMessage {
 }
 
 fn lap(n: u32) -> BridgeMessage {
-    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3] })
+    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None })
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -113,6 +113,8 @@ async fn lap_sectors_survive_a_restart() {
         invalidated: false,
         pit_lap: false,
         sectors_s: sectors,
+        tyre_wear: [None; 4],
+        stationary_s: None,
     });
     team.bridge_message(conn, msg).await;
     site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 1)).await;

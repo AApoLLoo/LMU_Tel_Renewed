@@ -25,12 +25,13 @@ fn optimal_c(t: f64) -> Option<f64> {
     positive(t).map(|t| if t > 200.0 { t - KELVIN } else { t })
 }
 
-/// Split times from the game's cumulative sectors: [S1, S2, S3]; unset or negative values are `None`.
+/// Split times from the game's cumulative sectors: [S1, S2, S3]; unset or negative values are `None`,
+/// and a lap without a time (deleted for track limits) has none.
 pub fn sectors(s1: f64, s2_cum: f64, lap: f64) -> [Option<f64>; 3] {
     let s1 = positive(s1);
     let s2 = positive(s2_cum);
-    let lap = positive(lap);
-    [s1, s1.zip(s2).and_then(|(a, b)| positive(b - a)), s2.zip(lap).and_then(|(a, b)| positive(b - a))]
+    let Some(lap) = positive(lap) else { return [None; 3] };
+    [s1, s1.zip(s2).and_then(|(a, b)| positive(b - a)), s2.and_then(|a| positive(lap - a))]
 }
 
 fn vec3(v: TelemVect3) -> Option<Vec3> {
@@ -374,7 +375,8 @@ mod tests {
     fn sectors_are_split_times() {
         assert_eq!(sectors(30.0, 65.0, 100.0), [Some(30.0), Some(35.0), Some(35.0)]);
         assert_eq!(sectors(-1.0, 65.0, 100.0)[0], None);
-        assert_eq!(sectors(30.0, 65.0, -1.0)[2], None);
+        // A lap the game deleted (time -1) shows no sector at all.
+        assert_eq!(sectors(30.0, 65.0, -1.0), [None; 3]);
     }
 
     #[test]

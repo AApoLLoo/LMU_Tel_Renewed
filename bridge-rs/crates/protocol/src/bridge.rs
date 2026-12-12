@@ -341,4 +341,10 @@ pub struct LapCompleted {
     /// Split sector times; `None` without a lap time.
     #[serde(default)]
     pub sectors_s: [Option<f64>; 3],
+    /// Tyre wear left at the end of the lap (1 = new), FL FR RL RR.
+    #[serde(default)]
+    pub tyre_wear: [Option<f64>; 4],
+    /// Time stopped in the pit box during the lap, in seconds; `None` when the car did not stop.
+    #[serde(default)]
+    pub stationary_s: Option<f64>,
 }

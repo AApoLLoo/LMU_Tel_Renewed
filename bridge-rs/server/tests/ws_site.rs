@@ -34,7 +34,7 @@ async fn driver(r: &Race) -> FakeBridge {
 }
 
 fn lap(n: u32) -> BridgeMessage {
-    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(130.0), fuel_used: Some(2.5), ve_used: Some(0.04), invalidated: false, pit_lap: false, sectors_s: [None; 3] })
+    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(130.0), fuel_used: Some(2.5), ve_used: Some(0.04), invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None })
 }
 
 fn is_lap(n: u32) -> impl Fn(&SiteEvent) -> bool {

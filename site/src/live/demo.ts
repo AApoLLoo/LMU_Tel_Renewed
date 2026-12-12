@@ -86,6 +86,9 @@ const myLaps = (t: number) => Math.floor(distOf(PLAYER, t) / TRACK_LENGTH)
 const driverOf = (lap: number) => DRIVERS[Math.floor((lap - 1) / STINT_LAPS) % DRIVERS.length]!
 const activeAt = (t: number) => driverOf(myLaps(t) + 1)
 
+// Wear left after k laps on a set; the rear left wears fastest.
+const wornBy = (k: number): [number, number, number, number] => [1 - k * 0.012, 1 - k * 0.012, 1 - k * 0.014, 1 - k * 0.013]
+
 // Rough S1/S2/S3 split of a lap time.
 const splitLap = (t: number | null): [number, number, number] | [null, null, null] =>
   t === null ? [null, null, null] : [t * 0.33, t * 0.36, t * 0.31]
@@ -101,6 +104,9 @@ function lapRecord(n: number): LapRecord {
     invalidated: false,
     pit_lap: n % STINT_LAPS === 0,
     sectors_s: splitLap(lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2])),
+    // Wear of the set at the end of the lap; the stop at the end of a pit lap puts new tyres on.
+    tyre_wear: n % STINT_LAPS === 0 ? [1, 1, 1, 1] : wornBy(n % STINT_LAPS),
+    stationary_s: n % STINT_LAPS === 0 ? PIT_TIME : null,
   }
 }
 

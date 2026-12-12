@@ -2,7 +2,7 @@ import type { LapRecord } from '../protocol'
 import { splitTyreStints } from './tyreDeg'
 
 const lap = (n: number, over: Partial<LapRecord> = {}): LapRecord => ({
-  session_id: 's', lap: n, driver: 'a', lap_time: 100, fuel_used: 3, ve_used: 0.01, invalidated: false, pit_lap: false, sectors_s: [null, null, null], ...over,
+  session_id: 's', lap: n, driver: 'a', lap_time: 100, fuel_used: 3, ve_used: 0.01, invalidated: false, pit_lap: false, sectors_s: [null, null, null], tyre_wear: [null, null, null, null], stationary_s: null, ...over,
 })
 
 describe('splitTyreStints', () => {

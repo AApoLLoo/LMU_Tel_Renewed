@@ -20,6 +20,10 @@ pub struct RaceEvents {
 const MID_LAP_M: f64 = 100.0;
 /// How long a finished lap waits for scoring to count it, in seconds.
 const SCORING_WAIT_S: u64 = 3;
+/// Below this speed (m/s) in the pits, the car counts as stopped in its box.
+const STOPPED_MS: f64 = 0.5;
+/// A longer gap between two frames (pause, game alt-tabbed) is not counted as time stopped.
+const MAX_FRAME_GAP_S: f64 = 1.0;
 
 struct LapState {
     number: i32,
@@ -31,6 +35,8 @@ struct LapState {
     partial: bool,
     /// Scoring's lap count seen during the lap: it goes up once scoring has counted the lap.
     scoring_laps: i16,
+    /// Seconds stopped in the pits during the lap (session clock).
+    stopped_s: f64,
 }
 
 /// A finished lap waiting for scoring (updated less often than telemetry) to give its time.
@@ -127,6 +133,7 @@ impl RaceTracker {
         if let Some(t) = telem {
             let (fuel, ve, lap) = (t.mFuel, t.mVirtualEnergy as f64, t.mLapNumber);
             let in_pits = scor.is_some_and(|s| s.mInPits);
+            let wear = { t.mWheel }.map(|w| finite(w.mWear));
             let fresh = || LapState {
                 number: lap,
                 start_fuel: fuel,
@@ -135,6 +142,7 @@ impl RaceTracker {
                 invalid: t.mLapInvalidated,
                 partial: false,
                 scoring_laps: scoring_laps.unwrap_or(-1),
+                stopped_s: 0.0,
             };
             match &mut self.lap {
                 Some(l) if lap > l.number => {
@@ -149,6 +157,8 @@ impl RaceTracker {
                         invalidated: l.invalid,
                         pit_lap,
                         sectors_s: [None; 3],
+                        tyre_wear: wear,
+                        stationary_s: (l.stopped_s > 0.0).then_some(l.stopped_s),
                     };
                     let counted = scoring_laps.is_some_and(|n| n > l.scoring_laps);
                     if counted {
@@ -162,6 +172,11 @@ impl RaceTracker {
                 Some(l) => {
                     l.pit |= in_pits;
                     l.invalid |= t.mLapInvalidated;
+                    let [vx, vy, vz] = { t.mLocalVel }.xyz();
+                    let dt = et.zip(self.last_et).map(|(now, prev)| now - prev).filter(|d| *d > 0.0 && *d <= MAX_FRAME_GAP_S);
+                    if in_pits && (vx * vx + vy * vy + vz * vz).sqrt() < STOPPED_MS {
+                        l.stopped_s += dt.unwrap_or(0.0);
+                    }
                     if let Some(n) = scoring_laps {
                         l.scoring_laps = l.scoring_laps.max(n);
                     }
@@ -314,6 +329,37 @@ mod tests {
         assert!(t.update(&b.snapshot(), 3).lap_completed.is_none());
         b.set_scoring(0, |v| v.mTotalLaps = 5);
         assert!(t.update(&b.snapshot(), 3).lap_completed.unwrap().invalidated);
+    }
+
+    #[test]
+    fn lap_carries_tyre_wear_and_time_stopped_in_the_box() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        let et = |b: &mut SnapBuilder, s: f64| {
+            b.set_info(|i| i.mCurrentET = s);
+        };
+        b.session(10, false).lap(3).fuel(50.0).speed_ms(50.0);
+        et(&mut b, 100.0);
+        t.update(&b.snapshot(), 1);
+        // 10 s stopped in the box, then pulling away.
+        b.in_pits(true).speed_ms(0.0);
+        for s in 101..=110 {
+            et(&mut b, s as f64);
+            t.update(&b.snapshot(), 2);
+        }
+        b.speed_ms(20.0);
+        et(&mut b, 111.0);
+        t.update(&b.snapshot(), 2);
+        b.lap(4).fuel(80.0).set_telem(0, |t| t.mWheel.iter_mut().for_each(|w| w.mWear = 0.8));
+        et(&mut b, 112.0);
+        let lap = t.update(&b.snapshot(), 3).lap_completed.unwrap();
+        assert!(lap.pit_lap);
+        assert!((lap.stationary_s.unwrap() - 10.0).abs() < 1e-9, "{:?}", lap.stationary_s);
+        assert_eq!(lap.tyre_wear, [Some(0.8); 4]);
+        // A lap without a stop has no stationary time.
+        b.in_pits(false).speed_ms(50.0).lap(5);
+        et(&mut b, 300.0);
+        assert_eq!(t.update(&b.snapshot(), 4).lap_completed.unwrap().stationary_s, None);
     }
 
     #[test]

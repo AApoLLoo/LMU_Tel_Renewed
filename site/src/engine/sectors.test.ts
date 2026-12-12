@@ -2,7 +2,7 @@ import type { LapRecord } from '../protocol'
 import { driverSectors } from './sectors'
 
 const lap = (n: number, driver: string, sectors_s: LapRecord['sectors_s'], over: Partial<LapRecord> = {}): LapRecord => ({
-  session_id: 's', lap: n, driver, lap_time: 100, fuel_used: 3, ve_used: null, invalidated: false, pit_lap: false, sectors_s, ...over,
+  session_id: 's', lap: n, driver, lap_time: 100, fuel_used: 3, ve_used: null, invalidated: false, pit_lap: false, sectors_s, tyre_wear: [null, null, null, null], stationary_s: null, ...over,
 })
 
 test('driver_sectors_best_and_theoretical', () => {
