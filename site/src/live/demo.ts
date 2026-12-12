@@ -8,7 +8,7 @@ import type { Lineup, Member } from '../api/client'
 import type { LiveStore } from './store'
 import type { RacePlan } from '../strategy/plan'
 
-export const DEMO_TEAM: Lineup = { id: 'demo-hypercar', carCategory: 'Hypercar', myRole: 'leader' }
+export const DEMO_TEAM: Lineup = { id: 'demo-hypercar', myRole: 'leader' }
 
 const DRIVERS = [
   { user: 'demo-martin', name: 'A. Martin', color: '#3b82f6' },

@@ -59,7 +59,7 @@ test('loads_outline_from_last_recorded_lap', async () => {
 function setup(loadTrack?: DashboardValue['loadTrack'], field: Field | null = demoSnapshot(4500).field) {
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(4500), field }, 0)
-  const value: DashboardValue = { store, team: { id: 'demo', carCategory: 'Hypercar', role: 'leader' }, members: [], editStrategy: () => {}, loadTrack }
+  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: [], editStrategy: () => {}, loadTrack }
   render(<DashboardContext.Provider value={value}><MapView /></DashboardContext.Provider>)
   return store
 }

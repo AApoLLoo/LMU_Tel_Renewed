@@ -43,8 +43,8 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   const loadTrack = useCallback((sessionId: string) => loadSessionTrack(client, sessionId), [client])
   const role = lineup?.myRole ?? null
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, carCategory: lineup?.carCategory ?? '', role }, members: members.map((m) => m.username), editStrategy, loadTrack }),
-    [store, id, lineup?.carCategory, role, members, editStrategy, loadTrack],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack }),
+    [store, id, role, members, editStrategy, loadTrack],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 

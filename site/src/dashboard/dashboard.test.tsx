@@ -17,7 +17,7 @@ function renderShell() {
   const store = createLiveStore()
   const value: DashboardValue = {
     store,
-    team: { id: 'fbt', carCategory: 'Hypercar', role: 'member' },
+    team: { id: 'fbt', role: 'member' },
     members: ['max', 'lea'],
     editStrategy: () => {},
   }

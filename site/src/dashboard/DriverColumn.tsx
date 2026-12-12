@@ -11,10 +11,10 @@ import { useDashboard } from './context'
 
 
 export function DriverColumn() {
-  const { store, team, members } = useDashboard()
+  const { store, members } = useDashboard()
   const state = useSampled(store)
   const plan = useMemo(() => parsePlan(state.strategy.plan), [state.strategy.plan])
-  const input = strategyInputs(state, plan, { carCategory: team.carCategory, members })
+  const input = strategyInputs(state, plan, { members })
   const strategy = input ? calculateStrategy(input) : null
   const firstLapDone = state.averages.lap_time !== null
   const next = strategy?.stints.find((s) => s.isNext)

@@ -10,7 +10,7 @@ function setup(over: Partial<Snapshot> = {}) {
   const store = createLiveStore()
   const snap = { ...demoSnapshot(4500), ...over }
   store.apply({ t: 'snapshot', ...snap }, 0)
-  const value: DashboardValue = { store, team: { id: 'demo', carCategory: 'Hypercar', role: 'leader' }, members: [], editStrategy: () => {} }
+  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: [], editStrategy: () => {} }
   let renders = 0
   render(
     <DashboardContext.Provider value={value}>

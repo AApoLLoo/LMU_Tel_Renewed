@@ -9,7 +9,7 @@ import LiveView from '../LiveView'
 function setup(field: Field = demoSnapshot(4500).field!) {
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(4500), field }, 0)
-  const value: DashboardValue = { store, team: { id: 'demo', carCategory: 'Hypercar', role: 'leader' }, members: [], editStrategy: () => {} }
+  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: [], editStrategy: () => {} }
   let renders = 0
   const r = render(
     <DashboardContext.Provider value={value}>

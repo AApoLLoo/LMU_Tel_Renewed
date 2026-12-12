@@ -5,9 +5,7 @@ import { useAuth } from '../api/useAuth'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
-import { SelectField, TextField } from '../ui/Field'
-
-const CATEGORIES = ['Hypercar', 'LMP2', 'LMP3', 'LMGT3']
+import { TextField } from '../ui/Field'
 
 function TeamList({ teams }: { teams: Lineup[] }) {
   if (!teams.length) return <p className="text-sm text-slate-300">Aucune équipe.</p>
@@ -18,7 +16,6 @@ function TeamList({ teams }: { teams: Lineup[] }) {
           <Link to={`/equipe/${encodeURIComponent(t.id)}`} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-900/60 px-4 py-3 hover:border-blue-400">
             <span className="font-bold uppercase italic text-white">{t.id}</span>
             <span className="flex gap-2">
-              <Badge>{t.carCategory}</Badge>
               {t.myRole === 'leader' && <Badge tone="info">Chef</Badge>}
             </span>
           </Link>
@@ -36,7 +33,6 @@ export function Teams() {
   const [all, setAll] = useState<Lineup[]>([])
   const [error, setError] = useState<string | null>(null)
   const [newId, setNewId] = useState('')
-  const [category, setCategory] = useState(CATEGORIES[0]!)
   const [newPassword, setNewPassword] = useState('')
   const [joinId, setJoinId] = useState('')
   const [joinPassword, setJoinPassword] = useState('')
@@ -59,7 +55,7 @@ export function Teams() {
   }
 
   const create = run(async () => {
-    await client.createTeam({ id: newId, car_category: category, password: newPassword || undefined })
+    await client.createTeam({ id: newId, password: newPassword || undefined })
     return newId
   })
   const join = run(async () => {
@@ -89,9 +85,6 @@ export function Teams() {
           <Card title="Créer une équipe">
             <form className="flex flex-col gap-3" onSubmit={create}>
               <TextField label="Nom de la nouvelle équipe" value={newId} onChange={(e) => setNewId(e.target.value)} required />
-              <SelectField label="Catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
-                {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
-              </SelectField>
               <TextField label="Mot de passe (facultatif)" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
               <Button variant="primary" type="submit">Créer</Button>
             </form>

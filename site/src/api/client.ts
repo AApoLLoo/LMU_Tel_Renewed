@@ -13,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-export interface Lineup { id: string; carCategory: string; myRole: TeamRole | null }
+export interface Lineup { id: string; myRole: TeamRole | null }
 export interface Member { username: string; role: TeamRole }
 export interface Session { token: string; user: { username: string } }
 export interface LapSummary {
@@ -63,7 +63,7 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     me: () => call<{ username: string; is_admin: boolean }>('GET', '/api/me'),
     myLineups: () => call<Lineup[]>('GET', '/api/my-lineups'),
     allTeams: () => call<Lineup[]>('GET', '/api/teams'),
-    createTeam: (t: { id: string; car_category: string; password?: string }) => call<{ id: string }>('POST', '/api/teams', t),
+    createTeam: (t: { id: string; password?: string }) => call<{ id: string }>('POST', '/api/teams', t),
     joinTeam: (id: string, password?: string) => call<{ ok: true }>('POST', `${team(id)}/join`, { password }),
     members: (id: string) => call<Member[]>('GET', `${team(id)}/members`),
     setRole: (id: string, username: string, role: TeamRole) => call<{ ok: true }>('PATCH', member(id, username), { role }),

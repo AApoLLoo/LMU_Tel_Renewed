@@ -11,7 +11,6 @@ import { isHybridCategory, pitLossSeconds, type StrategyInput, type StrategySess
 import type { Driver } from './types'
 
 export interface TeamInfo {
-  carCategory: string
   /** Account names, in lineup order. */
   members: string[]
 }
@@ -68,7 +67,12 @@ function currentStint(s: LiveState): number {
 
 const pitTime = (s: LiveState, plan: RacePlan) => pitTimeSeconds(s.env) ?? plan.race.pit_time_s
 
-const usesVE = (s: LiveState, team: TeamInfo) => isHybridCategory(team.carCategory) || (s.averages.ve_per_lap ?? 0) > 0
+/** Class of the player's car in the game, '' when it is not in the field (spectating, no game). */
+export const playerClass = (s: LiveState): string => (s.field && me(s.field)?.class) || ''
+
+/** Without game data, a manual energy per lap above 0 means the car uses virtual energy. */
+const usesVE = (s: LiveState, plan: RacePlan) =>
+  isHybridCategory(playerClass(s)) || (s.averages.ve_per_lap ?? 0) > 0 || plan.race.ve_per_lap > 0
 
 export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): StrategyInput | null {
   const { car, field } = s
@@ -78,7 +82,7 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
   const lastVe = s.laps[s.laps.length - 1]?.ve_used ?? null
   return {
     currentLap: mine?.laps ?? car.lap ?? 0,
-    carCategory: team.carCategory,
+    carCategory: playerClass(s),
     fuelCurrent: car.fuel_l ?? 0,
     fuelMax: car.fuel_capacity_l ?? plan.race.tank_l,
     fuelAvgCons: s.averages.fuel_per_lap ?? 0,
@@ -98,15 +102,15 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     fuelCons: plan.race.fuel_per_lap,
     veCons: plan.race.ve_per_lap,
     tankCapacity: plan.race.tank_l,
-    isHypercar: /hyper/i.test(team.carCategory),
-    isLMGT3: /gt3/i.test(team.carCategory),
+    isHypercar: /hyper/i.test(playerClass(s)),
+    isLMGT3: /gt3/i.test(playerClass(s)),
     allVehicles: field.vehicles,
     trackLength: field.session.track_length_m ?? 0,
     veCurrent: vePercent(car.ve_fraction) ?? 0,
   }
 }
 
-export function cautionInputs(s: LiveState, plan: RacePlan, team: TeamInfo): CautionPitParams | null {
+export function cautionInputs(s: LiveState, plan: RacePlan): CautionPitParams | null {
   const { car, field } = s
   if (!car || !field) return null
   const lapTime = s.averages.lap_time ?? 0
@@ -119,7 +123,7 @@ export function cautionInputs(s: LiveState, plan: RacePlan, team: TeamInfo): Cau
     fuelCurrent: car.fuel_l ?? 0,
     tankCapacity: car.fuel_capacity_l ?? plan.race.tank_l,
     fuelCons: s.averages.fuel_per_lap ?? plan.race.fuel_per_lap,
-    useVE: usesVE(s, team),
+    useVE: usesVE(s, plan),
     veCurrent: vePercent(car.ve_fraction) ?? 0,
     veCons: vePercent(s.averages.ve_per_lap) ?? plan.race.ve_per_lap,
   }

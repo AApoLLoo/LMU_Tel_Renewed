@@ -6,9 +6,9 @@ const base = 'http://server.test'
 afterEach(() => vi.unstubAllGlobals())
 
 test('sends_bearer_and_parses', async () => {
-  const calls = mockFetch(() => [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'leader' }]])
+  const calls = mockFetch(() => [200, [{ id: 'fbt', myRole: 'leader' }]])
   const teams = await api({ base, token: 'jwt' }).myLineups()
-  expect(teams).toEqual([{ id: 'fbt', carCategory: 'Hypercar', myRole: 'leader' }])
+  expect(teams).toEqual([{ id: 'fbt', myRole: 'leader' }])
   expect(calls[0]).toMatchObject({ method: 'GET', url: `${base}/api/my-lineups`, auth: 'Bearer jwt' })
 })
 
@@ -43,13 +43,13 @@ test('network_error_status_0', async () => {
 test('bodies_match_server', async () => {
   const calls = mockFetch(() => [200, { ok: true }])
   const c = api({ base, token: 'jwt' })
-  await c.createTeam({ id: 'fbt', car_category: 'Hypercar', password: 'pw' })
+  await c.createTeam({ id: 'fbt', password: 'pw' })
   await c.joinTeam('fbt', 'pw')
   await c.setRole('fbt', 'lea', 'leader')
   await c.removeMember('fbt', 'lea')
   await c.deleteTeam('fbt')
   expect(calls.map((x) => [x.method, new URL(x.url).pathname, x.body])).toEqual([
-    ['POST', '/api/teams', { id: 'fbt', car_category: 'Hypercar', password: 'pw' }],
+    ['POST', '/api/teams', { id: 'fbt', password: 'pw' }],
     ['POST', '/api/teams/fbt/join', { password: 'pw' }],
     ['PATCH', '/api/teams/fbt/members/lea', { role: 'leader' }],
     ['DELETE', '/api/teams/fbt/members/lea', undefined],

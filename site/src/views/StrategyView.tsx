@@ -24,13 +24,13 @@ import { StintTable } from './strategy/StintTable'
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)
 
 export default function StrategyView() {
-  const { store, team, members, editStrategy } = useDashboard()
+  const { store, members, editStrategy } = useDashboard()
   const state = useSampled(store)
   const now = useNow(30_000)
   const { plan, edit, undo, canUndo } = useStrategy(store, editStrategy)
   const [selected, setSelected] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const teamInfo = { carCategory: team.carCategory, members }
+  const teamInfo = { members }
 
   const input = strategyInputs(state, plan, teamInfo)
   const data = input ? calculateStrategy(input) : null
@@ -83,7 +83,7 @@ export default function StrategyView() {
   const race = input.sessionMode === 'RACE'
   const next = data.stints.find((s) => s.isNext)
   const showEnergy = data.activeVECons > 0
-  const caution = cautionInputs(state, plan, teamInfo)
+  const caution = cautionInputs(state, plan)
   const cautionCall = caution ? calculateCautionPit(caution) : undefined
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined

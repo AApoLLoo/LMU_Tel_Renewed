@@ -12,7 +12,7 @@ function setup(t = 4500, over: Partial<Snapshot> = {}) {
   // Accepted at once, as the server would echo it.
   const editStrategy = vi.fn((base: number, plan: RacePlan) => store.apply({ t: 'strategy', version: base + 1, plan, edited_by: 'demo-martin' }, 0))
   const value: DashboardValue = {
-    store, team: { id: 'demo', carCategory: 'Hypercar', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy,
+    store, team: { id: 'demo', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy,
   }
   render(<DashboardContext.Provider value={value}><StrategyView /></DashboardContext.Provider>)
   return { store, editStrategy }

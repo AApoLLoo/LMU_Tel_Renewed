@@ -28,12 +28,12 @@ const forecastOf = (kind: SessionKind, f: { practice: ForecastNode[]; qualify: F
   kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
 
 export default function RaceControlView() {
-  const { store, team, members } = useDashboard()
+  const { store } = useDashboard()
   const state = useSampled(store)
   const session = state.field?.session ?? null
   const me = state.field?.vehicles.find((v) => v.is_player)
   const plan = parsePlan(state.strategy.plan)
-  const caution = cautionInputs(state, plan, { carCategory: team.carCategory, members })
+  const caution = cautionInputs(state, plan)
   const cautionCall = caution ? calculateCautionPit(caution) : undefined
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined

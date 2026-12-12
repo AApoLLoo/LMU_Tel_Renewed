@@ -2,10 +2,10 @@ import type { Car, Env, Snapshot } from '../protocol'
 import { DEMO_MEMBERS, DEMO_PLAN, demoSnapshot } from '../live/demo'
 import { createLiveStore, type LiveState } from '../live/store'
 import { DEFAULT_PLAN, setStint } from '../strategy/plan'
-import { cautionInputs, driveInputs, fuelToAdd, nextStopFuel, pitTimeSeconds, rainInputs, strategyInputs, vePercent } from './inputs'
+import { cautionInputs, driveInputs, fuelToAdd, nextStopFuel, pitTimeSeconds, playerClass, rainInputs, strategyInputs, vePercent } from './inputs'
 import { calculateStrategy } from './strategyEngine'
 
-const team = { carCategory: 'Hypercar', members: DEMO_MEMBERS.map((m) => m.username) }
+const team = { members: DEMO_MEMBERS.map((m) => m.username) }
 
 function stateAt(t: number, over: Partial<Snapshot> = {}): LiveState {
   const store = createLiveStore()
@@ -44,7 +44,7 @@ test('inputs_null_until_car_and_field', () => {
   const noField = stateAt(4500, { field: null })
   for (const s of [noCar, noField]) {
     expect(strategyInputs(s, DEMO_PLAN, team)).toBeNull()
-    expect(cautionInputs(s, DEMO_PLAN, team)).toBeNull()
+    expect(cautionInputs(s, DEMO_PLAN)).toBeNull()
     expect(rainInputs(s)).toBeNull()
   }
   expect(strategyInputs(stateAt(4500), DEMO_PLAN, team)).not.toBeNull()
@@ -72,7 +72,7 @@ test('no_nan_with_empty_laps', () => {
   const input = strategyInputs(s, DEFAULT_PLAN, team)!
   expect(hasNaN(input)).toBe(false)
   expect(hasNaN(calculateStrategy(input))).toBe(false)
-  expect(hasNaN(cautionInputs(s, DEFAULT_PLAN, team))).toBe(false)
+  expect(hasNaN(cautionInputs(s, DEFAULT_PLAN))).toBe(false)
   expect(hasNaN(rainInputs(s))).toBe(false)
   expect(hasNaN(driveInputs(s, DEFAULT_PLAN, team))).toBe(false)
 })
@@ -94,4 +94,25 @@ test('next_stop_fuel_counts_fuel_burnt_before_the_stop', () => {
   expect(nextStopFuel(DEFAULT_PLAN, car, next, 3, 50)).toBe(30)
   expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 'FULL' }), car, next, 3, 50)).toBe(60)
   expect(nextStopFuel(setStint(DEFAULT_PLAN, 2, { fuel: 75 }), car, next, 3, 50)).toBe(45)
+})
+
+test('class_comes_from_player_vehicle', () => {
+  const base = stateAt(4500)
+  const withClass = (cls: string, isPlayer: boolean): LiveState => ({
+    ...base,
+    averages: { ...base.averages, ve_per_lap: null },
+    field: { ...base.field!, vehicles: base.field!.vehicles.map((v) => (v.is_player ? { ...v, class: cls, is_player: isPlayer } : v)) },
+  })
+  const gt3 = withClass('LMGT3', true)
+  expect(playerClass(gt3)).toBe('LMGT3')
+  const input = strategyInputs(gt3, DEMO_PLAN, team)!
+  expect(input.carCategory).toBe('LMGT3')
+  expect(input.isLMGT3).toBe(true)
+  expect(input.isHypercar).toBe(false)
+
+  const spectating = withClass('LMP2', false)
+  expect(playerClass(spectating)).toBe('')
+  const plan = { ...DEMO_PLAN, race: { ...DEMO_PLAN.race, ve_per_lap: 0 } }
+  expect(strategyInputs(spectating, plan, team)!.carCategory).toBe('')
+  expect(cautionInputs(spectating, plan)!.useVE).toBe(false)
 })

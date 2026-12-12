@@ -6,7 +6,7 @@ import type { Point } from '../views/map/track'
 
 export interface DashboardValue {
   store: LiveStore
-  team: { id: string; carCategory: string; role: TeamRole | null }
+  team: { id: string; role: TeamRole | null }
   /** Account names of the team's members: the drivers. */
   members: string[]
   /** Stable: the connection's or the demo's. */

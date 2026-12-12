@@ -19,7 +19,7 @@ export function Demo() {
   const value = useMemo<DashboardValue>(
     () => ({
       store,
-      team: { id: DEMO_TEAM.id, carCategory: DEMO_TEAM.carCategory, role: 'leader' },
+      team: { id: DEMO_TEAM.id, role: 'leader' },
       members: DEMO_MEMBERS.map((m) => m.username),
       editStrategy,
       loadTrack: () => Promise.resolve(demoTrack()),

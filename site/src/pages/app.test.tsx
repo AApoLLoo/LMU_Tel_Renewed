@@ -40,7 +40,7 @@ afterEach(() => vi.unstubAllGlobals())
 test('login_then_team_list', async () => {
   server({
     'POST /api/auth/login': [200, { token: 'jwt', user: { username: 'max' } }],
-    'GET /api/my-lineups': [200, [{ id: 'fbt-hyper', carCategory: 'Hypercar', myRole: 'leader' }]],
+    'GET /api/my-lineups': [200, [{ id: 'fbt-hyper', myRole: 'leader' }]],
   })
   renderApp('/')
   type('Pseudo', 'max')
@@ -53,17 +53,16 @@ test('login_then_team_list', async () => {
 test('create_team_then_open', async () => {
   localStorage.setItem('fbt.token', 'jwt')
   const calls = server({
-    'GET /api/my-lineups': [200, [{ id: 'nouvelle', carCategory: 'LMP2', myRole: 'leader' }]],
+    'GET /api/my-lineups': [200, [{ id: 'nouvelle', myRole: 'leader' }]],
     'POST /api/teams': [200, { id: 'nouvelle' }],
     'GET /api/teams/nouvelle/members': [200, [{ username: 'max', role: 'leader' }]],
   })
   const sockets = renderApp('/equipes')
   await screen.findByRole('button', { name: 'Créer' })
   type('Nom de la nouvelle équipe', 'nouvelle')
-  fireEvent.change(screen.getByLabelText('Catégorie'), { target: { value: 'LMP2' } })
   fireEvent.click(screen.getByRole('button', { name: 'Créer' }))
   await waitFor(() => expect(where()).toBe('/equipe/nouvelle'))
-  expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ id: 'nouvelle', car_category: 'LMP2' })
+  expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ id: 'nouvelle' })
   await waitFor(() => expect(sockets.sockets).toHaveLength(1))
   act(() => sockets.sockets[0]!.open())
   expect(sockets.sockets[0]!.sent[0]).toMatchObject({ t: 'hello', token: 'jwt', team_id: 'nouvelle' })
@@ -96,7 +95,7 @@ test('admin_sees_all_teams', async () => {
   server(
     {
       'GET /api/my-lineups': [200, []],
-      'GET /api/teams': [200, [{ id: 'autre-equipe', carCategory: 'LMGT3', myRole: null }]],
+      'GET /api/teams': [200, [{ id: 'autre-equipe', myRole: null }]],
     },
     { username: 'admin', is_admin: true },
   )
@@ -107,7 +106,7 @@ test('admin_sees_all_teams', async () => {
 test('members_page_hidden_for_member', async () => {
   localStorage.setItem('fbt.token', 'jwt')
   server({
-    'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'member' }]],
+    'GET /api/my-lineups': [200, [{ id: 'fbt', myRole: 'member' }]],
     'GET /api/teams/fbt/members': [200, [{ username: 'lea', role: 'leader' }, { username: 'max', role: 'member' }]],
   })
   renderApp('/equipe/fbt')
@@ -118,7 +117,7 @@ test('members_page_hidden_for_member', async () => {
 test('leader_manages_members', async () => {
   localStorage.setItem('fbt.token', 'jwt')
   const calls = server({
-    'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'leader' }]],
+    'GET /api/my-lineups': [200, [{ id: 'fbt', myRole: 'leader' }]],
     'GET /api/teams/fbt/members': [200, [{ username: 'max', role: 'leader' }, { username: 'lea', role: 'member' }]],
     'PATCH /api/teams/fbt/members/lea': [200, { ok: true }],
     'DELETE /api/teams/fbt': [200, { ok: true }],
@@ -139,7 +138,7 @@ test('leader_manages_members', async () => {
 
 test('not_member_goes_back_to_teams', async () => {
   localStorage.setItem('fbt.token', 'jwt')
-  server({ 'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'member' }]], 'GET /api/teams/fbt/members': [200, []] })
+  server({ 'GET /api/my-lineups': [200, [{ id: 'fbt', myRole: 'member' }]], 'GET /api/teams/fbt/members': [200, []] })
   const sockets = renderApp('/equipe/fbt')
   await waitFor(() => expect(sockets.sockets).toHaveLength(1))
   act(() => {
@@ -152,7 +151,7 @@ test('not_member_goes_back_to_teams', async () => {
 
 test('bad_token_logs_out', async () => {
   localStorage.setItem('fbt.token', 'jwt')
-  server({ 'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'member' }]], 'GET /api/teams/fbt/members': [200, []] })
+  server({ 'GET /api/my-lineups': [200, [{ id: 'fbt', myRole: 'member' }]], 'GET /api/teams/fbt/members': [200, []] })
   const sockets = renderApp('/equipe/fbt')
   await waitFor(() => expect(sockets.sockets).toHaveLength(1))
   act(() => sockets.sockets[0]!.receive({ t: 'rejected', reason: 'bad_token', message: 'Session expirée' }))
