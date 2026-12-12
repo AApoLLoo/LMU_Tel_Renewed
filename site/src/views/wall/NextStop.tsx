@@ -16,8 +16,9 @@ export function NextStop({ wall }: { wall: WallData }) {
   const { state, plan, data, input, current, next } = wall
   const lap = input.currentLap
   const last = lastPossibleLap({ currentLap: lap, fuelL: state.car?.fuel_l ?? null, fuelPerLap: data.activeFuelCons, veFraction: state.car?.ve_fraction ?? null, vePerLapPct: data.activeVECons })
-  const total = current?.lapsCount ?? 0
-  const done = current ? Math.min(total, Math.max(0, lap - current.startLap)) : 0
+  const run = current && wall.span(current)
+  const total = run ? run.to - run.from : 0
+  const done = run ? Math.min(total, Math.max(0, lap - run.from)) : 0
   const stop = next?.stopS ?? pitTimeSeconds(state.env)
   const lane = pitLaneLoss(state.laps, state.averages.lap_time) ?? PIT_LANE_LOSS
   const fuel = next ? nextStopFuel(plan, state.car, next, data.activeFuelCons, lap) : null

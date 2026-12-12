@@ -26,6 +26,8 @@ export interface WallData {
   next: Stint | undefined
   history: RaceHistory
   driverColor: (user: string) => string
+  /** Lap boundaries of a stint, (from, to]: the laps actually run for past and current stints, the plan's for the rest. */
+  span: (s: Stint) => { from: number; to: number }
   now: number
   /** No data from the bridge for more than STALE_MS: the figures on screen are frozen. */
   stale: boolean
@@ -55,6 +57,10 @@ export function useWall(): WallData | null {
     state, plan, edit, undo, data, input, history, now,
     current: data.stints.find((s) => s.isCurrent),
     next: data.stints.find((s) => s.isNext),
+    span: (s) => {
+      const run = s.isDone || s.isCurrent ? state.stints[s.id] : undefined
+      return { from: run ? run.first_lap - 1 : s.startLap, to: s.isDone && run ? run.last_lap : s.endLap }
+    },
     driverColor: (user) => input.drivers.find((d) => d.user === user)?.color ?? '#7a8296',
     stale: isStale(state.lastDataAt, now),
     drive: calculateDriveTime(driveInputs(state, plan, team)).rows,

@@ -57,13 +57,13 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
                       <span className="min-w-8 text-center">{s.lapsCount}</span>
                       <button type="button" className={step} aria-label="Un tour de plus" onClick={(e) => { e.stopPropagation(); laps(1) }}>+</button>
                     </span>
-                  ) : `${s.startLap}–${s.endLap}`}
+                  ) : `${wall.span(s).from + 1}–${wall.span(s).to}`}
                 </td>
                 <td className={`text-right font-mono ${s.isCurrent ? 'text-fg-3' : ''}`}>{fuel}</td>
                 <td className={`pl-4 ${tyres === 0 || s.isCurrent ? 'text-fg-3' : ''}`}>{s.isCurrent ? WAITING : tyres === 0 ? 'garder' : tyres}</td>
                 <td>
                   <span className="flex items-center gap-2">
-                    <span className="w-14 font-mono">{duration(driven)}</span>
+                    <span className="w-20 whitespace-nowrap font-mono">{duration(driven)}</span>
                     {max > 0 && (
                       <span className="h-1.5 w-24 overflow-hidden rounded-full bg-ink-raised">
                         <i className={`block h-full ${driven > max ? 'bg-neg' : ''}`} style={{ width: `${Math.min(100, (driven / max) * 100)}%`, backgroundColor: driven > max ? undefined : s.driver.color }} />

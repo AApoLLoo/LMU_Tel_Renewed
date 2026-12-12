@@ -9,6 +9,7 @@ import { FuelCard } from './wall/FuelCard'
 import { GapsCard } from './wall/GapsCard'
 import { NextStop } from './wall/NextStop'
 import { RaceBlock } from './wall/RaceBlock'
+import { RaceStrip } from './wall/RaceStrip'
 import { StaleBanner } from './wall/StaleBanner'
 import { UpcomingStints } from './wall/UpcomingStints'
 import { useWall, type WallData } from './wall/useWall'
@@ -90,6 +91,7 @@ export default function WallView() {
             <GapsCard wall={wall} />
           </div>
         </div>
+        <RaceStrip wall={wall} selected={selected} onSelect={setSelected} />
         <UpcomingStints wall={wall} selected={selected} onSelect={setSelected} />
       </div>
     </div>
