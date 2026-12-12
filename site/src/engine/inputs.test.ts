@@ -152,3 +152,15 @@ test('strategy_uses_game_settings', () => {
   expect(input.veCons).toBe(8)
   expect(input.strategyEstPitTime).toBe(42)
 })
+
+test('known_non_hybrid_class_ignores_manual_energy', () => {
+  const base = stateAt(4500)
+  const lmp2: LiveState = {
+    ...base,
+    averages: { ...base.averages, ve_per_lap: null },
+    env: { ...base.env!, expected_ve_per_lap: null },
+    field: { ...base.field!, vehicles: base.field!.vehicles.map((v) => (v.is_player ? { ...v, class: 'LMP2' } : v)) },
+  }
+  const plan = { ...DEMO_PLAN, race: { ...DEMO_PLAN.race, ve_per_lap: 8 } }
+  expect(cautionInputs(lmp2, plan)!.useVE).toBe(false)
+})

@@ -97,9 +97,12 @@ export function raceSettings(s: LiveState, plan: RacePlan): EffectiveRaceSetting
 /** Class of the player's car in the game, '' when it is not in the field (spectating, no game). */
 export const playerClass = (s: LiveState): string => (s.field && me(s.field)?.class) || ''
 
-/** Without game data, a manual energy per lap above 0 means the car uses virtual energy. */
-const usesVE = (s: LiveState, plan: RacePlan) =>
-  isHybridCategory(playerClass(s)) || (s.averages.ve_per_lap ?? 0) > 0 || raceSettings(s, plan).values.ve_per_lap > 0
+/** The class decides when the game gives it; without it, an energy per lap above 0 means the car uses virtual energy. */
+function usesVE(s: LiveState, plan: RacePlan): boolean {
+  const cls = playerClass(s)
+  const measured = (s.averages.ve_per_lap ?? 0) > 0
+  return cls ? isHybridCategory(cls) || measured : measured || raceSettings(s, plan).values.ve_per_lap > 0
+}
 
 export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): StrategyInput | null {
   const { car, field } = s

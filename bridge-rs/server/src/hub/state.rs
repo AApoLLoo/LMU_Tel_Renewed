@@ -102,6 +102,9 @@ impl RaceState {
         if next != self.active {
             self.active = next.clone();
             changes.push(Change::ActiveDriver(next.clone()));
+            // shortcut: each bridge builds its own session id, so a driver swap switches to the new
+            // driver's session and clears the live laps (the DB keeps them); fix with a session id
+            // shared by the team before multi-driver races.
             if let Some(s) = next.and_then(|u| self.announced.get(&u).cloned()) {
                 changes.extend(self.start_session(s));
             }
