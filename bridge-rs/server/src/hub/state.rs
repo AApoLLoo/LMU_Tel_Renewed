@@ -236,19 +236,20 @@ impl RaceState {
         out
     }
 
-    /// Each value is the mean over the last [`AVERAGE_LAPS`] valid laps that have it;
+    /// Each value is the mean over the last [`AVERAGE_LAPS`] laps out of the pits that have it,
+    /// valid ones only except for fuel: a lap the game deleted still burnt it;
     /// `laps_used` is the number of laps behind `fuel_per_lap`.
     pub fn averages(&self) -> Averages {
-        let valid: Vec<&LapRecord> = self.laps.iter().filter(|l| !l.invalidated && !l.pit_lap).collect();
+        let out_of_pits: Vec<&LapRecord> = self.laps.iter().filter(|l| !l.pit_lap).collect();
         let mean = |f: &dyn Fn(&LapRecord) -> Option<f64>| -> (Option<f64>, u32) {
-            let vals: Vec<f64> = valid.iter().rev().filter_map(|l| f(l)).take(AVERAGE_LAPS).collect();
+            let vals: Vec<f64> = out_of_pits.iter().rev().filter_map(|l| f(l)).take(AVERAGE_LAPS).collect();
             if vals.is_empty() { (None, 0) } else { (Some(vals.iter().sum::<f64>() / vals.len() as f64), vals.len() as u32) }
         };
         let (fuel_per_lap, laps_used) = mean(&|l| l.fuel_used.filter(|v| v.is_finite()));
         Averages {
             fuel_per_lap,
-            ve_per_lap: mean(&|l| l.ve_used.filter(|v| v.is_finite())).0,
-            lap_time: mean(&|l| l.lap_time.filter(|v| v.is_finite() && *v > 0.0)).0,
+            ve_per_lap: mean(&|l| l.ve_used.filter(|v| v.is_finite() && !l.invalidated)).0,
+            lap_time: mean(&|l| l.lap_time.filter(|v| v.is_finite() && *v > 0.0 && !l.invalidated)).0,
             laps_used,
         }
     }
@@ -453,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn averages_skip_pit_invalid_and_null() {
+    fn averages_skip_pit_invalid_and_null_but_fuel_keeps_invalid() {
         let mut s = racing();
         s.lap_completed("max", &lap(1, 200.0, Some(9.0))); // oldest valid: outside the last 5 for lap time
         s.lap_completed("max", &lap(2, 210.0, Some(2.0)));
@@ -466,10 +467,20 @@ mod tests {
         let a = s.averages();
         // Valid laps: 1, 2, 5, 6, 7, 8. Lap time over the last 5: 2, 5, 6, 7, 8.
         assert_eq!(a.lap_time, Some((210.0 + 212.0 + 214.0 + 216.0 + 218.0) / 5.0));
-        // Fuel over the last 5 valid laps that have a value: 1, 2, 6, 7, 8.
-        assert_eq!(a.fuel_per_lap, Some((9.0 + 2.0 + 4.0 + 3.0 + 3.0) / 5.0));
+        // Fuel over the last 5 laps out of the pits that have a value, deleted lap 4 included: 2, 4, 6, 7, 8.
+        assert_eq!(a.fuel_per_lap, Some((2.0 + 1.0 + 4.0 + 3.0 + 3.0) / 5.0));
         assert_eq!(a.laps_used, 5);
         assert!((a.ve_per_lap.unwrap() - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fuel_average_keeps_laps_the_game_deleted() {
+        // A lap over track limits burnt real fuel; only its time is void.
+        let mut s = racing();
+        s.lap_completed("max", &lap(1, 200.0, Some(2.0)));
+        s.lap_completed("max", &LapCompleted { invalidated: true, lap_time: None, ..lap(2, 0.0, Some(4.0)) });
+        let a = s.averages();
+        assert_eq!((a.fuel_per_lap, a.laps_used, a.lap_time), (Some(3.0), 2, Some(200.0)));
     }
 
     #[test]
