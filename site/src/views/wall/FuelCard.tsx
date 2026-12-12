@@ -18,10 +18,10 @@ export function FuelCard({ wall }: { wall: WallData }) {
   const m = fuelL !== null && cons > 0 ? fuelMargin({ fuelL, fuelPerLap: cons, lapsToStop: Math.max(0, stopLap - input.currentLap) }) : null
   const pct = (l: number) => `${Math.min(100, Math.max(0, (l / capacity) * 100))}%`
   return (
-    <section data-testid="fuel" className="rounded-[14px] border border-line bg-ink-card px-5 py-4">
+    <section data-testid="fuel" className="fbt-panel rounded-xl px-5 py-4">
       <div className="flex justify-between">
         <span className="text-xs text-fg-3">Carburant</span>
-        <span className="font-mono font-medium">{liters(fuelL)}{fuelL !== null && cons > 0 && ` · ${(fuelL / cons).toFixed(1)} tours`}</span>
+        <span className="font-mono font-bold">{liters(fuelL)}{fuelL !== null && cons > 0 && ` · ${(fuelL / cons).toFixed(1)} tours`}</span>
       </div>
       {m ? (
         <>

@@ -6,7 +6,6 @@ export interface StintConfig {
   driver?: string
   tyres?: string
   fuel?: number | 'FULL'
-  fuel_energy_ratio?: number
   laps?: number
   repaired?: boolean
 }
@@ -62,7 +61,6 @@ function parseStint(v: unknown): StintConfig | undefined {
   if (typeof v.driver === 'string') s.driver = v.driver
   if (typeof v.tyres === 'string') s.tyres = v.tyres
   if (num(v.fuel) || v.fuel === 'FULL') s.fuel = v.fuel
-  if (num(v.fuel_energy_ratio)) s.fuel_energy_ratio = v.fuel_energy_ratio
   if (num(v.laps)) s.laps = v.laps
   if (typeof v.repaired === 'boolean') s.repaired = v.repaired
   return s

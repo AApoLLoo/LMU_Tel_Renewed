@@ -25,11 +25,11 @@ export function FuelCalculator({ state, plan }: { state: LiveState; plan: RacePl
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="Tours restants" value={String(laps)} />
           <Stat label="Carburant jusqu'au drapeau" value={liters(need)} />
-          <Stat label="À ajouter maintenant" value={add !== null ? `+${liters(add)}` : WAITING} tone="text-rain" />
+          <Stat label="À ajouter maintenant" value={add !== null ? `+${liters(add)}` : WAITING} tone="text-sky-300" />
           <Stat label="Arrêts carburant restants" value={stops !== null ? String(stops) : WAITING} />
         </div>
       ) : (
-        <p className="text-sm text-fg-2">{state.car ? 'en attente du 1er tour' : 'en attente des données du bridge'}</p>
+        <p className="text-sm text-slate-300">{state.car ? 'en attente du 1er tour' : 'en attente des données du bridge'}</p>
       )}
     </Card>
   )

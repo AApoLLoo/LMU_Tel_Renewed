@@ -62,7 +62,6 @@ export interface Stint {
   /** Display text, or 'DONE' for a past stint. */
   fuel: string
   virtualEnergy?: string
-  fuelEnergyRatio?: number
   tyres?: string
   driver: Driver
   /** Account name. */
@@ -208,9 +207,6 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     }
     const d = safeDriver(drivers, user)
 
-    // Fuel to energy ratio of the stint (fuel = energy × ratio). Fuel and energy are independent.
-    const fuelVERatio = config.fuel_energy_ratio ?? 1.0
-
     const stintFuelCons = activeFuelCons
     const stintVECons = useVE && activeVECons > 0 ? activeVECons : 0
     const stintMaxLapsByVE = stintVECons > 0 ? Math.floor(100 / stintVECons) : 999
@@ -231,7 +227,10 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     let veDisplay = '-'
     if (useVE && stintVECons > 0) veDisplay = `${(lapsDuration * stintVECons).toFixed(0)} %`
 
-    const fuelFromVE = useVE && stintVECons > 0 ? 100 * fuelVERatio : fuelNeeded
+    // A car on virtual energy refuels by energy: the game adds fuel at the car's ratio of litres per % of energy,
+    // which is what it burns of each per lap.
+    const fuelPerVE = stintVECons > 0 ? stintFuelCons / stintVECons : 0
+    const fuelFromVE = useVE && stintVECons > 0 ? Math.min(100, lapsDuration * stintVECons) * fuelPerVE : fuelNeeded
     const fuelDisplay = simIdx === currentStintIndex
       ? `${fuelCurrent.toFixed(1)} L (reste)`
       : `${fuelFromVE.toFixed(1)} L`
@@ -244,7 +243,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       const lapsToStop = simulationLap - currentLap
       const left = (level: number, cons: number) => (next && level > 0 ? Math.max(0, level - lapsToStop * cons) : 0)
       const veNeed = useVE && stintVECons > 0 ? Math.min(100, lapsDuration * stintVECons) : 0
-      const fuelNeed = veNeed > 0 ? veNeed * fuelVERatio : Math.min(tankCapacity, fuelNeeded)
+      const fuelNeed = veNeed > 0 ? veNeed * fuelPerVE : Math.min(tankCapacity, fuelNeeded)
       stopS = stopSeconds(pitStopTimes, {
         fuelL: Math.max(0, fuelNeed - left(fuelCurrent, stintFuelCons)),
         vePct: Math.max(0, veNeed - left(veCurrent, stintVECons)),
@@ -258,7 +257,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       id: simIdx, stopNum: simIdx + 1,
       startLap: simulationLap, endLap: simulationLap + lapsDuration,
       lapsCount: lapsDuration, fuel: fuelDisplay,
-      virtualEnergy: veDisplay, fuelEnergyRatio: fuelVERatio,
+      virtualEnergy: veDisplay,
       driver: d, driverId: d.user, tyres: config.tyres || 'AUTO',
       driverSource: configured ? 'config' : 'auto',
       isCurrent: simIdx === currentStintIndex,

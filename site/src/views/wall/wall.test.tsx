@@ -101,3 +101,10 @@ test('first_lap_shows_no_broken_numbers', () => {
   setup(30, { averages: { fuel_per_lap: null, ve_per_lap: null, lap_time: null, laps_used: 0 }, laps: [], stints: [], car: { ...snap.car!, lap: 0 } })
   expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
 })
+
+test('upcoming_stints_show_change_times', () => {
+  setup()
+  const table = within(screen.getByTestId('upcoming'))
+  expect(table.getByRole('columnheader', { name: 'Relève' })).toBeTruthy()
+  expect(table.getAllByText(/^\d\d:\d\d$/)).toHaveLength(4)
+})

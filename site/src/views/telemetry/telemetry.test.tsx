@@ -71,6 +71,32 @@ test('tyre_temperature_green_near_optimal', () => {
   const car = { ...demoSnapshot(4500).car! }
   car.tyres = { ...car.tyres, surface_c: [70, 89, 86, 85], optimal_c: [75, 75, 75, 75] }
   setup({ car })
-  expect(within(screen.getByTestId('tyre-0')).getByText('70 °C').className).toContain('text-pos')
-  expect(within(screen.getByTestId('tyre-1')).getByText('89 °C').className).toContain('text-neg')
+  expect(within(screen.getByTestId('tyre-0')).getByText('70 °C').className).toContain('text-emerald-300')
+  expect(within(screen.getByTestId('tyre-1')).getByText('89 °C').className).toContain('text-red-400')
+})
+
+/** The demo car as a combustion-only car of `cls`: no electric motor, and no energy unless the class runs on it. */
+function combustion(cls: string): Partial<Snapshot> {
+  const snap = demoSnapshot(4500)
+  const car = { ...snap.car!, ve_fraction: null, hybrid: { ...snap.car!.hybrid, motor_state: 0, battery_fraction: null, soc: null } }
+  const field = { ...snap.field!, vehicles: snap.field!.vehicles.map((v) => (v.is_player ? { ...v, class: cls } : v)) }
+  return { car, field }
+}
+
+test('combustion_car_hides_hybrid_and_energy', () => {
+  setup(combustion('LMP2'))
+  expect(screen.queryByText('Hybride')).toBeNull()
+  expect(screen.queryByText('Énergie')).toBeNull()
+})
+
+test('gt3_shows_energy_without_hybrid', () => {
+  setup(combustion('LMGT3'))
+  expect(screen.queryByText('Hybride')).toBeNull()
+  expect(screen.getByText('Énergie')).toBeTruthy()
+})
+
+test('hybrid_car_shows_both', () => {
+  setup()
+  expect(screen.getByText('Hybride')).toBeTruthy()
+  expect(screen.getByText('Énergie')).toBeTruthy()
 })

@@ -4,10 +4,12 @@ import { useDashboard } from '../dashboard/context'
 import { calculateDriveTime } from '../engine/driveTime'
 import { driveInputs, raceSettings, strategyInputs } from '../engine/inputs'
 import { tyresUsed } from '../engine/pitStop'
-import { calculateStrategy } from '../engine/strategyEngine'
+import { clockAtLap, hhmm, intoLapSeconds, stintBounds } from '../engine/stintTimes'
+import { calculateStrategy, type Stint } from '../engine/strategyEngine'
 import { useSampled } from '../live/useLive'
 import { useStintShortcuts } from '../strategy/useStintShortcuts'
 import { useStrategy } from '../strategy/useStrategy'
+import { useNow } from '../useNow'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Kbd } from '../ui/Kbd'
@@ -23,6 +25,7 @@ export default function StintsView() {
   const [selected, setSelected] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const teamInfo = { members }
+  const now = useNow(30_000)
 
   const input = strategyInputs(state, plan, teamInfo)
   const data = input ? calculateStrategy(input) : null
@@ -46,6 +49,10 @@ export default function StintsView() {
   }
 
   const firstLap = state.averages.lap_time !== null
+  const changeAt = (s: Stint) => hhmm(clockAtLap({
+    lap: stintBounds(s, state.stints).from, currentLap: input.currentLap, laps: state.laps, lapTime: data.activeLapTime, now,
+    intoLapS: intoLapSeconds(state.car?.lap_distance_m, state.field?.session.track_length_m, data.activeLapTime),
+  }))
   const showEnergy = data.activeVECons > 0
   const tyresAvailable = state.env?.tyres_available ?? null
   const tyresPlanned = tyresUsed(data.stints)
@@ -73,10 +80,9 @@ export default function StintsView() {
           <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-3">
             <span>Relais sélectionné :</span>
             <span><Kbd>↑</Kbd> <Kbd>↓</Kbd> tours</span>
-            {showEnergy && <span><Kbd>8</Kbd> <Kbd>0</Kbd> <Kbd>2</Kbd> ratio 80 / 100 / 120 %</span>}
             <span><Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> annuler</span>
           </p>
-          <StintTable stints={data.stints} drivers={drivers} showEnergy={showEnergy} selected={selected} onSelect={setSelected} edit={edit} />
+          <StintTable stints={data.stints} drivers={drivers} showEnergy={showEnergy} selected={selected} onSelect={setSelected} edit={edit} changeAt={changeAt} />
         </Card>
         <FuelCalculator state={state} plan={plan} />
       </div>

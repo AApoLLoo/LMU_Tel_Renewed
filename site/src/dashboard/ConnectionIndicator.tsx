@@ -5,10 +5,10 @@ import { useDashboard } from './context'
 
 
 const dot: Record<Tone, string> = {
-  live: 'bg-pos',
-  idle: 'bg-fg-3',
-  warn: 'bg-flag',
-  error: 'bg-neg',
+  live: 'bg-emerald-400',
+  idle: 'bg-slate-400',
+  warn: 'bg-amber-400',
+  error: 'bg-red-500',
 }
 
 export function ConnectionIndicator() {
@@ -20,8 +20,8 @@ export function ConnectionIndicator() {
   const now = useNow(500)
   const { tone, text } = indicatorText({ status, lastDataAt, activeDriver, presence }, now)
   return (
-    <div role="status" className="flex items-center gap-2 text-fg-2">
-      <span className={`h-2 w-2 shrink-0 rounded-full ${dot[tone]}`} aria-hidden />
+    <div role="status" className="flex items-center gap-2 text-sm font-bold text-slate-200">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot[tone]}`} aria-hidden />
       <span>{text}</span>
     </div>
   )

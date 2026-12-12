@@ -45,7 +45,8 @@ test('row_controls_only_on_selected_row', () => {
   expect(screen.queryAllByRole('button', { name: 'Un tour de plus' })).toHaveLength(0)
   fireEvent.click(screen.getByRole('row', { name: 'Relais 6' }))
   expect(screen.getAllByRole('button', { name: 'Un tour de plus' })).toHaveLength(1)
-  expect(screen.getAllByRole('button', { name: 'Ratio 80 %' })).toHaveLength(1)
+  // Fuel follows energy at the car's own ratio: nothing to set by hand.
+  expect(screen.queryAllByRole('button', { name: /^Ratio/ })).toHaveLength(0)
   fireEvent.click(screen.getByRole('row', { name: 'Relais 7' }))
   const buttons = screen.getAllByRole('button', { name: 'Un tour de plus' })
   expect(buttons).toHaveLength(1)
@@ -86,14 +87,15 @@ test('fuel_add_capped_by_tank', () => {
 test('undo_shortcut', () => {
   const { editStrategy } = setup()
   fireEvent.click(screen.getByRole('row', { name: 'Relais 6' }))
-  fireEvent.keyDown(window, { key: 'ArrowUp' })
-  expect(lastPlan(editStrategy).stints['5']?.laps).toBeGreaterThan(0)
-  fireEvent.keyDown(window, { key: '8' })
-  expect(lastPlan(editStrategy).stints['5']?.fuel_energy_ratio).toBe(0.8)
+  fireEvent.keyDown(window, { key: 'ArrowDown' })
+  const once = lastPlan(editStrategy).stints['5']?.laps
+  expect(once).toBeGreaterThan(0)
+  fireEvent.keyDown(window, { key: 'ArrowDown' })
+  expect(lastPlan(editStrategy).stints['5']?.laps).toBe(once! - 1)
   act(() => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
   })
-  expect(lastPlan(editStrategy).stints['5']?.fuel_energy_ratio).toBeUndefined()
+  expect(lastPlan(editStrategy).stints['5']?.laps).toBe(once)
   expect(editStrategy).toHaveBeenCalledTimes(3)
 })
 
@@ -182,4 +184,13 @@ test('tyre_wear_card_warns_when_the_plan_keeps_the_set_too_long', () => {
   // Every planned stint keeps its tyres: the current set cannot last that long.
   for (const sel of screen.getAllByLabelText(/^Pneus du relais/)) fireEvent.change(sel, { target: { value: '0' } })
   expect(within(screen.getByTestId('tyre-wear')).getByText(/il manque/)).toBeTruthy()
+})
+
+test('stint_table_shows_driver_change_times', () => {
+  setup()
+  expect(screen.getByRole('columnheader', { name: 'Relève' })).toBeTruthy()
+  // Every stint, past ones included, says when its driver took over.
+  for (const name of ['Relais 1', 'Relais 4', 'Relais 6']) {
+    expect(within(screen.getByRole('row', { name })).getByText(/^\d\d:\d\d$/)).toBeTruthy()
+  }
 })

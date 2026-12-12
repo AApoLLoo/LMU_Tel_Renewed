@@ -18,7 +18,7 @@ function Banner({ icon, title, children, primary, onPrimary, onKeep, tone }: {
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="mt-1" aria-hidden>{icon}</span>
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="text-lg font-bold uppercase italic">{title}</h2>
           {children}
         </div>
       </div>
