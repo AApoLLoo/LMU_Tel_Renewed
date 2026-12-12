@@ -213,6 +213,9 @@ impl RaceState {
             ve_used: l.ve_used,
             invalidated: l.invalidated,
             pit_lap: l.pit_lap,
+            sectors_s: l.sectors_s,
+            tyre_wear: l.tyre_wear,
+            stationary_s: l.stationary_s,
         };
         self.laps.insert(at, record.clone());
         vec![Change::Lap(record)]
@@ -274,7 +277,7 @@ mod tests {
     }
 
     fn lap(n: u32, time: f64, fuel: Option<f64>) -> LapCompleted {
-        LapCompleted { session_id: SID.into(), lap: n, lap_time: Some(time), fuel_used: fuel, ve_used: Some(0.1), invalidated: false, pit_lap: false }
+        LapCompleted { session_id: SID.into(), lap: n, lap_time: Some(time), fuel_used: fuel, ve_used: Some(0.1), invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None }
     }
 
     /// `max` driving, session SID started.
@@ -328,6 +331,15 @@ mod tests {
     fn remove_user_clears_active() {
         let mut s = racing();
         assert!(s.remove_user("max").contains(&Change::ActiveDriver(None)));
+    }
+
+    #[test]
+    fn lap_record_keeps_sectors() {
+        let mut s = racing();
+        let sectors = [Some(30.0), Some(35.0), Some(35.0)];
+        let wear = [Some(0.9), Some(0.88), Some(0.91), None];
+        let c = s.lap_completed("max", &LapCompleted { sectors_s: sectors, tyre_wear: wear, stationary_s: Some(24.5), ..lap(1, 100.0, Some(3.0)) });
+        assert!(matches!(&c[..], [Change::Lap(l)] if l.sectors_s == sectors && l.tyre_wear == wear && l.stationary_s == Some(24.5)), "{c:?}");
     }
 
     #[test]

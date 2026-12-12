@@ -32,8 +32,8 @@ it("offers an update and shows why it cannot install while driving", async () =>
   render(<App />);
   await screen.findByText(/FBT 24h/);
   await act(async () => emit("update-available", { version: "0.2.0" }));
-  expect(screen.getByText(/Mise à jour 0.2.0 disponible/)).toBeTruthy();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Installer" })));
+  expect(screen.getByRole("button", { name: /Mise à jour 0.2.0/ })).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: /Mise à jour 0.2.0/ })));
   expect(await screen.findByText("Mise à jour impossible pendant que tu roules")).toBeTruthy();
   expect(invokeMock).toHaveBeenCalledWith("install_update");
 });

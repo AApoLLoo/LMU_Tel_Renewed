@@ -10,7 +10,7 @@ const env = { t: 'env' } as unknown as Env & { t: 'env' }
 const carEvent = car as unknown as SiteEvent
 
 const lap = (n: number, driver = 'max'): LapRecord => ({
-  session_id: 's1', lap: n, driver, lap_time: 100 + n, fuel_used: 3, ve_used: null, invalidated: false, pit_lap: false,
+  session_id: 's1', lap: n, driver, lap_time: 100 + n, fuel_used: 3, ve_used: null, invalidated: false, pit_lap: false, sectors_s: [null, null, null], tyre_wear: [null, null, null, null], stationary_s: null,
 })
 
 const snapshot = (over: Partial<Snapshot> = {}): SiteEvent => ({

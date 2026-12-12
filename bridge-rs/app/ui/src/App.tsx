@@ -1,3 +1,4 @@
+import { Download, LogOut, Settings as SettingsIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, on } from "./api";
 import type { BootState } from "./bindings/BootState";
@@ -77,50 +78,62 @@ export default function App() {
   const inRace = screen === "race" || screen === "logs";
   return (
     <div className="flex h-screen flex-col">
-      <div className="tricolore" />
-      <header className="flex items-center gap-3 border-b border-zinc-800 px-5 py-3">
-        <h1 className="racing text-lg">⚡ FBT BRIDGE</h1>
-        {inRace && boot?.team && <span className="truncate text-xs text-zinc-400">Équipe : {boot.team[1]}</span>}
-        {inRace && (
-          <div className="ml-auto flex gap-1">
-            <button className="icon-btn" aria-label="Réglages" title="Réglages" onClick={() => setScreen("settings")}>
-              ⚙
-            </button>
-            <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={logout}>
-              ⎋
-            </button>
-          </div>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
+        <span className="tri" aria-hidden>
+          <i />
+        </span>
+        {inRace && boot?.team ? (
+          <>
+            <h1 className="truncate font-semibold">{boot.team[1]}</h1>
+            {boot.config.username && <span className="truncate text-fg-3">· {boot.config.username}</span>}
+          </>
+        ) : (
+          <h1 className="font-semibold">FBT Bridge</h1>
         )}
-      </header>
-      {update && (
-        <div role="status" className="flex flex-col gap-1 border-b border-sky-800 bg-sky-950/60 px-5 py-2 text-sm">
-          <div className="flex items-center gap-3">
-            <span>Mise à jour {update.version} disponible</span>
-            <button className="btn ml-auto" onClick={installUpdate}>
-              Installer
+        <div className="ml-auto flex items-center gap-1">
+          {update && (
+            <button className="btn h-8 px-3" onClick={installUpdate}>
+              <Download size={16} strokeWidth={1.5} aria-hidden />
+              Mise à jour {update.version}
             </button>
-          </div>
-          {update.error && <p className="text-xs text-amber-300">{update.error}</p>}
+          )}
+          {inRace && (
+            <>
+              <button className="icon-btn" aria-label="Réglages" title="Réglages" onClick={() => setScreen("settings")}>
+                <SettingsIcon size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+              <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={logout}>
+                <LogOut size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            </>
+          )}
         </div>
+      </header>
+      {update?.error && (
+        <p role="status" className="border-b border-line px-4 py-2 text-xs text-neg">
+          {update.error}
+        </p>
       )}
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {screen === "loading" && <p className="p-6 text-sm text-zinc-400">Démarrage…</p>}
+        {screen === "loading" && <p className="p-6 text-fg-3">Démarrage…</p>}
         {screen === "login" && <Login onLoggedIn={() => refresh()} />}
         {screen === "teams" && <TeamPicker onChosen={() => refresh("race")} />}
-        {screen === "race" && <Race state={ui} />}
+        {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
         {screen === "settings" && boot && (
-          <Settings boot={boot} onSaved={() => refresh("race")} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
+          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}
       </main>
       {inRace && (
-        <nav className="flex gap-2 border-t border-zinc-800 px-5 py-3">
-          <button className={screen === "race" ? "tab tab-on" : "tab"} onClick={() => setScreen("race")}>
-            Course
-          </button>
-          <button className={screen === "logs" ? "tab tab-on" : "tab"} onClick={() => setScreen("logs")}>
-            Logs
-          </button>
+        <nav className="flex h-[52px] shrink-0 items-center border-t border-line bg-ink-deep px-4">
+          <div className="seg">
+            <button aria-pressed={screen === "race"} onClick={() => setScreen("race")}>
+              Course
+            </button>
+            <button aria-pressed={screen === "logs"} onClick={() => setScreen("logs")}>
+              Journal
+            </button>
+          </div>
         </nav>
       )}
     </div>

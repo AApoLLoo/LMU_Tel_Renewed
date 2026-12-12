@@ -4,7 +4,7 @@ import { DashboardContext, type DashboardValue } from '../../dashboard/context'
 import { demoSnapshot } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { Field } from '../../protocol'
-import LiveView from '../LiveView'
+import LiveView from '../StandingsView'
 
 function setup(field: Field = demoSnapshot(4500).field!) {
   const store = createLiveStore()
@@ -27,7 +27,7 @@ test('player_row_highlighted', () => {
   setup()
   const mine = rowOf('Demo Team #7')
   expect(mine.getAttribute('aria-current')).toBe('true')
-  expect(mine.className).toContain('border-l-4')
+  expect(mine.className).toContain('border-l-2')
   expect(rowOf('Rival Hyper #5 ').getAttribute('aria-current')).toBeNull()
 })
 
@@ -50,8 +50,8 @@ test('pit_and_garage_flagged', () => {
   const field = demoSnapshot(4500).field!
   field.vehicles = field.vehicles.map((v) => (v.driver === 'GT #46' ? { ...v, in_pits: true } : v.driver === 'GT #54' ? { ...v, in_garage: true } : v))
   setup(field)
-  expect(within(rowOf('GT #46')).getByText('STAND')).toBeTruthy()
-  expect(within(rowOf('GT #54')).getByText('GARAGE')).toBeTruthy()
+  expect(within(rowOf('GT #46')).getByText('aux stands')).toBeTruthy()
+  expect(within(rowOf('GT #54')).getByText('au garage')).toBeTruthy()
 })
 
 test('class_filter_persists', () => {
@@ -76,4 +76,13 @@ test('live_does_not_rerender_on_car', () => {
   expect(renders()).toBe(before)
   act(() => store.apply({ t: 'field', ...demoSnapshot(4510).field! }, 11))
   expect(renders()).toBe(before + 1)
+})
+
+test('live_timing_shows_sectors', () => {
+  const f = demoSnapshot(4500).field!
+  const field = { ...f, vehicles: f.vehicles.map((v, i) => (i === 0 ? { ...v, last_sectors_s: [30, 35, 35.5] as [number, number, number] } : v)) }
+  setup(field)
+  const row = screen.getAllByRole('row').find((r) => within(r).queryByText('30.000'))!
+  expect(within(row).getByText('35.000')).toBeTruthy()
+  expect(within(row).getByText('35.500')).toBeTruthy()
 })

@@ -17,6 +17,9 @@ export function lapTime(s: N): string {
   return `${min}:${rest.toFixed(3).padStart(6, '0')}`
 }
 
+/** Sector time: 30.5 → "30.500"; a minute or more reads like a lap time. */
+export const sectorTime = (s: N): string => (ok(s) && s < 60 ? s.toFixed(3) : lapTime(s))
+
 /** 2.4 → "+2.4" */
 export function gap(s: N): string {
   if (!ok(s)) return WAITING
@@ -40,6 +43,9 @@ export function clock(s: N): string {
   const t = Math.max(0, Math.floor(s))
   return `${pad(Math.floor(t / 3600))}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}`
 }
+
+/** Track time of day as hh:mm; the game counts past midnight. */
+export const trackTime = (s: N): string => (ok(s) ? clock(s % 86400).slice(0, 5) : WAITING)
 
 const unit = (v: N, digits: number, u: string) => (ok(v) ? `${v.toFixed(digits)} ${u}` : WAITING)
 

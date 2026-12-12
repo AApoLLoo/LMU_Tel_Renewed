@@ -8,4 +8,12 @@ battery_fraction: number | null, motor_rpm: number | null, motor_torque_nm: numb
 /**
  * LMU's raw motor state (0 unavailable, 1 inactive, 2 propulsion, 3 regeneration).
  */
-motor_state: number | null, };
+motor_state: number | null, regen_kw: number | null, 
+/**
+ * State of charge, 0–1.
+ */
+soc: number | null, 
+/**
+ * Lift-and-coast progress, 0–100.
+ */
+lift_and_coast: number | null, };

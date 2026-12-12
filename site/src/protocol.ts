@@ -17,6 +17,7 @@ export type { StrategyDoc } from '@protocol/StrategyDoc'
 export type { TeamRole } from '@protocol/TeamRole'
 export type { SiteRejectReason } from '@protocol/SiteRejectReason'
 export type { ForecastNode } from '@protocol/ForecastNode'
+export type { PitStopTimes } from '@protocol/PitStopTimes'
 export type { SessionKind } from '@protocol/SessionKind'
 export type { DriverState } from '@protocol/DriverState'
 

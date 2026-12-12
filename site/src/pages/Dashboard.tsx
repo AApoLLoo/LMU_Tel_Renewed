@@ -53,8 +53,8 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
       value={value}
       actions={
         <>
-          {canManage && <Link className="rounded-lg px-3 py-2 text-sm font-bold text-slate-200 hover:bg-white/10" to={`/equipe/${encodeURIComponent(id)}/membres`}>Membres</Link>}
-          <Link className="rounded-lg px-3 py-2 text-sm font-bold text-slate-200 hover:bg-white/10" to="/equipes">Équipes</Link>
+          {canManage && <Link className="rounded-lg px-3 py-2 text-sm font-medium text-fg-1 hover:bg-ink-raised" to={`/equipe/${encodeURIComponent(id)}/membres`}>Membres</Link>}
+          <Link className="rounded-lg px-3 py-2 text-sm font-medium text-fg-1 hover:bg-ink-raised" to="/equipes">Équipes</Link>
         </>
       }
     />

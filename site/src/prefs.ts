@@ -1,26 +1,28 @@
 // Display preferences, kept in this browser only. Written on a user's change, never per packet.
 import { useCallback, useState } from 'react'
 
-export type TabId = 'strategy' | 'telemetry' | 'live' | 'race' | 'map'
+export type TabId = 'wall' | 'stints' | 'standings' | 'analysis' | 'control' | 'map'
 
 export interface Prefs {
   tab: TabId
-  /** The driver column's width on large screens. */
-  wideDriverColumn: boolean
   /** Classes shown in the timing; empty = all. */
   classFilter: string[]
 }
 
 const KEY = 'fbt.prefs'
-const TABS: TabId[] = ['strategy', 'telemetry', 'live', 'race', 'map']
-export const DEFAULT_PREFS: Prefs = { tab: 'strategy', wideDriverColumn: false, classFilter: [] }
+const TABS: TabId[] = ['wall', 'stints', 'standings', 'analysis', 'control', 'map']
+/** Tab ids saved before the redesign. */
+const OLD_TABS: Record<string, TabId> = { strategy: 'wall', live: 'standings', telemetry: 'analysis', race: 'control' }
+export const DEFAULT_PREFS: Prefs = { tab: 'wall', classFilter: [] }
+
+const tabOf = (raw: unknown): TabId =>
+  TABS.includes(raw as TabId) ? (raw as TabId) : typeof raw === 'string' && OLD_TABS[raw] ? OLD_TABS[raw] : DEFAULT_PREFS.tab
 
 export function loadPrefs(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof Prefs, unknown>>
     return {
-      tab: TABS.includes(raw.tab as TabId) ? (raw.tab as TabId) : DEFAULT_PREFS.tab,
-      wideDriverColumn: raw.wideDriverColumn === true,
+      tab: tabOf(raw.tab),
       classFilter: Array.isArray(raw.classFilter) ? raw.classFilter.filter((c): c is string => typeof c === 'string') : [],
     }
   } catch {

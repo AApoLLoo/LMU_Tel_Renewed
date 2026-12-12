@@ -73,6 +73,15 @@ pub struct LapRecord {
     pub ve_used: Option<f64>,
     pub invalidated: bool,
     pub pit_lap: bool,
+    /// Split sector times; `None` for laps recorded before sectors were kept.
+    #[serde(default)]
+    pub sectors_s: [Option<f64>; 3],
+    /// Tyre wear left at the end of the lap (1 = new); `None` for laps recorded before it was kept.
+    #[serde(default)]
+    pub tyre_wear: [Option<f64>; 4],
+    /// Time stopped in the pit box during the lap, in seconds.
+    #[serde(default)]
+    pub stationary_s: Option<f64>,
 }
 
 /// A run between two pit stops, with its driver.

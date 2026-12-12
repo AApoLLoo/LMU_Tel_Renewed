@@ -7,4 +7,16 @@ export type LapRecord = { session_id: string, lap: number,
 /**
  * Account name of the driver.
  */
-driver: string, lap_time: number | null, fuel_used: number | null, ve_used: number | null, invalidated: boolean, pit_lap: boolean, };
+driver: string, lap_time: number | null, fuel_used: number | null, ve_used: number | null, invalidated: boolean, pit_lap: boolean, 
+/**
+ * Split sector times; `None` for laps recorded before sectors were kept.
+ */
+sectors_s: [number | null, number | null, number | null], 
+/**
+ * Tyre wear left at the end of the lap (1 = new); `None` for laps recorded before it was kept.
+ */
+tyre_wear: [number | null, number | null, number | null, number | null], 
+/**
+ * Time stopped in the pit box during the lap, in seconds.
+ */
+stationary_s: number | null, };

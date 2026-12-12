@@ -62,6 +62,6 @@ describe('calculateDriveTime', () => {
 
 test('drive_time_sums_lap_times_per_driver', () => {
   const lap = (n: number, driver: string, lap_time: number | null): LapRecord =>
-    ({ session_id: 's', lap: n, driver, lap_time, fuel_used: null, ve_used: null, invalidated: n === 2, pit_lap: false })
+    ({ session_id: 's', lap: n, driver, lap_time, fuel_used: null, ve_used: null, invalidated: n === 2, pit_lap: false, sectors_s: [null, null, null], tyre_wear: [null, null, null, null], stationary_s: null })
   expect(drivenSeconds([lap(1, 'a', 100), lap(2, 'a', 101.5), lap(3, 'b', 99), lap(4, 'b', null)])).toEqual({ a: 201.5, b: 99 })
 })

@@ -1,52 +1,82 @@
 @import "tailwindcss";
 
-/* Dark racing theme, same spirit as the team site. */
+/* Tokens: docs/superpowers/specs/2026-12-12-refonte-ui-design.md §5 (same names as the site's tailwind.config.js). */
+@theme {
+  --color-ink-deep: #07080d;
+  --color-ink-bg: #0b0d14;
+  --color-ink-card: #11141c;
+  --color-ink-raised: #1a1e28;
+  --color-line: rgba(238, 240, 245, 0.08);
+  --color-fg-1: #eef0f5;
+  --color-fg-2: #a3a9b8;
+  --color-fg-3: #7a8296;
+  --color-fbt: #3b7bf6;
+  --color-flag: #f2c94c;
+  --color-pos: #4cc38a;
+  --color-neg: #e5484d;
+  --color-best: #b48cf2;
+  --color-rain: #8fb0ff;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+}
+
 @layer base {
   html,
   body {
-    @apply bg-zinc-950 text-zinc-100 antialiased select-none;
-    font-family: "Segoe UI", system-ui, sans-serif;
+    @apply bg-ink-bg font-sans text-[13px] leading-5 text-fg-1 antialiased select-none;
+  }
+  .font-mono {
+    font-variant-numeric: tabular-nums;
   }
   input:not([type="checkbox"]),
   select {
-    @apply rounded border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none select-text focus:border-sky-500;
-  }
-  input[type="checkbox"] {
-    @apply h-4 w-4 accent-sky-500;
+    @apply h-10 w-full rounded-lg border border-[rgba(238,240,245,0.12)] bg-ink-card px-3 text-fg-1 outline-none select-text focus:border-fbt focus:ring-[3px] focus:ring-fbt/20;
   }
   button:focus-visible,
   summary:focus-visible {
-    @apply outline-2 outline-offset-2 outline-sky-500;
+    @apply outline-2 outline-offset-2 outline-fbt;
   }
 }
 
 @layer components {
-  .racing {
-    @apply font-extrabold uppercase italic tracking-wide;
+  /* The team's mark: three small bars of the French flag, next to the team's name only. */
+  .tri {
+    @apply inline-flex shrink-0 gap-0.5;
   }
-  .tricolore {
-    @apply h-1 shrink-0;
-    background: linear-gradient(90deg, #0055a4 0 33.3%, #fff 33.3% 66.6%, #ef4135 66.6%);
+  .tri::before,
+  .tri::after,
+  .tri > i {
+    content: "";
+    @apply block h-3.5 w-[3px] rounded-[1px];
+  }
+  .tri::before {
+    background: #2563eb;
+  }
+  .tri > i {
+    background: #f1f1f1;
+  }
+  .tri::after {
+    background: #dc2626;
   }
   .field {
-    @apply flex flex-col gap-1 text-xs uppercase tracking-wider text-zinc-400;
+    @apply flex flex-col gap-1.5 text-xs text-fg-3;
   }
   .btn {
-    @apply cursor-pointer rounded border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 disabled:opacity-50;
+    @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-ink-raised px-4 text-[13px] font-medium text-fg-1 transition-colors duration-150 hover:bg-[#222735] disabled:opacity-50;
   }
   .btn-primary {
-    @apply cursor-pointer rounded bg-sky-600 px-4 py-2 text-sm font-bold uppercase italic tracking-wide text-white hover:bg-sky-500 disabled:opacity-50;
+    @apply inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-fg-1 px-4 text-[13px] font-medium text-ink-bg transition-colors duration-150 hover:bg-white disabled:opacity-50;
   }
   .icon-btn {
-    @apply cursor-pointer rounded px-2 py-1 text-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100;
+    @apply grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-ink-raised hover:text-fg-1;
   }
-  .card {
-    @apply cursor-pointer rounded border border-zinc-800 bg-zinc-900 px-4 py-3 hover:border-sky-600;
+  .seg {
+    @apply flex rounded-lg border border-line bg-ink-card p-0.5;
   }
-  .tab {
-    @apply cursor-pointer rounded px-4 py-1.5 text-sm font-bold uppercase italic text-zinc-400 hover:text-zinc-100;
+  .seg > button {
+    @apply cursor-pointer rounded-md px-3 py-1 text-xs text-fg-2 transition-colors duration-150 hover:text-fg-1;
   }
-  .tab-on {
-    @apply bg-zinc-800 text-zinc-100;
+  .seg > button[aria-pressed="true"] {
+    @apply bg-ink-raised text-fg-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)];
   }
 }

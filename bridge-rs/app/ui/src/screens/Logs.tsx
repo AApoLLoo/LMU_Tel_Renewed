@@ -1,18 +1,31 @@
+import { Copy } from "lucide-react";
 import { useState } from "react";
 import type { Level } from "../bindings/Level";
 import type { LogLine } from "../bindings/LogLine";
 
 export const MAX_LINES = 500;
 
+type Filter = "all" | "alerts" | "errors";
+const FILTERS: [Filter, string][] = [
+  ["all", "Tout"],
+  ["alerts", "Alertes"],
+  ["errors", "Erreurs"],
+];
+const SHOWN: Record<Filter, (l: Level) => boolean> = {
+  all: () => true,
+  alerts: (l) => l === "warn" || l === "error",
+  errors: (l) => l === "error",
+};
 const LEVELS: Record<Level, string> = { info: "info", warn: "avertissement", error: "erreur", debug: "debug" };
-const COLOR: Record<Level, string> = { info: "text-zinc-300", warn: "text-amber-300", error: "text-red-400", debug: "text-sky-300" };
+const DOT: Record<Level, string> = { info: "bg-fg-3", warn: "bg-flag", error: "bg-neg", debug: "bg-fbt" };
+const TEXT: Record<Level, string> = { info: "text-fg-1", warn: "text-flag", error: "text-[#ff8a8e]", debug: "text-fg-2" };
 
 const time = (ms: number) => (ms ? new Date(ms).toLocaleTimeString("fr-FR") : "");
 
 export default function Logs({ lines }: { lines: LogLine[] }) {
-  const [level, setLevel] = useState<Level | "all">("all");
+  const [filter, setFilter] = useState<Filter>("all");
   const [copied, setCopied] = useState(false);
-  const shown = lines.slice(-MAX_LINES).filter((l) => level === "all" || l.level === level);
+  const shown = lines.slice(-MAX_LINES).filter((l) => SHOWN[filter](l.level));
 
   async function copy() {
     const text = shown.map((l) => `${time(l.at_ms)} [${LEVELS[l.level]}] ${l.text}`).join("\n");
@@ -23,27 +36,25 @@ export default function Logs({ lines }: { lines: LogLine[] }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-2">
-        <label className="flex items-center gap-2 text-xs text-zinc-400">
-          Niveau
-          <select className="input py-1" value={level} onChange={(e) => setLevel(e.target.value as Level | "all")}>
-            <option value="all">tous</option>
-            {(Object.keys(LEVELS) as Level[]).map((l) => (
-              <option key={l} value={l}>
-                {LEVELS[l]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="btn ml-auto" onClick={copy}>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="seg">
+          {FILTERS.map(([f, label]) => (
+            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <button className="btn ml-auto h-8 px-3" onClick={copy}>
+          <Copy size={16} strokeWidth={1.5} aria-hidden />
           {copied ? "Copié" : "Copier"}
         </button>
       </div>
-      <ol className="min-h-0 flex-1 overflow-y-auto px-4 py-2 font-mono text-[11px] leading-relaxed">
-        {shown.length === 0 && <li className="text-zinc-500">Aucune ligne.</li>}
+      <ol className="min-h-0 flex-1 overflow-y-auto px-4 py-2 font-mono text-xs leading-6">
+        {shown.length === 0 && <li className="text-fg-3">Aucune ligne.</li>}
         {shown.map((l, i) => (
-          <li key={i} data-testid="log-line" className={`break-words ${COLOR[l.level]}`}>
-            <span className="text-zinc-500">{time(l.at_ms)} </span>
+          <li key={i} data-testid="log-line" className={`break-words ${TEXT[l.level]}`}>
+            <span className="text-fg-3">{time(l.at_ms)} </span>
+            <span className={`mr-1.5 inline-block h-2 w-2 rounded-full align-[1px] ${DOT[l.level]}`} role="img" aria-label={LEVELS[l.level]} />
             <span>{l.text}</span>
           </li>
         ))}

@@ -1,5 +1,6 @@
-import type { FieldVehicle } from '../protocol'
-import { calculateFuelSaving, calculateStrategy, type StrategyInput } from './strategyEngine'
+import type { FieldVehicle, PitStopTimes } from '../protocol'
+import { stopSeconds } from './pitStop'
+import { calculateFuelSaving, calculateStrategy, pitLossSeconds, type StrategyInput } from './strategyEngine'
 
 const baseInput = (overrides: Partial<StrategyInput> = {}): StrategyInput => ({
   currentLap: 1,
@@ -188,5 +189,64 @@ describe('calculateFuelSaving', () => {
 
   it('returns nothing when the car already reaches the flag', () => {
     expect(calculateFuelSaving({ ...base, lapsLeft: 10, fuelCurrent: 40 })).toBeUndefined()
+  })
+})
+
+describe('calculateStrategy: stop duration', () => {
+  const T: PitStopTimes = {
+    fuel_fill_lps: 3.4, fuel_insert_s: 1, fuel_remove_s: 1, fuel_concurrent: true,
+    ve_fill_pct_s: 2.5, ve_insert_s: null, ve_remove_s: null, ve_concurrent: true,
+    four_tyres_s: 12, two_tyres_s: 4.5, tyres_concurrent: false,
+    driver_change_s: 25, driver_concurrent: true,
+  }
+
+  it('future_stints_carry_their_stop_duration', () => {
+    const s = calculateStrategy(baseInput({ pitStopTimes: T }))
+    const next = s.stints[1]!
+    // 25 laps × 3.9 L = 97.5 L, less the 50 − 12 × 3.9 = 3.2 L left on arrival; 4 tyres, a → b.
+    expect(next.stopS).toBeCloseTo(stopSeconds(T, { fuelL: 97.5 - 3.2, vePct: 0, tyres: 4, driverChange: true }), 6)
+    expect(s.stints[0]!.stopS).toBeUndefined()
+    expect(s.fuelSaving!.timeGain).toBeCloseTo(pitLossSeconds(next.stopS!), 6)
+  })
+
+  it('stop_duration_falls_back_without_game_times', () => {
+    const s = calculateStrategy(baseInput({ pitStopTimes: null, strategyEstPitTime: 30 }))
+    expect(s.stints.every((st) => st.stopS === undefined)).toBe(true)
+    expect(s.fuelSaving!.timeGain).toBe(pitLossSeconds(30))
+  })
+})
+
+describe('calculateStrategy: review fixes', () => {
+  const T: PitStopTimes = {
+    fuel_fill_lps: 3.4, fuel_insert_s: 1, fuel_remove_s: 1, fuel_concurrent: true,
+    ve_fill_pct_s: 2.5, ve_insert_s: null, ve_remove_s: null, ve_concurrent: true,
+    four_tyres_s: 12, two_tyres_s: 4.5, tyres_concurrent: false,
+    driver_change_s: 25, driver_concurrent: true,
+  }
+
+  it('next_stop_counts_the_fuel_left_on_arrival', () => {
+    // Current stint cut to 4 laps: arrives with 50 − 4 × 3.9 = 34.4 L; next stint needs 25 × 3.9 = 97.5 L.
+    const s = calculateStrategy(baseInput({ pitStopTimes: T, stintConfig: { 0: { laps: 4 } } }))
+    expect(s.stints[1]!.stopS).toBeCloseTo(stopSeconds(T, { fuelL: 97.5 - 34.4, vePct: 0, tyres: 4, driverChange: true }), 6)
+  })
+
+  it('plan_says_when_it_stops_before_the_flag', () => {
+    expect(calculateStrategy(baseInput()).complete).toBe(true)
+    expect(calculateStrategy(baseInput({ raceTimeRemaining: 24 * 3600 })).complete).toBe(false)
+  })
+})
+
+describe('calculateStrategy: pit lane and empty game times', () => {
+  it('measured_pit_lane_loss_replaces_the_constant', () => {
+    expect(calculateStrategy(baseInput({ pitLaneLoss: 40, strategyEstPitTime: 30 })).fuelSaving!.timeGain).toBe(70)
+  })
+
+  it('empty_game_times_fall_back_to_the_estimate', () => {
+    const empty: PitStopTimes = {
+      fuel_fill_lps: null, fuel_insert_s: null, fuel_remove_s: null, fuel_concurrent: false,
+      ve_fill_pct_s: null, ve_insert_s: null, ve_remove_s: null, ve_concurrent: false,
+      four_tyres_s: null, two_tyres_s: null, tyres_concurrent: false, driver_change_s: null, driver_concurrent: false,
+    }
+    expect(calculateStrategy(baseInput({ pitStopTimes: empty, strategyEstPitTime: 30 })).fuelSaving!.timeGain).toBe(pitLossSeconds(30))
   })
 })

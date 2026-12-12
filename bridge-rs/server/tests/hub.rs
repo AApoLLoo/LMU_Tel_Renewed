@@ -58,7 +58,7 @@ fn session(id: &str) -> BridgeMessage {
 }
 
 fn lap(n: u32) -> BridgeMessage {
-    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false })
+    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None })
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -91,6 +91,40 @@ async fn laps_persist_and_reload_after_restart() {
     assert_eq!(snap.stints, vec![Stint { driver: "max".into(), first_lap: 1, last_lap: 3, laps: 3 }]);
     assert_eq!(snap.averages, before);
     assert_eq!(snap.active_driver, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lap_sectors_survive_a_restart() {
+    let (app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, _rx) = bridge_out();
+    let (conn, _) = team.bridge_join("max".into(), out).await;
+    let (so, mut site) = site_out();
+    team.site_join("lea".into(), so).await;
+    team.bridge_message(conn, presence(DriverState::Driving)).await;
+    team.bridge_message(conn, session("fbt_RACE_1000")).await;
+    let sectors = [Some(70.1), Some(71.2), None];
+    let msg = BridgeMessage::LapCompleted(LapCompleted {
+        session_id: "fbt_RACE_1000".into(),
+        lap: 1,
+        lap_time: Some(211.0),
+        fuel_used: Some(3.0),
+        ve_used: None,
+        invalidated: false,
+        pit_lap: false,
+        sectors_s: sectors,
+        tyre_wear: [Some(0.9), Some(0.88), Some(0.91), None],
+        stationary_s: Some(24.5),
+    });
+    team.bridge_message(conn, msg).await;
+    site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 1)).await;
+    site.wait(|e| matches!(e, SiteEvent::Averages(_))).await;
+
+    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let (so, _s) = site_out();
+    let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
+    assert_eq!(snap.laps[0].sectors_s, sectors);
+    assert_eq!((snap.laps[0].tyre_wear, snap.laps[0].stationary_s), ([Some(0.9), Some(0.88), Some(0.91), None], Some(24.5)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

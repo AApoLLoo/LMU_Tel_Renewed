@@ -1,60 +1,108 @@
-import { useState, type FormEvent } from "react";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { useState } from "react";
 import { api, errorText } from "../api";
 import type { BootState } from "../bindings/BootState";
 
-type Props = { boot: BootState; onSaved: () => void; onChangeTeam: () => void; onBack: () => void };
+type Props = {
+  boot: BootState;
+  update: { version: string } | null;
+  onChanged: () => void;
+  onInstall: () => void;
+  onChangeTeam: () => void;
+  onBack: () => void;
+};
 
-export default function Settings({ boot, onSaved, onChangeTeam, onBack }: Props) {
+function Switch({ label, help, on, onToggle }: { label: string; help: string; on: boolean; onToggle: () => void }) {
+  return (
+    <button role="switch" aria-checked={on} onClick={onToggle} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-4 text-left">
+      <span className="flex-1">
+        <span className="block">{label}</span>
+        <span className="block text-xs text-fg-3">{help}</span>
+      </span>
+      <span className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors duration-150 ${on ? "border-fbt bg-fbt" : "border-line bg-ink-raised"}`}>
+        <span className={`absolute top-0.5 h-3.5 w-3.5 rounded-full transition-[left] duration-150 ${on ? "left-[18px] bg-white" : "left-0.5 bg-fg-3"}`} />
+      </span>
+    </button>
+  );
+}
+
+export default function Settings({ boot, update, onChanged, onInstall, onChangeTeam, onBack }: Props) {
   const [recordLaps, setRecordLaps] = useState(boot.config.record_laps);
   const [debug, setDebug] = useState(boot.config.debug);
   const [serverUrl, setServerUrl] = useState(boot.config.server_url);
   const [error, setError] = useState<string | null>(null);
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
+  // Applied at once; the switch goes back if the bridge refuses.
+  async function apply(next: { recordLaps: boolean; debug: boolean; serverUrl: string }, revert: () => void) {
+    setError(null);
     try {
-      await api.setOptions(recordLaps, debug, serverUrl);
-      onSaved();
-    } catch (err) {
-      setError(errorText(err));
+      await api.setOptions(next.recordLaps, next.debug, next.serverUrl);
+      onChanged();
+    } catch (e) {
+      revert();
+      setError(errorText(e));
     }
   }
+  const toggleRecord = () => {
+    setRecordLaps(!recordLaps);
+    apply({ recordLaps: !recordLaps, debug, serverUrl: boot.config.server_url }, () => setRecordLaps(recordLaps));
+  };
+  const toggleDebug = () => {
+    setDebug(!debug);
+    apply({ recordLaps, debug: !debug, serverUrl: boot.config.server_url }, () => setDebug(debug));
+  };
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-4 p-6">
-      <h2 className="racing text-2xl">Réglages</h2>
-      <label className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={recordLaps} onChange={(e) => setRecordLaps(e.target.checked)} />
-        Enregistrer les tours pour l'analyse
-      </label>
-      <label className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} />
-        Mode debug (journal détaillé)
-      </label>
-      <button type="button" className="btn self-start" onClick={onChangeTeam}>
-        Changer d'équipe
-      </button>
-      <details className="text-sm">
-        <summary className="cursor-pointer text-zinc-400">Avancé</summary>
-        <label className="field mt-3">
-          <span>Adresse du serveur</span>
-          <input value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} spellCheck={false} />
-        </label>
-      </details>
-      {error && (
-        <p role="alert" className="rounded border border-red-500/50 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-          {error}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <button type="submit" className="btn-primary flex-1">
-          Enregistrer
+    <div className="flex min-h-full flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line px-2">
+        <button className="icon-btn" aria-label="Retour" onClick={onBack}>
+          <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
         </button>
-        <button type="button" className="btn" onClick={onBack}>
-          Annuler
-        </button>
+        <h2 className="font-semibold">Réglages</h2>
       </div>
-      <p className="text-xs text-zinc-500">Version {boot.version}</p>
-    </form>
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        <section>
+          <h3 className="mb-2 ml-1 text-xs text-fg-3">Données</h3>
+          <div className="divide-y divide-line rounded-xl border border-line bg-ink-card">
+            <Switch label="Enregistrer mes tours" help="Pour l'analyse du rythme et de l'usure sur le site" on={recordLaps} onToggle={toggleRecord} />
+            <Switch label="Journal détaillé" help="À activer si on te le demande pour un bug" on={debug} onToggle={toggleDebug} />
+          </div>
+        </section>
+        <section>
+          <h3 className="mb-2 ml-1 text-xs text-fg-3">Équipe</h3>
+          <button onClick={onChangeTeam} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-xl border border-line bg-ink-card px-4 text-left hover:bg-ink-raised">
+            <span className="flex-1">{boot.team?.[1] ?? "Aucune"}</span>
+            <span className="text-fg-2">Changer</span>
+            <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
+          </button>
+        </section>
+        <details className="text-xs text-fg-3">
+          <summary className="ml-1 cursor-pointer">Avancé · adresse du serveur</summary>
+          <div className="mt-3 flex items-end gap-2">
+            <label className="field flex-1">
+              <span>Adresse du serveur</span>
+              <input value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} spellCheck={false} />
+            </label>
+            <button className="btn h-10" onClick={() => apply({ recordLaps, debug, serverUrl }, () => setServerUrl(boot.config.server_url))}>
+              Appliquer
+            </button>
+          </div>
+        </details>
+        {error && (
+          <p role="alert" className="rounded-lg border border-neg/30 bg-neg/12 px-3 py-2 text-xs">
+            {error}
+          </p>
+        )}
+        <div className="mt-auto flex items-center justify-between">
+          <span className="font-mono text-xs text-fg-3">version {boot.version}</span>
+          {update && (
+            <button className="btn h-8 px-3" onClick={onInstall}>
+              <Download size={16} strokeWidth={1.5} aria-hidden />
+              Mise à jour {update.version}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

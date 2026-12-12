@@ -85,6 +85,9 @@ pub struct Car {
     pub lap_invalidated: bool,
     pub gap_car_ahead_s: Option<f64>,
     pub gap_car_behind_s: Option<f64>,
+    /// Track-limit steps collected (LMU's `mTrackLimitsSteps`): points × steps per point.
+    #[serde(default)]
+    pub track_limits_steps: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
@@ -111,6 +114,9 @@ pub struct Tyres {
     pub compound: Wheels<Option<String>>,
     pub flat: Wheels<bool>,
     pub detached: Wheels<bool>,
+    /// Temperature the tyre works best at, °C.
+    #[serde(default)]
+    pub optimal_c: Wheels<Option<f64>>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
@@ -150,6 +156,14 @@ pub struct Hybrid {
     pub motor_temp_c: Option<f64>,
     /// LMU's raw motor state (0 unavailable, 1 inactive, 2 propulsion, 3 regeneration).
     pub motor_state: Option<u8>,
+    #[serde(default)]
+    pub regen_kw: Option<f64>,
+    /// State of charge, 0–1.
+    #[serde(default)]
+    pub soc: Option<f64>,
+    /// Lift-and-coast progress, 0–100.
+    #[serde(default)]
+    pub lift_and_coast: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
@@ -193,6 +207,11 @@ pub struct SessionInfo {
     pub wetness_min: Option<f64>,
     pub wetness_max: Option<f64>,
     pub wind: Option<Vec3>,
+    /// Track-limit steps per point and per penalty; `None` when the session has none.
+    #[serde(default)]
+    pub track_limits_steps_per_point: Option<u8>,
+    #[serde(default)]
+    pub track_limits_steps_per_penalty: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
@@ -225,6 +244,9 @@ pub struct FieldVehicle {
     pub fuel_fraction: Option<f64>,
     pub x: Option<f64>,
     pub z: Option<f64>,
+    /// Sector times of the last lap, split (not cumulative).
+    #[serde(default)]
+    pub last_sectors_s: [Option<f64>; 3],
 }
 
 /// Every 5 s: data from LMU's REST API.
@@ -248,6 +270,32 @@ pub struct Env {
     #[ts(type = "unknown")]
     pub stint_usage: Option<serde_json::Value>,
     pub forecast: Option<Forecast>,
+    #[serde(default)]
+    pub pit_stop_times: Option<PitStopTimes>,
+    /// Tyres available for the event (`SESSSET_tires_available_in_garage`).
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub tyres_available: Option<i64>,
+}
+
+/// LMU's pit crew times (`pitStopTimes.times`). Concurrent operations run together; the others
+/// add up after them.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct PitStopTimes {
+    pub fuel_fill_lps: Option<f64>,
+    pub fuel_insert_s: Option<f64>,
+    pub fuel_remove_s: Option<f64>,
+    pub fuel_concurrent: bool,
+    /// Virtual energy, % per second.
+    pub ve_fill_pct_s: Option<f64>,
+    pub ve_insert_s: Option<f64>,
+    pub ve_remove_s: Option<f64>,
+    pub ve_concurrent: bool,
+    pub four_tyres_s: Option<f64>,
+    pub two_tyres_s: Option<f64>,
+    pub tyres_concurrent: bool,
+    pub driver_change_s: Option<f64>,
+    pub driver_concurrent: bool,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
@@ -290,4 +338,13 @@ pub struct LapCompleted {
     pub ve_used: Option<f64>,
     pub invalidated: bool,
     pub pit_lap: bool,
+    /// Split sector times; `None` without a lap time.
+    #[serde(default)]
+    pub sectors_s: [Option<f64>; 3],
+    /// Tyre wear left at the end of the lap (1 = new), FL FR RL RR.
+    #[serde(default)]
+    pub tyre_wear: [Option<f64>; 4],
+    /// Time stopped in the pit box during the lap, in seconds; `None` when the car did not stop.
+    #[serde(default)]
+    pub stationary_s: Option<f64>,
 }

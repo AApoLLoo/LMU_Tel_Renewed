@@ -7,7 +7,8 @@ import type { RacePlan, RaceSettings } from '../strategy/plan'
 import type { CautionPitParams } from './cautionPit'
 import { drivenSeconds, type DriveTimeInput } from './driveTime'
 import type { RainParams } from './rainCall'
-import { isHybridCategory, pitLossSeconds, type StrategyInput, type StrategySessionMode } from './strategyEngine'
+import { pitLaneLoss } from './pitLane'
+import { calculateStrategy, isHybridCategory, pitLossSeconds, type StrategyInput, type StrategySessionMode } from './strategyEngine'
 import type { Driver } from './types'
 
 export interface TeamInfo {
@@ -16,7 +17,7 @@ export interface TeamInfo {
 }
 
 /** Driver colours when the plan has none. */
-const PALETTE = ['#3b82f6', '#ec4899', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6']
+const PALETTE = ['#5b8def', '#e39b4c', '#3fb89a', '#c678dd', '#e06c75', '#d7ba7d']
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
@@ -139,19 +140,24 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     allVehicles: field.vehicles,
     trackLength: field.session.track_length_m ?? 0,
     veCurrent: vePercent(car.ve_fraction) ?? 0,
+    pitStopTimes: s.env?.pit_stop_times ?? null,
+    pitLaneLoss: pitLaneLoss(s.laps, s.averages.lap_time),
   }
 }
 
-export function cautionInputs(s: LiveState, plan: RacePlan): CautionPitParams | null {
+export function cautionInputs(s: LiveState, plan: RacePlan, team: TeamInfo): CautionPitParams | null {
   const { car, field } = s
   if (!car || !field) return null
   const race = raceSettings(s, plan).values
   const lapTime = s.averages.lap_time ?? 0
   const remaining = field.session.remaining_s ?? 0
+  // The same stop time as the strategy: the next stop as the crew times it, else the estimate.
+  const strat = strategyInputs(s, plan, team)
+  const nextStop = strat ? calculateStrategy(strat).stints.find((x) => x.isNext)?.stopS : undefined
   return {
     yellowFlagState: field.session.yellow_flag_state,
     onLeadLap: (me(field)?.laps_behind_leader ?? 0) === 0,
-    pitLoss: pitLossSeconds(race.pit_time_s),
+    pitLoss: pitLossSeconds(nextStop || race.pit_time_s, pitLaneLoss(s.laps, s.averages.lap_time)),
     lapsLeft: lapTime > 0 ? Math.ceil(remaining / lapTime) : 0,
     fuelCurrent: car.fuel_l ?? 0,
     tankCapacity: race.tank_l,

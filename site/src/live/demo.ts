@@ -28,6 +28,7 @@ const FUEL_PER_LAP = 3.1 // L
 const VE_PER_LAP = 0.078 // fraction: energy runs out before fuel, as on a real Hypercar
 const STINT_LAPS = 12
 const PIT_TIME = 62 // s
+const DEMO_PIT_LANE = 24 // s lost driving through the pit lane
 const PLAYER = 1
 const RAIN_START = 5000 // s of race time
 const RAIN_END = 8000
@@ -86,16 +87,28 @@ const myLaps = (t: number) => Math.floor(distOf(PLAYER, t) / TRACK_LENGTH)
 const driverOf = (lap: number) => DRIVERS[Math.floor((lap - 1) / STINT_LAPS) % DRIVERS.length]!
 const activeAt = (t: number) => driverOf(myLaps(t) + 1)
 
+// Wear left after k laps on a set; the rear left wears fastest.
+const wornBy = (k: number): [number, number, number, number] => [1 - k * 0.012, 1 - k * 0.012, 1 - k * 0.014, 1 - k * 0.013]
+
+// Rough S1/S2/S3 split of a lap time.
+const splitLap = (t: number | null): [number, number, number] | [null, null, null] =>
+  t === null ? [null, null, null] : [t * 0.33, t * 0.36, t * 0.31]
+
 function lapRecord(n: number): LapRecord {
   return {
     session_id: SESSION_ID,
     lap: n,
     driver: driverOf(n).user,
-    lap_time: lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2]),
+    // A pit lap also takes the stop and the pit lane.
+    lap_time: lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2]) + (n % STINT_LAPS === 0 ? PIT_TIME + DEMO_PIT_LANE : 0),
     fuel_used: FUEL_PER_LAP + noise(n) * 0.1,
     ve_used: VE_PER_LAP + noise(n + 7) * 0.003,
     invalidated: false,
     pit_lap: n % STINT_LAPS === 0,
+    sectors_s: splitLap(lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2])),
+    // Wear of the set at the end of the lap; the stop at the end of a pit lap puts new tyres on.
+    tyre_wear: n % STINT_LAPS === 0 ? [1, 1, 1, 1] : wornBy(n % STINT_LAPS),
+    stationary_s: n % STINT_LAPS === 0 ? PIT_TIME : null,
   }
 }
 
@@ -159,6 +172,7 @@ function fieldAt(t: number): Field {
       laps,
       best_lap_s: laps > 0 ? meanLap - 0.6 : null,
       last_lap_s: laps > 0 ? lapTimeOf(i, laps, t) : null,
+      last_sectors_s: laps > 0 ? splitLap(lapTimeOf(i, laps, t)) : [null, null, null],
       estimated_lap_s: meanLap,
       gap_leader_s: (leaderDist - d) / pace,
       gap_next_s: (ahead - d) / pace,
@@ -191,6 +205,8 @@ function fieldAt(t: number): Field {
       game_phase: yellow > 0 ? 6 : 5,
       yellow_flag_state: yellow,
       sector_flags: [0, 0, 0],
+      track_limits_steps_per_point: 1,
+      track_limits_steps_per_penalty: 4,
       time_of_day_s: 14 * 3600 + t,
       ambient_c: 22 - rain * 4,
       track_c: 34 - rain * 10,
@@ -246,6 +262,7 @@ function carAt(t: number): Car {
       compound: four(compound),
       flat: four(false),
       detached: four(false),
+      optimal_c: four(90),
     },
     brakes: { temp_c: [braking ? 650 : 420, braking ? 640 : 410, 380, 370], wear: [0.92, 0.92, 0.95, 0.95], rear_bias: 0.46 },
     electronics: {
@@ -253,12 +270,13 @@ function carAt(t: number): Car {
       anti_sway_front: 4, anti_sway_rear: 3, tc_active: false, abs_active: braking, speed_limiter_active: false,
       headlights: false, wiper_state: rainAt(t) > 0 ? 1 : 0,
     },
-    hybrid: { battery_fraction: 0.6, motor_rpm: 9000, motor_torque_nm: 120, motor_temp_c: 70, motor_state: braking ? 3 : 2 },
+    hybrid: { battery_fraction: 0.6, motor_rpm: 9000, motor_torque_nm: 120, motor_temp_c: 70, motor_state: braking ? 3 : 2, regen_kw: braking ? 180 : 0, soc: 0.6, lift_and_coast: 0 },
     damage: { dents: [0, 0, 0, 0, 0, 0, 0, 0], overheating: false, aero: 0, suspension: [0, 0, 0, 0] },
     delta_best_s: noise(laps) * 0.8,
     lap_invalidated: false,
     gap_car_ahead_s: 1.8,
     gap_car_behind_s: 2.6,
+    track_limits_steps: Math.floor(laps / 9) % 4,
   }
 }
 
@@ -282,6 +300,12 @@ function envAt(t: number): Env {
     pit_estimate: { penalties: 0, total: PIT_TIME },
     stint_usage: null,
     forecast: { practice: [], qualify: [], race },
+    pit_stop_times: {
+      fuel_fill_lps: 3.4, fuel_insert_s: 1, fuel_remove_s: 1, fuel_concurrent: true,
+      ve_fill_pct_s: 2.5, ve_insert_s: null, ve_remove_s: null, ve_concurrent: true,
+      four_tyres_s: 12, two_tyres_s: 4.5, tyres_concurrent: false, driver_change_s: 25, driver_concurrent: true,
+    },
+    tyres_available: 56,
   }
 }
 
