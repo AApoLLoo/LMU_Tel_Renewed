@@ -18,7 +18,7 @@ pub struct RaceEvents {
 /// Beyond this lap distance, the first lap seen started before the bridge was watching.
 const MID_LAP_M: f64 = 100.0;
 /// How long a finished lap waits for scoring to count it, in seconds.
-const SCORING_WAIT_S: u64 = 3;
+const SCORING_WAIT_S: u64 = 10;
 
 struct LapState {
     number: i32,
@@ -285,6 +285,23 @@ mod tests {
     }
 
     #[test]
+    fn lap_time_kept_when_scoring_counts_the_lap_seconds_later() {
+        // Seen in game: scoring counted laps 2 to 3 s after telemetry crossed the line.
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3);
+        t.update(&b.snapshot(), 10);
+        b.lap(4).set_scoring(0, |v| v.mTotalLaps = 3);
+        assert!(t.update(&b.snapshot(), 10).lap_completed.is_none());
+        assert!(t.update(&b.snapshot(), 14).lap_completed.is_none());
+        b.set_scoring(0, |v| {
+            v.mTotalLaps = 4;
+            v.mLastLapTime = 96.871;
+        });
+        assert_eq!(t.update(&b.snapshot(), 15).lap_completed.unwrap().lap_time, Some(96.871));
+    }
+
+    #[test]
     fn lap_sent_without_time_when_scoring_never_counts_it() {
         let mut t = tracker();
         let mut b = SnapBuilder::new();
@@ -292,8 +309,8 @@ mod tests {
         t.update(&b.snapshot(), 10);
         b.lap(4).set_scoring(0, |v| v.mTotalLaps = 3);
         assert!(t.update(&b.snapshot(), 10).lap_completed.is_none());
-        assert!(t.update(&b.snapshot(), 12).lap_completed.is_none());
-        let lap = t.update(&b.snapshot(), 13).lap_completed.unwrap();
+        assert!(t.update(&b.snapshot(), 19).lap_completed.is_none());
+        let lap = t.update(&b.snapshot(), 20).lap_completed.unwrap();
         assert_eq!((lap.lap, lap.lap_time), (3, None));
     }
 
