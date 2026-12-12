@@ -39,11 +39,22 @@ pub struct RaceState {
     session: Option<SessionSummary>,
     /// Ordered by lap number.
     laps: Vec<LapRecord>,
+    /// Last session each bridge announced: a bridge announces it before its first presence, so
+    /// before it can be active; it is applied when that driver becomes active.
+    announced: BTreeMap<String, SessionSummary>,
 }
 
 impl RaceState {
     pub fn new(team_id: &str) -> Self {
-        Self { team_id: team_id.into(), ttl_ms: PRESENCE_TTL_MS, presence: BTreeMap::new(), active: None, session: None, laps: Vec::new() }
+        Self {
+            team_id: team_id.into(),
+            ttl_ms: PRESENCE_TTL_MS,
+            presence: BTreeMap::new(),
+            active: None,
+            session: None,
+            laps: Vec::new(),
+            announced: BTreeMap::new(),
+        }
     }
 
     pub fn with_ttl(mut self, ttl_ms: u64) -> Self {
@@ -90,7 +101,10 @@ impl RaceState {
         let next = self.compute_active();
         if next != self.active {
             self.active = next.clone();
-            changes.push(Change::ActiveDriver(next));
+            changes.push(Change::ActiveDriver(next.clone()));
+            if let Some(s) = next.and_then(|u| self.announced.get(&u).cloned()) {
+                changes.extend(self.start_session(s));
+            }
         }
     }
 
@@ -118,6 +132,7 @@ impl RaceState {
 
     pub fn remove_user(&mut self, user: &str) -> Vec<Change> {
         let mut changes = Vec::new();
+        self.announced.remove(user);
         if self.presence.remove(user).is_some() {
             changes.push(Change::Presence);
             self.refresh_active(&mut changes);
@@ -131,17 +146,24 @@ impl RaceState {
 
     /// Only a readable id of this team: the id names the team that owns the session row.
     pub fn session_started(&mut self, user: &str, s: &SessionStarted) -> Vec<Change> {
-        if !self.is_active(user) || self.session.as_ref().is_some_and(|cur| cur.session_id == s.session_id) {
-            return Vec::new();
-        }
         let Some((_, _, unix)) = crate::session_id::parse(&s.session_id).filter(|(team, ..)| *team == self.team_id) else {
             return Vec::new();
         };
-        let started_at_ms = unix * 1000;
-        let summary = SessionSummary { session_id: s.session_id.clone(), kind: s.kind, track: s.track.clone(), started_at_ms };
-        self.session = Some(summary.clone());
+        let summary = SessionSummary { session_id: s.session_id.clone(), kind: s.kind, track: s.track.clone(), started_at_ms: unix * 1000 };
+        self.announced.insert(user.into(), summary.clone());
+        if !self.is_active(user) {
+            return Vec::new();
+        }
+        self.start_session(summary).into_iter().collect()
+    }
+
+    fn start_session(&mut self, s: SessionSummary) -> Option<Change> {
+        if self.session.as_ref().is_some_and(|cur| cur.session_id == s.session_id) {
+            return None;
+        }
+        self.session = Some(s.clone());
         self.laps.clear();
-        vec![Change::Session(summary)]
+        Some(Change::Session(s))
     }
 
     pub fn lap_completed(&mut self, user: &str, l: &LapCompleted) -> Vec<Change> {
@@ -284,6 +306,18 @@ mod tests {
         assert_eq!(s.session().unwrap().session_id, SID);
         let c = s.lap_completed("max", &lap(1, 210.0, Some(3.0)));
         assert!(matches!(&c[..], [Change::Lap(l)] if l.driver == "max" && l.lap == 1), "{c:?}");
+    }
+
+    #[test]
+    fn session_announced_before_first_presence_starts_when_driver_gets_in() {
+        let mut s = RaceState::new("fbt");
+        assert!(s.session_started("max", &started(SID)).is_empty(), "not active yet");
+        let c = s.presence("max", &presence(DriverState::Driving), 1_000);
+        assert!(c.iter().any(|c| matches!(c, Change::Session(x) if x.session_id == SID)), "{c:?}");
+        assert!(matches!(&s.lap_completed("max", &lap(1, 210.0, Some(3.0)))[..], [Change::Lap(_)]));
+        // Reported again while still driving: no restart, laps kept.
+        assert!(!s.presence("max", &presence(DriverState::Driving), 2_000).iter().any(|c| matches!(c, Change::Session(_))));
+        assert_eq!(s.laps().len(), 1);
     }
 
     #[test]

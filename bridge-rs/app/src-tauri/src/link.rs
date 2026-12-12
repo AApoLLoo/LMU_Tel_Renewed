@@ -55,11 +55,18 @@ fn may_send_when_not_active(m: &BridgeMessage) -> bool {
     matches!(m, BridgeMessage::Presence(_) | BridgeMessage::SessionStarted(_) | BridgeMessage::LapCompleted(_))
 }
 
+fn remember_session(last: &mut Option<BridgeMessage>, m: &BridgeMessage) {
+    if matches!(m, BridgeMessage::SessionStarted(_)) {
+        *last = Some(m.clone());
+    }
+}
+
 async fn run(url: String, hello: Hello, me: String, log: LogSink, mut rx: mpsc::Receiver<BridgeMessage>, status: watch::Sender<LinkStatus>) {
     let mut backoff = RETRY_MIN;
+    let mut last_session = None;
     loop {
         status.send_replace(LinkStatus::Connecting);
-        match session(&url, &hello, &me, &log, &mut rx, &status, &mut backoff).await {
+        match session(&url, &hello, &me, &log, &mut rx, &status, &mut backoff, &mut last_session).await {
             End::Stop => return,
             End::Retry => {}
         }
@@ -73,6 +80,7 @@ async fn run(url: String, hello: Hello, me: String, log: LogSink, mut rx: mpsc::
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn session(
     url: &str,
     hello: &Hello,
@@ -81,6 +89,7 @@ async fn session(
     rx: &mut mpsc::Receiver<BridgeMessage>,
     status: &watch::Sender<LinkStatus>,
     backoff: &mut Duration,
+    last_session: &mut Option<BridgeMessage>,
 ) -> End {
     let ws = match connect_async(url).await {
         Ok((ws, _)) => ws,
@@ -90,10 +99,18 @@ async fn session(
         }
     };
     let (mut write, mut read) = ws.split();
-    // Whatever piled up while offline is stale.
-    while rx.try_recv().is_ok() {}
+    // Whatever piled up while offline is stale, except the session start: laps refer to it.
+    while let Ok(m) = rx.try_recv() {
+        remember_session(last_session, &m);
+    }
     let hello = serde_json::to_string(&BridgeMessage::Hello(hello.clone())).expect("hello serializes");
     if write.send(Message::text(hello)).await.is_err() {
+        return End::Retry;
+    }
+    // Sent again on every connection: the server may have missed it or restarted.
+    if let Some(m) = last_session
+        && write.send(Message::text(serde_json::to_string(m).expect("message serializes"))).await.is_err()
+    {
         return End::Retry;
     }
     let (mut active, mut presence_only) = (None::<String>, false);
@@ -105,6 +122,7 @@ async fn session(
                     status.send_replace(LinkStatus::Stopped);
                     return End::Stop;
                 };
+                remember_session(last_session, &m);
                 if presence_only && !may_send_when_not_active(&m) {
                     continue;
                 }
