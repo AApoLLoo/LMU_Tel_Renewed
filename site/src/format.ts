@@ -44,6 +44,9 @@ export function clock(s: N): string {
   return `${pad(Math.floor(t / 3600))}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}`
 }
 
+/** Track time of day as hh:mm; the game counts past midnight. */
+export const trackTime = (s: N): string => (ok(s) ? clock(s % 86400).slice(0, 5) : WAITING)
+
 const unit = (v: N, digits: number, u: string) => (ok(v) ? `${v.toFixed(digits)} ${u}` : WAITING)
 
 export const liters = (l: N, digits = 1) => unit(l, digits, 'L')
