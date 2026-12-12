@@ -1,0 +1,60 @@
+import { demoSnapshot } from './demo'
+import { EMPTY_HISTORY, recordHistory } from './history'
+import { createLiveStore, type LiveState } from './store'
+
+function base(): LiveState {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
+  return store.getState()
+}
+
+/** Our car on `lap` with `ahead` s to the car in front; the car behind us `behind` s back. */
+function at(s: LiveState, o: { phase?: number; elapsed?: number; lap?: number; ahead?: number | null; behind?: number | null }): LiveState {
+  const f = s.field!
+  const me = f.vehicles.find((v) => v.is_player)!
+  const pos = me.position!
+  const vehicles = f.vehicles.map((v) =>
+    v.is_player ? { ...v, laps: o.lap ?? v.laps, gap_next_s: o.ahead === undefined ? v.gap_next_s : o.ahead }
+      : v.position === pos + 1 ? { ...v, gap_next_s: o.behind === undefined ? v.gap_next_s : o.behind } : v)
+  return { ...s, field: { ...f, vehicles, session: { ...f.session, game_phase: o.phase ?? 5, elapsed_s: o.elapsed ?? f.session.elapsed_s } } }
+}
+
+test('caution_opens_and_closes', () => {
+  const s = base()
+  let h = EMPTY_HISTORY
+  for (const [phase, elapsed] of [[5, 100], [6, 200], [6, 260], [5, 300]] as const) h = recordHistory(h, at(s, { phase, elapsed }))
+  expect(h.cautions).toEqual([{ from: 200, to: 300 }])
+  expect(h.inCaution).toBe(false)
+})
+
+test('open_caution_has_no_end', () => {
+  const s = base()
+  const h = recordHistory(recordHistory(EMPTY_HISTORY, at(s, { phase: 5, elapsed: 10 })), at(s, { phase: 6, elapsed: 20 }))
+  expect(h.cautions).toEqual([{ from: 20, to: null }])
+  expect(h.inCaution).toBe(true)
+})
+
+test('gap_sampled_once_per_lap', () => {
+  const s = base()
+  let h = EMPTY_HISTORY
+  h = recordHistory(h, at(s, { lap: 181, ahead: 5.4, behind: 11.8 }))
+  h = recordHistory(h, at(s, { lap: 181, ahead: 5.3, behind: 11.7 }))
+  h = recordHistory(h, at(s, { lap: 182, ahead: 5.1, behind: 11.9 }))
+  expect(h.gapsAhead).toEqual([{ lap: 181, gap: 5.4 }, { lap: 182, gap: 5.1 }])
+  expect(h.gapsBehind).toEqual([{ lap: 181, gap: 11.8 }, { lap: 182, gap: 11.9 }])
+})
+
+test('null_gap_not_recorded', () => {
+  const h = recordHistory(EMPTY_HISTORY, at(base(), { lap: 181, ahead: null, behind: null }))
+  expect(h.gapsAhead).toEqual([])
+  expect(h.gapsBehind).toEqual([])
+  expect(h.lastLap).toBe(181)
+})
+
+test('keeps_last_ten_samples', () => {
+  const s = base()
+  let h = EMPTY_HISTORY
+  for (let lap = 1; lap <= 14; lap++) h = recordHistory(h, at(s, { lap, ahead: lap, behind: lap }))
+  expect(h.gapsAhead).toHaveLength(10)
+  expect(h.gapsAhead[0]).toEqual({ lap: 5, gap: 5 })
+})
