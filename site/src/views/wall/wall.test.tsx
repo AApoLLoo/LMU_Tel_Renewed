@@ -94,3 +94,10 @@ test('call_keeps_the_time_it_came_up', () => {
     vi.useRealTimers()
   }
 })
+
+test('first_lap_shows_no_broken_numbers', () => {
+  // Race start: no lap timed yet, no consumption measured.
+  const snap = demoSnapshot(30)
+  setup(30, { averages: { fuel_per_lap: null, ve_per_lap: null, lap_time: null, laps_used: 0 }, laps: [], stints: [], car: { ...snap.car!, lap: 0 } })
+  expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
+})

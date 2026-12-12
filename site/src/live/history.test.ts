@@ -58,3 +58,19 @@ test('keeps_last_ten_samples', () => {
   expect(h.gapsAhead).toHaveLength(10)
   expect(h.gapsAhead[0]).toEqual({ lap: 5, gap: 5 })
 })
+
+test('gap_series_restarts_when_the_car_ahead_changes', () => {
+  // Overall positions shift whenever classes lap each other: a gap to another car is a new series.
+  const s = base()
+  let h = EMPTY_HISTORY
+  for (let lap = 1; lap <= 3; lap++) h = recordHistory(h, at(s, { lap, ahead: 1, behind: 2 }))
+  expect(h.gapsAhead).toHaveLength(3)
+  const f = s.field!
+  const me = f.vehicles.find((v) => v.is_player)!
+  // The cars in front of and behind us swap places with others: different ids at the same positions.
+  const swapped = f.vehicles.map((v) =>
+    v.position === me.position! - 1 ? { ...v, id: v.id + 1000 } : v.position === me.position! + 1 ? { ...v, id: v.id + 2000 } : v)
+  h = recordHistory(h, at({ ...s, field: { ...f, vehicles: swapped } }, { lap: 4, ahead: 8, behind: 9 }))
+  expect(h.gapsAhead).toEqual([{ lap: 4, gap: 8 }])
+  expect(h.gapsBehind).toEqual([{ lap: 4, gap: 9 }])
+})

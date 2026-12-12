@@ -11,9 +11,12 @@ export interface RaceHistory {
   gapsBehind: GapSample[]
   lastLap: number | null
   inCaution: boolean
+  /** The cars the gap series are measured to: a new car starts a new series. */
+  aheadId: number | null
+  behindId: number | null
 }
 
-export const EMPTY_HISTORY: RaceHistory = { cautions: [], gapsAhead: [], gapsBehind: [], lastLap: null, inCaution: false }
+export const EMPTY_HISTORY: RaceHistory = { cautions: [], gapsAhead: [], gapsBehind: [], lastLap: null, inCaution: false, aheadId: null, behindId: null }
 
 const MAX_SAMPLES = 10
 /** LMU game phase: full-course yellow. */
@@ -34,12 +37,18 @@ export function recordHistory(h: RaceHistory, s: LiveState): RaceHistory {
   }
   const me = s.field!.vehicles.find((v) => v.is_player)
   if (me?.laps != null && me.laps !== h.lastLap) {
-    const behind = me.position != null ? s.field!.vehicles.find((v) => v.position === me.position! + 1) : undefined
+    const near = (d: number) => (me.position != null ? s.field!.vehicles.find((v) => v.position === me.position! + d) : undefined)
+    const ahead = near(-1)
+    const behind = near(1)
+    const aheadId = ahead?.id ?? null
+    const behindId = behind?.id ?? null
     next = {
       ...next,
       lastLap: me.laps,
-      gapsAhead: push(next.gapsAhead, me.laps, me.gap_next_s),
-      gapsBehind: push(next.gapsBehind, me.laps, behind?.gap_next_s),
+      aheadId,
+      behindId,
+      gapsAhead: push(aheadId === h.aheadId ? next.gapsAhead : [], me.laps, me.gap_next_s),
+      gapsBehind: push(behindId === h.behindId ? next.gapsBehind : [], me.laps, behind?.gap_next_s),
     }
   }
   return next
