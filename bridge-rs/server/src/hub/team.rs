@@ -299,7 +299,7 @@ impl TeamTask {
         });
         let mut laps = Vec::new();
         if let Some(s) = &session {
-            laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap FROM laps WHERE session_id = $1 ORDER BY lap")
+            laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3 FROM laps WHERE session_id = $1 ORDER BY lap")
                 .bind(&s.session_id)
                 .fetch_all(&self.db)
                 .await?
@@ -313,7 +313,7 @@ impl TeamTask {
                     ve_used: r.get("ve_used"),
                     invalidated: r.get("invalidated"),
                     pit_lap: r.get("pit_lap"),
-                    sectors_s: [None; 3],
+                    sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
                 })
                 .collect();
         }
@@ -503,7 +503,8 @@ impl TeamTask {
 
     async fn save_lap(&self, l: &LapRecord) -> sqlx::Result<()> {
         sqlx::query(
-            "INSERT INTO laps (session_id, lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "INSERT INTO laps (session_id, lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              ON CONFLICT DO NOTHING",
         )
         .bind(&l.session_id)
@@ -514,6 +515,9 @@ impl TeamTask {
         .bind(l.ve_used)
         .bind(l.invalidated)
         .bind(l.pit_lap)
+        .bind(l.sectors_s[0])
+        .bind(l.sectors_s[1])
+        .bind(l.sectors_s[2])
         .execute(&self.db)
         .await
         .map(drop)

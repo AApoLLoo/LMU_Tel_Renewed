@@ -213,7 +213,7 @@ impl RaceState {
             ve_used: l.ve_used,
             invalidated: l.invalidated,
             pit_lap: l.pit_lap,
-            sectors_s: [None; 3],
+            sectors_s: l.sectors_s,
         };
         self.laps.insert(at, record.clone());
         vec![Change::Lap(record)]
@@ -329,6 +329,14 @@ mod tests {
     fn remove_user_clears_active() {
         let mut s = racing();
         assert!(s.remove_user("max").contains(&Change::ActiveDriver(None)));
+    }
+
+    #[test]
+    fn lap_record_keeps_sectors() {
+        let mut s = racing();
+        let sectors = [Some(30.0), Some(35.0), Some(35.0)];
+        let c = s.lap_completed("max", &LapCompleted { sectors_s: sectors, ..lap(1, 100.0, Some(3.0)) });
+        assert!(matches!(&c[..], [Change::Lap(l)] if l.sectors_s == sectors), "{c:?}");
     }
 
     #[test]
