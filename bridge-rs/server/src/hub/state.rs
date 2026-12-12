@@ -5,10 +5,13 @@ use protocol::{DriverState, LapCompleted, Presence, SessionStarted};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const PRESENCE_TTL_MS: u64 = 15_000;
-/// Averages use the last N valid laps (not invalidated, not pit laps, value present).
+/// Averages use the last N laps out of the pits that have the value (see `averages`).
 pub const AVERAGE_LAPS: usize = 5;
-/// Game sessions starting this close together are one session seen by two bridges.
-const SAME_SESSION_MS: u64 = 120_000;
+/// Game sessions starting this close together (both times on the server clock) are one session
+/// seen by two bridges; a restart later than this is a new session.
+const SAME_SESSION_MS: u64 = 30_000;
+/// After a server restart the reference is the session id's time, from a bridge PC's clock.
+const RESTORED_SESSION_MS: u64 = 120_000;
 
 /// What the team task must persist (`Session`, `Lap`) and broadcast.
 #[derive(Debug, Clone, PartialEq)]
@@ -177,7 +180,7 @@ impl RaceState {
                 (Some(a), Some(b)) => a.abs_diff(b) <= SAME_SESSION_MS,
                 // Restored after a server restart, game start unknown: the announced session must
                 // have started by the time the restored one was first seen, not a later race.
-                (None, Some(b)) => b <= cur.started_at_ms + SAME_SESSION_MS,
+                (None, Some(b)) => b <= cur.started_at_ms + RESTORED_SESSION_MS,
                 (_, None) => false,
             };
             if cur.kind == s.kind && cur.track == s.track && same_start {
@@ -387,6 +390,16 @@ mod tests {
         let c = s.session_started("max", &started_after("fbt_RACE_2000", 5.0), 2_000_000);
         assert!(c.iter().any(|c| matches!(c, Change::Session(x) if x.session_id == "fbt_RACE_2000")), "{c:?}");
         assert!(s.laps().is_empty());
+    }
+
+    #[test]
+    fn restart_a_minute_after_the_start_is_a_new_session() {
+        // Game started at 900 000 ms; restarted at 960 000 ms, announced 5 s later.
+        let mut s = RaceState::new("fbt");
+        s.session_started("max", &started_after("fbt_RACE_910", 10.0), 910_000);
+        s.presence("max", &presence(DriverState::Driving), 910_000);
+        let c = s.session_started("max", &started_after("fbt_RACE_965", 5.0), 965_000);
+        assert!(c.iter().any(|c| matches!(c, Change::Session(x) if x.session_id == "fbt_RACE_965")), "{c:?}");
     }
 
     #[test]
