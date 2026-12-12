@@ -92,6 +92,10 @@ export const setStint = (plan: RacePlan, index: number, patch: Partial<StintConf
   stints: { ...plan.stints, [index]: { ...plan.stints[index], ...patch } },
 })
 
+/** Ends the stint being driven on the current lap: the car boxes this lap. */
+export const boxThisLap = (plan: RacePlan, current: { id: number; startLap: number }, currentLap: number): RacePlan =>
+  setStint(plan, current.id, { laps: currentLap - current.startLap + 1 })
+
 export const setDriverColor = (plan: RacePlan, user: string, color: string): RacePlan => ({
   ...plan,
   drivers: { ...plan.drivers, [user]: { color } },

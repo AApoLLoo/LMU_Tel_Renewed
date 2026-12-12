@@ -1,4 +1,4 @@
-import { DEFAULT_PLAN, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
+import { boxThisLap, DEFAULT_PLAN, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
 
 test('empty_plan_is_default', () => {
   expect(parsePlan({})).toEqual(DEFAULT_PLAN)
@@ -46,4 +46,10 @@ test('edits_are_pure', () => {
 
 test('stable_json_ignores_key_order', () => {
   expect(stableJson({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: null } })).toBe(stableJson({ a: { c: null, d: [1, { x: 1, y: 2 }] }, b: 1 }))
+})
+
+test('box_this_lap_ends_the_current_stint_now', () => {
+  const base = setStint(DEFAULT_PLAN, 6, { tyres: '4', laps: 20 })
+  const p = boxThisLap(base, { id: 6, startLap: 169 }, 181)
+  expect(p.stints['6']).toEqual({ tyres: '4', laps: 13 })
 })
