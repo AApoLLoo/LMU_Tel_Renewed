@@ -1,0 +1,201 @@
+//! Analysis laps: uploaded by the bridges after each lap (`POST /api/laps`), read by the site.
+
+use crate::AppState;
+use crate::auth::AuthUser;
+use crate::error::{ApiError, ApiResult};
+use crate::session_id;
+use crate::teams::{can_manage, can_read, membership};
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use protocol::{LapSample, LapUpload};
+use serde_json::{Value, json};
+use sqlx::Row;
+use std::io::Read;
+use tower_http::limit::RequestBodyLimitLayer;
+
+/// A lap trace is a few MB of JSON at most.
+pub const UPLOAD_LIMIT: usize = 8 * 1024 * 1024;
+
+fn gzip(samples: &[LapSample]) -> std::io::Result<Vec<u8>> {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    serde_json::to_writer(&mut gz, samples)?;
+    gz.finish()
+}
+
+fn gunzip(bytes: &[u8]) -> anyhow::Result<Vec<LapSample>> {
+    let mut json = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut json)?;
+    Ok(serde_json::from_slice(&json)?)
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::Internal(e.into()))?.map_err(ApiError::Internal)
+}
+
+async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpload>) -> ApiResult<StatusCode> {
+    let Some((team, kind, unix)) = session_id::parse(&up.session_id) else {
+        return Err(ApiError::Unprocessable("session_id illisible".into()));
+    };
+    let Ok(lap) = i32::try_from(up.lap) else {
+        return Err(ApiError::Unprocessable("Numéro de tour invalide".into()));
+    };
+    if up.samples.is_empty() {
+        return Err(ApiError::Unprocessable("Tour sans échantillons".into()));
+    }
+    if membership(&s.db, team, user.id).await?.is_none() {
+        return Err(ApiError::Unprocessable("Tu ne fais pas partie de cette équipe".into()));
+    }
+    let team = team.to_owned();
+    let sample_count = up.samples.len() as i32;
+    let up = std::sync::Arc::new(up);
+    let samples_gz = {
+        let up = up.clone();
+        blocking(move || Ok(gzip(&up.samples)?)).await?
+    };
+    let mut tx = s.db.begin().await?;
+    // The bridge may have been offline for the whole session: the live task never created it.
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ($1, $2, $3, to_timestamp($4)) ON CONFLICT (id) DO NOTHING")
+        .bind(&up.session_id)
+        .bind(&team)
+        .bind(session_id::kind_str(kind))
+        .bind(unix as f64)
+        .execute(&mut *tx)
+        .await?;
+    let inserted = sqlx::query(
+        "INSERT INTO lap_traces (session_id, lap, uploaded_by, driver_name, lap_time, invalidated, avg_speed_kmh, sample_count, samples_gz)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (session_id, lap) DO NOTHING",
+    )
+    .bind(&up.session_id)
+    .bind(lap)
+    .bind(user.id)
+    .bind(&up.driver_name)
+    .bind(up.lap_time)
+    .bind(up.invalidated)
+    .bind(up.avg_speed_kmh)
+    .bind(sample_count)
+    .bind(samples_gz)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(if inserted == 1 { StatusCode::CREATED } else { StatusCode::OK })
+}
+
+/// The team of a session, after checking `user` may read it.
+async fn readable_session(s: &AppState, user: &AuthUser, session: &str) -> ApiResult<String> {
+    let team: Option<String> = sqlx::query_scalar("SELECT team_id FROM sessions WHERE id = $1").bind(session).fetch_optional(&s.db).await?;
+    let team = team.ok_or(ApiError::NotFound)?;
+    if !can_read(user, membership(&s.db, &team, user.id).await?) {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(team)
+}
+
+async fn sessions(State(s): State<AppState>, user: AuthUser, Path(team): Path<String>) -> ApiResult<Json<Value>> {
+    if !can_read(&user, membership(&s.db, &team, user.id).await?) {
+        return Err(ApiError::Forbidden);
+    }
+    let rows = sqlx::query(
+        "SELECT s.id, s.kind, s.track, (extract(epoch FROM s.started_at) * 1000)::bigint AS ms,
+                (SELECT count(*) FROM lap_traces t WHERE t.session_id = s.id) AS laps
+         FROM sessions s WHERE s.team_id = $1 ORDER BY s.started_at DESC",
+    )
+    .bind(&team)
+    .fetch_all(&s.db)
+    .await?;
+    let list = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<String, _>("id"),
+                "kind": r.get::<String, _>("kind"),
+                "track": r.get::<String, _>("track"),
+                "started_at_ms": r.get::<i64, _>("ms"),
+                "laps": r.get::<i64, _>("laps"),
+            })
+        })
+        .collect();
+    Ok(Json(Value::Array(list)))
+}
+
+async fn session_laps(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Json<Value>> {
+    readable_session(&s, &user, &session).await?;
+    let rows = sqlx::query(
+        "SELECT lap, driver_name, lap_time, invalidated, avg_speed_kmh, sample_count, samples_gz IS NOT NULL AS has_samples
+         FROM lap_traces WHERE session_id = $1 ORDER BY lap",
+    )
+    .bind(&session)
+    .fetch_all(&s.db)
+    .await?;
+    let list = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "lap": r.get::<i32, _>("lap"),
+                "driver_name": r.get::<String, _>("driver_name"),
+                "lap_time": r.get::<Option<f64>, _>("lap_time"),
+                "invalidated": r.get::<bool, _>("invalidated"),
+                "avg_speed_kmh": r.get::<f64, _>("avg_speed_kmh"),
+                "sample_count": r.get::<i32, _>("sample_count"),
+                "has_samples": r.get::<bool, _>("has_samples"),
+            })
+        })
+        .collect();
+    Ok(Json(Value::Array(list)))
+}
+
+async fn lap(State(s): State<AppState>, user: AuthUser, Path((session, lap)): Path<(String, i32)>) -> ApiResult<Json<LapUpload>> {
+    readable_session(&s, &user, &session).await?;
+    let row = sqlx::query("SELECT driver_name, lap_time, invalidated, avg_speed_kmh, samples_gz FROM lap_traces WHERE session_id = $1 AND lap = $2")
+        .bind(&session)
+        .bind(lap)
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let Some(gz) = row.get::<Option<Vec<u8>>, _>("samples_gz") else {
+        return Err(ApiError::Gone(format!("Échantillons supprimés (conservation {} jours)", s.config.retention_days)));
+    };
+    let samples = blocking(move || gunzip(&gz)).await?;
+    Ok(Json(LapUpload {
+        session_id: session,
+        lap: lap as u32,
+        driver_name: row.get("driver_name"),
+        lap_time: row.get("lap_time"),
+        invalidated: row.get("invalidated"),
+        avg_speed_kmh: row.get("avg_speed_kmh"),
+        samples,
+    }))
+}
+
+async fn delete_session(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Response> {
+    let team = readable_session(&s, &user, &session).await?;
+    if !can_manage(&user, membership(&s.db, &team, user.id).await?) {
+        return Err(ApiError::Forbidden);
+    }
+    sqlx::query("DELETE FROM sessions WHERE id = $1").bind(&session).execute(&s.db).await?;
+    tracing::info!(%session, by = %user.username, "session deleted");
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+/// Reading routes (default body limit).
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/teams/{id}/sessions", get(sessions))
+        .route("/api/sessions/{id}", delete(delete_session))
+        .route("/api/sessions/{id}/laps", get(session_laps))
+        .route("/api/sessions/{id}/laps/{lap}", get(lap))
+}
+
+/// `POST /api/laps`, with its own body limit; merge it after the default limit layer.
+pub fn upload_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/laps", post(upload))
+        .layer(DefaultBodyLimit::disable())
+        .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT))
+}

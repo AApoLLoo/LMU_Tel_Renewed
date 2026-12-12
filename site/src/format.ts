@@ -1,0 +1,54 @@
+// One formatter per kind of value, so a number always reads the same way with its unit.
+// A missing value is shown as WAITING, never as 0 or NaN.
+
+export const WAITING = '—'
+
+type N = number | null | undefined
+
+const ok = (v: N): v is number => typeof v === 'number' && Number.isFinite(v)
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** 100.323 → "1:40.323" */
+export function lapTime(s: N): string {
+  if (!ok(s)) return WAITING
+  const ms = Math.round(Math.max(0, s) * 1000)
+  const min = Math.floor(ms / 60000)
+  const rest = (ms % 60000) / 1000
+  return `${min}:${rest.toFixed(3).padStart(6, '0')}`
+}
+
+/** 2.4 → "+2.4" */
+export function gap(s: N): string {
+  if (!ok(s)) return WAITING
+  return `${s < 0 ? '-' : '+'}${Math.abs(s).toFixed(1)}`
+}
+
+/** 18190 → "5 h 03", 725 → "12 min 05", 42 → "42 s" */
+export function duration(s: N): string {
+  if (!ok(s)) return WAITING
+  const t = Math.max(0, Math.floor(s))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  if (h > 0) return `${h} h ${pad(m)}`
+  if (m > 0) return `${m} min ${pad(t % 60)}`
+  return `${t} s`
+}
+
+/** 18192 → "05:03:12" */
+export function clock(s: N): string {
+  if (!ok(s)) return WAITING
+  const t = Math.max(0, Math.floor(s))
+  return `${pad(Math.floor(t / 3600))}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}`
+}
+
+const unit = (v: N, digits: number, u: string) => (ok(v) ? `${v.toFixed(digits)} ${u}` : WAITING)
+
+export const liters = (l: N, digits = 1) => unit(l, digits, 'L')
+/** Input already in %. */
+export const percent = (p: N, digits = 0) => unit(p, digits, '%')
+/** Input as a 0–1 fraction, shown in %. */
+export const fraction = (f: N, digits = 0) => (ok(f) ? percent(f * 100, digits) : WAITING)
+export const celsius = (c: N) => unit(c, 0, '°C')
+export const kpa = (p: N) => unit(p, 0, 'kPa')
+export const seconds = (s: N, digits = 1) => unit(s, digits, 's')
+export const kmh = (v: N) => unit(v, 0, 'km/h')

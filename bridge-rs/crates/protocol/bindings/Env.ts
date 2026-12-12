@@ -4,7 +4,7 @@ import type { Forecast } from "./Forecast";
 /**
  * Every 5 s: data from LMU's REST API.
  */
-export type Env = { time_scale: bigint | null, private_qualifying: bigint | null, track_clock_s: number | null, ve_current: number | null, ve_max: number | null, expected_fuel_per_lap: number | null, expected_ve_per_lap: number | null, penalty_time_s: number | null, steering_wheel_range_deg: number | null, 
+export type Env = { time_scale: number | null, private_qualifying: number | null, track_clock_s: number | null, ve_current: number | null, ve_max: number | null, expected_fuel_per_lap: number | null, expected_ve_per_lap: number | null, penalty_time_s: number | null, steering_wheel_range_deg: number | null, 
 /**
  * Raw LMU `/rest/strategy/pitstop-estimate` response.
  */

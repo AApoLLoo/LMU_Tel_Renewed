@@ -1,0 +1,50 @@
+name: site
+
+on:
+  push:
+    paths:
+      - "site/**"
+      - "bridge-rs/crates/protocol/**"
+      - ".github/workflows/site.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - "bridge-rs/crates/protocol/**"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The site imports the generated types: they must match the Rust protocol (bindings_are_up_to_date).
+  protocol:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridge-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge-rs
+      - run: cargo test -p protocol
+
+  site:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

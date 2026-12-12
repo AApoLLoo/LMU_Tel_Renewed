@@ -1,0 +1,31 @@
+# /etc/systemd/system/fbt-server.service
+[Unit]
+Description=FBT team server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fbt
+Group=fbt
+# Root-owned, mode 600: holds the database password and the JWT secret.
+EnvironmentFile=/etc/fbt-server.env
+ExecStart=/usr/local/bin/fbt-server serve
+Restart=always
+RestartSec=2
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# Listens on a port above 1024: no capability needed.
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

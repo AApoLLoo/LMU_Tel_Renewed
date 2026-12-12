@@ -1,0 +1,136 @@
+mod common;
+use common::*;
+use protocol::{LapSample, LapUpload};
+use serde_json::json;
+use std::time::{Duration, SystemTime};
+
+const SESSION: &str = "fbt_RACE_1765400000";
+
+fn upload(session: &str, lap: u32, samples: usize) -> serde_json::Value {
+    let samples = (0..samples).map(|i| LapSample { distance_m: i as f64 * 10.0, speed_kmh: 200.0 + i as f64, gear: 5, ..LapSample::default() }).collect();
+    serde_json::to_value(LapUpload { session_id: session.into(), lap, driver_name: "Max V".into(), lap_time: Some(125.5), invalidated: false, avg_speed_kmh: 201.0, samples }).unwrap()
+}
+
+/// max leads "fbt", lea is a member, bob is not.
+async fn setup() -> (TestApp, String, String, String) {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    let lea = register(&app, "lea").await;
+    let bob = register(&app, "bob").await;
+    create_team(&app, &max, "fbt", None).await;
+    join(&app, &lea, "fbt").await;
+    (app, max, lea, bob)
+}
+
+async fn post_lap(app: &TestApp, token: &str, body: serde_json::Value) -> u16 {
+    call(app, "POST", "/api/laps", Some(token), Some(body)).await.0
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_201_then_200() {
+    let (app, max, ..) = setup().await;
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 3, 50)).await, 201);
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 3, 50)).await, 200);
+    assert_eq!(post_lap(&app, "bad-token", upload(SESSION, 4, 50)).await, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_not_member_422() {
+    let (app, _, _, bob) = setup().await;
+    assert_eq!(post_lap(&app, &bob, upload(SESSION, 1, 10)).await, 422);
+    assert_eq!(post_lap(&app, &bob, upload("garbage", 1, 10)).await, 422);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_empty_samples_422() {
+    let (app, max, ..) = setup().await;
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 1, 0)).await, 422);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_creates_unknown_session() {
+    let (app, max, lea, _) = setup().await;
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 1, 10)).await, 201);
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 2, 10)).await, 201);
+    let (s, v) = call(&app, "GET", "/api/teams/fbt/sessions", Some(&lea), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(v, json!([{"id": SESSION, "kind": "race", "track": "", "started_at_ms": 1765400000000u64, "laps": 2}]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn team_id_with_underscore_is_parsed() {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    create_team(&app, &max, "fbt_24h", None).await;
+    assert_eq!(post_lap(&app, &max, upload("fbt_24h_QUALIFY_1765400000", 1, 10)).await, 201);
+    let (_, v) = call(&app, "GET", "/api/teams/fbt_24h/sessions", Some(&max), None).await;
+    assert_eq!(v[0]["kind"], "qualify");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_lap_roundtrip_samples() {
+    let (app, max, lea, _) = setup().await;
+    let sent = upload(SESSION, 7, 3000);
+    assert_eq!(post_lap(&app, &max, sent.clone()).await, 201);
+    let (s, v) = call(&app, "GET", &format!("/api/sessions/{SESSION}/laps"), Some(&lea), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        v,
+        json!([{"lap": 7, "driver_name": "Max V", "lap_time": 125.5, "invalidated": false, "avg_speed_kmh": 201.0, "sample_count": 3000, "has_samples": true}])
+    );
+    let (s, v) = call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/7"), Some(&lea), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(v, sent);
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/8"), Some(&lea), None).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn non_member_cannot_read_analysis() {
+    let (app, max, _, bob) = setup().await;
+    post_lap(&app, &max, upload(SESSION, 1, 10)).await;
+    assert_eq!(call(&app, "GET", "/api/teams/fbt/sessions", Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps"), Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "GET", "/api/sessions/nope_RACE_1/laps", Some(&bob), None).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn member_cannot_delete_session_leader_can() {
+    let (app, max, lea, _) = setup().await;
+    post_lap(&app, &max, upload(SESSION, 1, 10)).await;
+    let path = format!("/api/sessions/{SESSION}");
+    assert_eq!(call(&app, "DELETE", &path, Some(&lea), None).await.0, 403);
+    assert_eq!(call(&app, "DELETE", &path, Some(&max), None).await.0, 200);
+    assert_eq!(call(&app, "GET", &format!("{path}/laps"), Some(&max), None).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn large_upload_accepted() {
+    let (app, max, ..) = setup().await;
+    // ~2.5 MB of JSON: over the 256 KB default limit, under the 8 MB one.
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 1, 8000)).await, 201);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retention_clears_old_samples_keeps_summary() {
+    let (app, max, ..) = setup().await;
+    post_lap(&app, &max, upload(SESSION, 1, 10)).await;
+    let now = SystemTime::now();
+    assert_eq!(fbt_server::retention::sweep(&app.db, 30, now).await.unwrap(), 0);
+    let later = now + Duration::from_secs(31 * 86_400);
+    assert_eq!(fbt_server::retention::sweep(&app.db, 30, later).await.unwrap(), 1);
+    let (_, v) = call(&app, "GET", &format!("/api/sessions/{SESSION}/laps"), Some(&max), None).await;
+    assert_eq!((v[0]["sample_count"].clone(), v[0]["has_samples"].clone()), (json!(10), json!(false)));
+    let (s, v) = call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&max), None).await;
+    assert_eq!(s, 410);
+    assert_eq!(v["error"], "Échantillons supprimés (conservation 30 jours)");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retention_zero_keeps_everything() {
+    let (app, max, ..) = setup().await;
+    post_lap(&app, &max, upload(SESSION, 1, 10)).await;
+    let far = SystemTime::now() + Duration::from_secs(3650 * 86_400);
+    assert_eq!(fbt_server::retention::sweep(&app.db, 0, far).await.unwrap(), 0);
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&max), None).await.0, 200);
+}

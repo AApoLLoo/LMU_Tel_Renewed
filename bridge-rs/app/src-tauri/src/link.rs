@@ -3,7 +3,7 @@
 use crate::log::LogSink;
 use crate::rates::{RETRY_MIN, next_retry};
 use futures_util::{SinkExt, StreamExt};
-use protocol::{BridgeMessage, Hello, RejectReason, ServerMessage};
+use protocol::{BridgeMessage, Hello, LapCompleted, RejectReason, ServerMessage, SessionStarted};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::connect_async;
@@ -55,16 +55,70 @@ fn may_send_when_not_active(m: &BridgeMessage) -> bool {
     matches!(m, BridgeMessage::Presence(_) | BridgeMessage::SessionStarted(_) | BridgeMessage::LapCompleted(_))
 }
 
+/// Laps kept while offline, the oldest dropped first: hours of driving at any lap length.
+const MAX_KEPT_LAPS: usize = 200;
+
+/// What survives a disconnection: the last session start with when it was emitted, and the laps
+/// completed while offline. Both are sent again on the next connection.
+#[derive(Default)]
+struct Kept {
+    session: Option<(SessionStarted, Instant)>,
+    laps: Vec<LapCompleted>,
+}
+
+impl Kept {
+    /// Every message, connected or not: a new session makes the kept laps another session's.
+    fn session(&mut self, m: &BridgeMessage) {
+        if let BridgeMessage::SessionStarted(s) = m {
+            self.session = Some((s.clone(), Instant::now()));
+            self.laps.clear();
+        }
+    }
+
+    /// A message that could not be sent: other live data is stale and dropped.
+    fn offline(&mut self, m: &BridgeMessage) {
+        self.session(m);
+        if let BridgeMessage::LapCompleted(l) = m {
+            if self.laps.len() == MAX_KEPT_LAPS {
+                self.laps.remove(0);
+            }
+            self.laps.push(l.clone());
+        }
+    }
+}
+
+/// The game session kept running since it was announced: the server dates the session from this.
+fn refreshed((s, at): &(SessionStarted, Instant)) -> BridgeMessage {
+    BridgeMessage::SessionStarted(SessionStarted { elapsed_s: s.elapsed_s.map(|e| e + at.elapsed().as_secs_f64()), ..s.clone() })
+}
+
+/// Runs `fut` (a wait while not connected) and keeps reading the queue meanwhile: other messages are
+/// stale and dropped, a session start is remembered with the time it was emitted. `None` when the
+/// engine has closed the queue.
+async fn offline<T>(fut: impl std::future::Future<Output = T>, rx: &mut mpsc::Receiver<BridgeMessage>, kept: &mut Kept) -> Option<T> {
+    tokio::pin!(fut);
+    loop {
+        tokio::select! {
+            out = &mut fut => return Some(out),
+            m = rx.recv() => match m {
+                Some(m) => kept.offline(&m),
+                None => return None,
+            },
+        }
+    }
+}
+
 async fn run(url: String, hello: Hello, me: String, log: LogSink, mut rx: mpsc::Receiver<BridgeMessage>, status: watch::Sender<LinkStatus>) {
     let mut backoff = RETRY_MIN;
+    let mut kept = Kept::default();
     loop {
         status.send_replace(LinkStatus::Connecting);
-        match session(&url, &hello, &me, &log, &mut rx, &status, &mut backoff).await {
+        match session(&url, &hello, &me, &log, &mut rx, &status, &mut backoff, &mut kept).await {
             End::Stop => return,
             End::Retry => {}
         }
         status.send_replace(LinkStatus::Backoff { retry_in: backoff });
-        tokio::time::sleep(backoff).await;
+        let _ = offline(tokio::time::sleep(backoff), &mut rx, &mut kept).await;
         backoff = next_retry(backoff);
         if rx.is_closed() {
             status.send_replace(LinkStatus::Stopped);
@@ -73,6 +127,7 @@ async fn run(url: String, hello: Hello, me: String, log: LogSink, mut rx: mpsc::
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn session(
     url: &str,
     hello: &Hello,
@@ -81,8 +136,13 @@ async fn session(
     rx: &mut mpsc::Receiver<BridgeMessage>,
     status: &watch::Sender<LinkStatus>,
     backoff: &mut Duration,
+    kept: &mut Kept,
 ) -> End {
-    let ws = match connect_async(url).await {
+    let Some(conn) = offline(connect_async(url), rx, kept).await else {
+        status.send_replace(LinkStatus::Stopped);
+        return End::Stop;
+    };
+    let ws = match conn {
         Ok((ws, _)) => ws,
         Err(e) => {
             log.warn(format!("Serveur injoignable : {e}"));
@@ -90,10 +150,18 @@ async fn session(
         }
     };
     let (mut write, mut read) = ws.split();
-    // Whatever piled up while offline is stale.
-    while rx.try_recv().is_ok() {}
+    // Same as while offline: what is still queued is stale, except the session start and laps.
+    while let Ok(m) = rx.try_recv() {
+        kept.offline(&m);
+    }
     let hello = serde_json::to_string(&BridgeMessage::Hello(hello.clone())).expect("hello serializes");
     if write.send(Message::text(hello)).await.is_err() {
+        return End::Retry;
+    }
+    // Sent again on every connection: the server may have missed it or restarted.
+    if let Some(last) = &kept.session
+        && write.send(Message::text(serde_json::to_string(&refreshed(last)).expect("message serializes"))).await.is_err()
+    {
         return End::Retry;
     }
     let (mut active, mut presence_only) = (None::<String>, false);
@@ -105,12 +173,24 @@ async fn session(
                     status.send_replace(LinkStatus::Stopped);
                     return End::Stop;
                 };
+                kept.session(&m);
                 if presence_only && !may_send_when_not_active(&m) {
                     continue;
                 }
                 let text = serde_json::to_string(&m).expect("message serializes");
                 if write.send(Message::text(text)).await.is_err() {
+                    kept.offline(&m);
                     return End::Retry;
+                }
+                // The server forgot this bridge's presence when it went away: kept laps only count after it.
+                if matches!(m, BridgeMessage::Presence(_)) && !kept.laps.is_empty() {
+                    for l in &kept.laps {
+                        let text = serde_json::to_string(&BridgeMessage::LapCompleted(l.clone())).expect("message serializes");
+                        if write.send(Message::text(text)).await.is_err() {
+                            return End::Retry;
+                        }
+                    }
+                    kept.laps.clear();
                 }
                 status.send_if_modified(|s| match s {
                     LinkStatus::Connected { last_sent, .. } => {

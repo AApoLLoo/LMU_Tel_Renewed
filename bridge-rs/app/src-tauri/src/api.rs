@@ -11,6 +11,9 @@ pub enum ApiError {
     Unauthorized,
     #[error("serveur injoignable : {0}")]
     Network(String),
+    /// 422: the server will never take this request (not a member, unreadable session…).
+    #[error("refusé par le serveur : {0}")]
+    Rejected(String),
     #[error("erreur serveur {0} : {1}")]
     Server(u16, String),
 }
@@ -25,8 +28,6 @@ pub struct Session {
 #[serde(rename_all = "camelCase")]
 pub struct Lineup {
     pub id: String,
-    #[serde(default)]
-    pub car_category: String,
     #[serde(default)]
     pub my_role: String,
 }
@@ -47,8 +48,12 @@ impl ServerApi {
         let resp = resp.map_err(|e| ApiError::Network(e.to_string()))?;
         match resp.status().as_u16() {
             200..=299 => Ok(resp),
-            // The current server answers 404 for an unknown user.
-            401 | 403 | 404 => Err(ApiError::Unauthorized),
+            401 => Err(ApiError::Unauthorized),
+            422 => {
+                let text = resp.text().await.unwrap_or_default();
+                let reason = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["error"].as_str().map(str::to_owned));
+                Err(ApiError::Rejected(reason.unwrap_or(text)))
+            }
             code => Err(ApiError::Server(code, resp.text().await.unwrap_or_default())),
         }
     }
@@ -110,11 +115,11 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/api/my-lineups"))
             .and(header("authorization", "Bearer jwt"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt-24h", "carCategory": "Hypercar", "myRole": "LEADER", "drivers": []}])))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt-24h", "myRole": "LEADER"}])))
             .mount(&server)
             .await;
         let teams = ServerApi::new(&server.uri()).my_lineups("jwt").await.unwrap();
-        assert_eq!(teams, vec![Lineup { id: "fbt-24h".into(), car_category: "Hypercar".into(), my_role: "LEADER".into() }]);
+        assert_eq!(teams, vec![Lineup { id: "fbt-24h".into(), my_role: "LEADER".into() }]);
     }
 
     #[tokio::test]
@@ -129,5 +134,27 @@ mod tests {
     async fn unreachable_server_is_network_error() {
         let err = ServerApi::new("http://127.0.0.1:9").my_lineups("jwt").await.unwrap_err();
         assert!(matches!(err, ApiError::Network(_)));
+    }
+
+    #[tokio::test]
+    async fn status_mapping() {
+        let server = MockServer::start().await;
+        for (code, p) in [(401, "/a"), (403, "/b"), (404, "/c")] {
+            Mock::given(method("GET")).and(path(p)).respond_with(ResponseTemplate::new(code)).mount(&server).await;
+        }
+        Mock::given(method("POST"))
+            .and(path("/api/laps"))
+            .respond_with(ResponseTemplate::new(422).set_body_json(serde_json::json!({"error": "Tour sans échantillons"})))
+            .mount(&server)
+            .await;
+        let api = ServerApi::new(&server.uri());
+        let get = |p: &str| {
+            let req = api.client.get(format!("{}{p}", api.base));
+            async move { ServerApi::check(req.send().await).await.map(|_| ()) }
+        };
+        assert!(matches!(get("/a").await, Err(ApiError::Unauthorized)));
+        assert!(matches!(get("/b").await, Err(ApiError::Server(403, _))));
+        assert!(matches!(get("/c").await, Err(ApiError::Server(404, _))));
+        assert!(matches!(api.upload_lap("jwt", b"{}").await, Err(ApiError::Rejected(ref m)) if m == "Tour sans échantillons"));
     }
 }
