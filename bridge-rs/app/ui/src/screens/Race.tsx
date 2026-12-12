@@ -65,7 +65,7 @@ function Figure({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</div>
-      <div className="racing text-lg tabular-nums">{value}</div>
+      <div className="font-medium text-lg tabular-nums">{value}</div>
     </div>
   );
 }

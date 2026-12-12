@@ -24,7 +24,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 p-6">
-      <h2 className="racing text-2xl">Connexion</h2>
+      <h2 className="font-medium text-2xl">Connexion</h2>
       <label className="field">
         <span>Pseudo</span>
         <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />

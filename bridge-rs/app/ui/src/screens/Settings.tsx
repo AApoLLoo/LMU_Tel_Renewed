@@ -22,7 +22,7 @@ export default function Settings({ boot, onSaved, onChangeTeam, onBack }: Props)
 
   return (
     <form onSubmit={save} className="flex flex-col gap-4 p-6">
-      <h2 className="racing text-2xl">Réglages</h2>
+      <h2 className="font-medium text-2xl">Réglages</h2>
       <label className="flex items-center gap-3 text-sm">
         <input type="checkbox" checked={recordLaps} onChange={(e) => setRecordLaps(e.target.checked)} />
         Enregistrer les tours pour l'analyse

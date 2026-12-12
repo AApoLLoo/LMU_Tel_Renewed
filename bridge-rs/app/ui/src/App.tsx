@@ -77,9 +77,9 @@ export default function App() {
   const inRace = screen === "race" || screen === "logs";
   return (
     <div className="flex h-screen flex-col">
-      <div className="tricolore" />
+      
       <header className="flex items-center gap-3 border-b border-zinc-800 px-5 py-3">
-        <h1 className="racing text-lg">⚡ FBT BRIDGE</h1>
+        <h1 className="font-medium text-lg">⚡ FBT BRIDGE</h1>
         {inRace && boot?.team && <span className="truncate text-xs text-zinc-400">Équipe : {boot.team[1]}</span>}
         {inRace && (
           <div className="ml-auto flex gap-1">
@@ -115,10 +115,10 @@ export default function App() {
       </main>
       {inRace && (
         <nav className="flex gap-2 border-t border-zinc-800 px-5 py-3">
-          <button className={screen === "race" ? "tab tab-on" : "tab"} onClick={() => setScreen("race")}>
+          <button className="btn" aria-pressed={screen === "race"} onClick={() => setScreen("race")}>
             Course
           </button>
-          <button className={screen === "logs" ? "tab tab-on" : "tab"} onClick={() => setScreen("logs")}>
+          <button className="btn" aria-pressed={screen === "logs"} onClick={() => setScreen("logs")}>
             Logs
           </button>
         </nav>
