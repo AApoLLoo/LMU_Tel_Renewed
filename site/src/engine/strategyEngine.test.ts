@@ -250,3 +250,13 @@ describe('calculateStrategy: pit lane and empty game times', () => {
     expect(calculateStrategy(baseInput({ pitStopTimes: empty, strategyEstPitTime: 30 })).fuelSaving!.timeGain).toBe(pitLossSeconds(30))
   })
 })
+
+describe('calculateStrategy: fuel follows energy', () => {
+  it('energy_car_fuel_is_indexed_on_its_energy_at_the_measured_ratio', () => {
+    // 3 L and 6 % of energy per lap: 0.5 L per % of energy. 16 laps on a full battery of energy = 96 % → 48 L.
+    const s = calculateStrategy(baseInput({ carCategory: 'Hypercar', isHypercar: true, fuelAvgCons: 3, veAvgCons: 6, veCurrent: 100, fuelCurrent: 90 }))
+    const next = s.stints[1]!
+    expect(next.lapsCount).toBe(16)
+    expect(next.fuel).toBe('48.0 L')
+  })
+})
