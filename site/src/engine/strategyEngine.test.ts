@@ -235,3 +235,18 @@ describe('calculateStrategy: review fixes', () => {
     expect(calculateStrategy(baseInput({ raceTimeRemaining: 24 * 3600 })).complete).toBe(false)
   })
 })
+
+describe('calculateStrategy: pit lane and empty game times', () => {
+  it('measured_pit_lane_loss_replaces_the_constant', () => {
+    expect(calculateStrategy(baseInput({ pitLaneLoss: 40, strategyEstPitTime: 30 })).fuelSaving!.timeGain).toBe(70)
+  })
+
+  it('empty_game_times_fall_back_to_the_estimate', () => {
+    const empty: PitStopTimes = {
+      fuel_fill_lps: null, fuel_insert_s: null, fuel_remove_s: null, fuel_concurrent: false,
+      ve_fill_pct_s: null, ve_insert_s: null, ve_remove_s: null, ve_concurrent: false,
+      four_tyres_s: null, two_tyres_s: null, tyres_concurrent: false, driver_change_s: null, driver_concurrent: false,
+    }
+    expect(calculateStrategy(baseInput({ pitStopTimes: empty, strategyEstPitTime: 30 })).fuelSaving!.timeGain).toBe(pitLossSeconds(30))
+  })
+})

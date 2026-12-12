@@ -5,11 +5,13 @@ import { calculateCautionPit } from '../engine/cautionPit'
 import { calculateDriveTime } from '../engine/driveTime'
 import { cautionInputs, driveInputs, nextStopFuel, pitTimeSeconds, raceSettings, rainInputs, strategyInputs } from '../engine/inputs'
 import { calculateRainCall } from '../engine/rainCall'
+import { PIT_LANE_LOSS } from '../engine/constants'
 import { calculateStrategy } from '../engine/strategyEngine'
 import { tyresUsed } from '../engine/pitStop'
 import { driverSectors } from '../engine/sectors'
 import { trackLimits } from '../engine/trackLimits'
-import { tyreWear } from '../engine/tyreWear'
+import { pitLaneLoss } from '../engine/pitLane'
+import { tyreWear, wearFromLaps } from '../engine/tyreWear'
 import { splitTyreStints } from '../engine/tyreDeg'
 import { liters, seconds, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
@@ -87,7 +89,7 @@ export default function StrategyView() {
   const race = input.sessionMode === 'RACE'
   const next = data.stints.find((s) => s.isNext)
   const showEnergy = data.activeVECons > 0
-  const caution = cautionInputs(state, plan)
+  const caution = cautionInputs(state, plan, teamInfo)
   const cautionCall = caution ? calculateCautionPit(caution) : undefined
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined
@@ -96,6 +98,7 @@ export default function StrategyView() {
   const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
   const tyresAvailable = state.env?.tyres_available ?? null
   const tyresPlanned = tyresUsed(data.stints)
+  const lane = pitLaneLoss(state.laps, state.averages.lap_time)
   const remaining = state.field?.session.remaining_s ?? null
   const finish = remaining !== null
     ? new Date(now + remaining * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -129,13 +132,14 @@ export default function StrategyView() {
               <Stat label="Carburant à ajouter" value={next ? `+${liters(nextStopFuel(plan, state.car, next, data.activeFuelCons, input.currentLap))}` : WAITING} tone="text-sky-300" />
               <Stat label="Temps d'arrêt" value={seconds(pitTimeSeconds(state.env))} tone="text-amber-300" />
               <Stat label="Temps calculé" value={seconds(next?.stopS)} tone="text-amber-300" />
+              <Stat label={lane === null ? 'Voie des stands (défaut)' : 'Voie des stands (mesurée)'} value={seconds(lane ?? PIT_LANE_LOSS)} />
               {showEnergy && <Stat label="Énergie du relais" value={next?.virtualEnergy ?? WAITING} tone="text-cyan-300" />}
               {next && <Stat label="Pilote" value={next.driverId || WAITING} />}
             </div>
           </Card>
           <DriveTimeCard rows={drive.rows} minAtRisk={drive.minAtRisk} maxSeconds={plan.race.drive_max_s} />
           <TyreDegCard stints={tyres} />
-          <TyreWearCard wear={tyreWear(state.wearHistory)} />
+          <TyreWearCard wear={tyreWear(wearFromLaps(state.laps))} />
           <SectorsCard rows={driverSectors(state.laps)} />
         </div>
 

@@ -67,7 +67,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                       aria-label={`Pilote du relais ${n}`}
                       value={s.driverId}
                       disabled={s.isDone}
-                      onChange={(e) => edit((p) => setStint(p, s.id, { driver: e.target.value }))}
+                      onChange={(e) => { e.currentTarget.blur(); edit((p) => setStint(p, s.id, { driver: e.target.value })) }}
                       className="min-h-8 rounded bg-transparent font-bold text-white outline-none"
                     >
                       {!drivers.some((d) => d.user === s.driverId) && <option value={s.driverId}>{s.driverId || '—'}</option>}
@@ -97,7 +97,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                       aria-label={`Pneus du relais ${n}`}
                       value={String(tyreChange(s.tyres))}
                       onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => edit((p) => setStint(p, s.id, { tyres: e.target.value }))}
+                      onChange={(e) => { e.currentTarget.blur(); edit((p) => setStint(p, s.id, { tyres: e.target.value })) }}
                       className="min-h-8 rounded bg-transparent font-mono font-bold text-white outline-none"
                     >
                       {['4', '2', '0'].map((t) => <option key={t} value={t} className="bg-slate-900">{t}</option>)}

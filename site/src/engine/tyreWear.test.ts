@@ -1,4 +1,5 @@
-import { tyreWear } from './tyreWear'
+import type { LapRecord } from '../protocol'
+import { tyreWear, wearFromLaps } from './tyreWear'
 
 test('wear_rate_over_the_current_set', () => {
   const w = tyreWear([
@@ -20,4 +21,9 @@ test('unknown_wear_gives_no_rate', () => {
   const w = tyreWear([{ lap: 1, wear: [null, 1, 1, 1] }, { lap: 2, wear: [null, 1, 1, 1] }])!
   expect(w.perLap[0]).toBeNull()
   expect(w.lapsLeft).toBeNull()
+})
+
+test('wear_history_comes_from_laps', () => {
+  const lap = (n: number, tyre_wear: (number | null)[] | undefined) => ({ lap: n, tyre_wear }) as unknown as LapRecord
+  expect(wearFromLaps([lap(1, [null, null, null, null]), lap(2, [0.9, 0.9, 0.9, 0.9]), lap(3, undefined)])).toEqual([{ lap: 2, wear: [0.9, 0.9, 0.9, 0.9] }])
 })

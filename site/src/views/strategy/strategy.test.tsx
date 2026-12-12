@@ -151,3 +151,19 @@ test('past_stint_tyres_can_be_corrected', () => {
   expect(withSelector.length).toBeGreaterThan(0)
   for (const sel of withSelector) expect((sel as HTMLSelectElement).disabled).toBe(false)
 })
+
+test('arrow_keys_after_a_tyre_choice_change_laps_not_tyres', () => {
+  setup()
+  const sel = screen.getByLabelText('Pneus du relais 6') as HTMLSelectElement
+  sel.focus()
+  fireEvent.change(sel, { target: { value: '2' } })
+  expect(document.activeElement).not.toBe(sel)
+})
+
+test('track_limits_card_says_when_the_penalty_is_reached', () => {
+  const snap = demoSnapshot(4500)
+  const car = { ...snap.car!, track_limits_steps: 8 }
+  const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 2, track_limits_steps_per_penalty: 8 } }
+  setup(4500, { car, field })
+  expect(within(screen.getByTestId('track-limits')).getByText(/pénalité atteinte/i)).toBeTruthy()
+})

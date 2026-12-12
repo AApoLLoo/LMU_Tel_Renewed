@@ -50,6 +50,8 @@ export interface StrategyInput {
   veCurrent?: number // % of virtual energy left in the car
   /** Crew timings from the game; without them the stop lasts `strategyEstPitTime`. */
   pitStopTimes?: PitStopTimes | null
+  /** Pit lane time measured on the team's stops; the default without one. */
+  pitLaneLoss?: number | null
 }
 
 export interface Stint {
@@ -132,6 +134,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     trackLength = 0,
     veCurrent = 0,
     pitStopTimes,
+    pitLaneLoss = null,
   } = input
 
   // 1. Race targets
@@ -269,15 +272,17 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
   }
   const complete = simulationLap >= totalLapsTarget
 
-  const stopTime = stints.find((s) => s.isNext)?.stopS ?? strategyEstPitTime
-  const pitPrediction = calculatePitPrediction(allVehicles, stopTime, trackLength, avgLapTimeSeconds)
+  // A stop the game times at 0 (no crew times) says nothing: keep the estimate.
+  const stopTime = stints.find((s) => s.isNext)?.stopS || strategyEstPitTime
+  const pitLoss = pitLossSeconds(stopTime, pitLaneLoss)
+  const pitPrediction = calculatePitPrediction(allVehicles, pitLoss, trackLength, avgLapTimeSeconds)
 
   const fuelSaving = isRaceSession
     ? calculateFuelSaving({
         lapsLeft: totalLapsTarget - currentLap,
         fuelCurrent, tankCapacity, fuelCons: activeFuelCons,
         useVE, veCurrent, veCons: activeVECons,
-        pitLoss: pitLossSeconds(stopTime),
+        pitLoss,
       })
     : undefined
 
@@ -297,9 +302,9 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
   }
 }
 
-/** Time lost by one stop: pit lane plus the stop LMU estimates (default when it has none). */
-export const pitLossSeconds = (strategyEstPitTime: number) =>
-  PIT_LANE_LOSS + (strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME)
+/** Time lost by one stop: pit lane (measured, else a default) plus the time stopped (default when unknown). */
+export const pitLossSeconds = (strategyEstPitTime: number, laneLoss: number | null = null) =>
+  (laneLoss ?? PIT_LANE_LOSS) + (strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME)
 
 /** Stops still needed for one resource (fuel in L, or virtual energy in %), refilling to full each time. */
 export const stopsFor = (lapsLeft: number, current: number, capacity: number, consPerLap: number) =>
@@ -337,11 +342,10 @@ export function calculateFuelSaving(p: {
 
 function calculatePitPrediction(
   allVehicles: FieldVehicle[],
-  strategyEstPitTime: number,
+  totalPitLoss: number,
   trackLength: number,
   myLapTime: number,
 ): PitPrediction | undefined {
-  const totalPitLoss = pitLossSeconds(strategyEstPitTime)
 
   const me = allVehicles.find((v) => v.is_player)
   if (!me) return undefined

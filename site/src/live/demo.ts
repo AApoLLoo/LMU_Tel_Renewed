@@ -28,6 +28,7 @@ const FUEL_PER_LAP = 3.1 // L
 const VE_PER_LAP = 0.078 // fraction: energy runs out before fuel, as on a real Hypercar
 const STINT_LAPS = 12
 const PIT_TIME = 62 // s
+const DEMO_PIT_LANE = 24 // s lost driving through the pit lane
 const PLAYER = 1
 const RAIN_START = 5000 // s of race time
 const RAIN_END = 8000
@@ -98,7 +99,8 @@ function lapRecord(n: number): LapRecord {
     session_id: SESSION_ID,
     lap: n,
     driver: driverOf(n).user,
-    lap_time: lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2]),
+    // A pit lap also takes the stop and the pit lane.
+    lap_time: lapTimeOf(PLAYER, n, n * CARS[PLAYER]![2]) + (n % STINT_LAPS === 0 ? PIT_TIME + DEMO_PIT_LANE : 0),
     fuel_used: FUEL_PER_LAP + noise(n) * 0.1,
     ve_used: VE_PER_LAP + noise(n + 7) * 0.003,
     invalidated: false,

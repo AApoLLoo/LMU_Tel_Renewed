@@ -3,10 +3,6 @@
 import type {
   Averages, Car, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
 } from '../protocol'
-import type { WearEntry } from '../engine/tyreWear'
-
-/** Laps of tyre wear kept for the wear rate (more than any stint). */
-const WEAR_HISTORY = 200
 
 export type ConnStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'rejected'
 
@@ -26,8 +22,6 @@ export interface LiveState {
   /** When the last car, field or env arrived: tells live data from a stale screen. */
   lastDataAt: number | null
   notice: { text: string; at: number } | null
-  /** Wear of the four tyres at each new lap of the session, oldest first. */
-  wearHistory: WearEntry[]
 }
 
 export interface LiveStore {
@@ -53,7 +47,6 @@ const initial: LiveState = {
   env: null,
   lastDataAt: null,
   notice: null,
-  wearHistory: [],
 }
 
 /** Insert by lap number; a lap number already present is kept as it is. */
@@ -71,17 +64,11 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'snapshot': {
       const { t: _t, chat: _chat, active_driver, ...rest } = e
       // Connection state (status, role) and the local notice are not server state.
-      // Wear is recorded by this page only: keep it across a reconnect to the same session.
-      const wearHistory = rest.session?.session_id === s.session?.session_id ? s.wearHistory : []
-      return { ...rest, activeDriver: active_driver, status: s.status, role: s.role, notice: s.notice, lastDataAt: null, wearHistory }
+      return { ...rest, activeDriver: active_driver, status: s.status, role: s.role, notice: s.notice, lastDataAt: null }
     }
     case 'car': {
       const { t: _t, ...car } = e
-      const last = s.wearHistory[s.wearHistory.length - 1]
-      const wearHistory = car.lap !== null && car.lap !== last?.lap
-        ? [...s.wearHistory, { lap: car.lap, wear: [...car.tyres.wear] }].slice(-WEAR_HISTORY)
-        : s.wearHistory
-      return { ...s, car, lastDataAt: now, wearHistory }
+      return { ...s, car, lastDataAt: now }
     }
     case 'field': {
       const { t: _t, ...field } = e
@@ -108,8 +95,7 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
       return { ...s, activeDriver: e.name }
     case 'session': {
       const { t: _t, ...session } = e
-      const wearHistory = session.session_id === s.session?.session_id ? s.wearHistory : []
-      return { ...s, session, wearHistory }
+      return { ...s, session }
     }
     case 'strategy': {
       const { t: _t, ...strategy } = e

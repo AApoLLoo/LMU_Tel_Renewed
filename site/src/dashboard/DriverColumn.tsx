@@ -33,7 +33,7 @@ export function DriverColumn() {
           <Stat label="Tours du stint" value={me?.stint_laps != null ? String(me.stint_laps) : WAITING} />
           <Stat label="Carburant" value={liters(state.car?.fuel_l)} />
           <Stat label="Énergie" value={fraction(state.car?.ve_fraction)} />
-          {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'urgent' ? 'text-red-300' : tl.level === 'warn' ? 'text-amber-300' : 'text-white'} />}
+          {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'none' ? 'text-white' : tl.level === 'warn' ? 'text-amber-300' : 'text-red-300'} />}
         </div>
       </Card>
       <Card title="Pilote suivant">

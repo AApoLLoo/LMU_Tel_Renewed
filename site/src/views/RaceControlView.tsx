@@ -29,12 +29,12 @@ const forecastOf = (kind: SessionKind, f: { practice: ForecastNode[]; qualify: F
   kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
 
 export default function RaceControlView() {
-  const { store } = useDashboard()
+  const { store, members } = useDashboard()
   const state = useSampled(store)
   const session = state.field?.session ?? null
   const me = state.field?.vehicles.find((v) => v.is_player)
   const plan = parsePlan(state.strategy.plan)
-  const caution = cautionInputs(state, plan)
+  const caution = cautionInputs(state, plan, { members })
   const cautionCall = caution ? calculateCautionPit(caution) : undefined
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined
@@ -68,7 +68,7 @@ export default function RaceControlView() {
             <div className="grid gap-2">
               <Stat label="Nombre" value={me ? String(me.penalties) : WAITING} tone={me && me.penalties > 0 ? 'text-red-300' : 'text-white'} />
               <Stat label="Temps à purger" value={seconds(state.env?.penalty_time_s)} />
-              {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'urgent' ? 'text-red-300' : tl.level === 'warn' ? 'text-amber-300' : 'text-white'} />}
+              {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'none' ? 'text-white' : tl.level === 'warn' ? 'text-amber-300' : 'text-red-300'} />}
             </div>
           </Card>
           <Card title="Estimation d'arrêt" data-testid="pit-estimate">

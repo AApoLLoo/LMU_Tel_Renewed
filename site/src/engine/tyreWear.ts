@@ -1,4 +1,5 @@
 // Tyre wear per lap on the current set, and laps left before a set is worn out.
+import type { LapRecord } from '../protocol'
 
 /** Wear fraction left (1 = new) below which a tyre counts as worn out. */
 export const WORN_OUT = 0.3
@@ -26,3 +27,7 @@ export function tyreWear(history: WearEntry[]): { perLap: (number | null)[]; lap
   const left = perLap.flatMap((r, k) => (r !== null && r > 0 ? [(last.wear[k]! - WORN_OUT) / r] : []))
   return { perLap, lapsLeft: left.length ? Math.max(0, Math.floor(Math.min(...left))) : null }
 }
+
+/** Wear history from the session's laps (laps recorded before wear was kept are skipped). */
+export const wearFromLaps = (laps: LapRecord[]): WearEntry[] =>
+  laps.filter((l) => l.tyre_wear?.some((w) => w !== null)).map((l) => ({ lap: l.lap, wear: l.tyre_wear }))

@@ -153,11 +153,11 @@ export function TyreDegCard({ stints }: { stints: TyreStint[] }) {
 
 export function TrackLimitsCard({ tl }: { tl: { points: number; threshold: number; level: TrackLimitLevel } | null }) {
   if (!tl || tl.level === 'none') return null
-  const urgent = tl.level === 'urgent'
+  const urgent = tl.level !== 'warn'
   return (
     <Card className={card} variant={urgent ? 'alert' : 'default'} title="Limites de piste" data-testid="track-limits">
       <div className={`text-3xl font-bold ${urgent ? 'text-red-300' : 'text-amber-300'}`}>{tl.points} / {tl.threshold}</div>
-      <div className="text-sm text-slate-300">{urgent ? 'Encore une sortie et c’est la pénalité' : 'points avant pénalité : rester dans les limites'}</div>
+      <div className="text-sm text-slate-300">{tl.level === 'penalty' ? 'Pénalité atteinte' : urgent ? 'Encore une sortie et c’est la pénalité' : 'points avant pénalité : rester dans les limites'}</div>
     </Card>
   )
 }

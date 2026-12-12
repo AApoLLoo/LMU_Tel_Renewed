@@ -1,9 +1,10 @@
 import type { Car, Env, Snapshot } from '../protocol'
 import { DEMO_MEMBERS, DEMO_PLAN, demoSnapshot } from '../live/demo'
 import { createLiveStore, type LiveState } from '../live/store'
-import { DEFAULT_PLAN, setStint } from '../strategy/plan'
+import { DEFAULT_PLAN, parsePlan, setStint } from '../strategy/plan'
 import { cautionInputs, driveInputs, fuelToAdd, nextStopFuel, pitTimeSeconds, playerClass, raceSettings, rainInputs, strategyInputs, vePercent } from './inputs'
-import { calculateStrategy } from './strategyEngine'
+import { pitLaneLoss } from './pitLane'
+import { calculateStrategy, pitLossSeconds } from './strategyEngine'
 
 const team = { members: DEMO_MEMBERS.map((m) => m.username) }
 
@@ -44,7 +45,7 @@ test('inputs_null_until_car_and_field', () => {
   const noField = stateAt(4500, { field: null })
   for (const s of [noCar, noField]) {
     expect(strategyInputs(s, DEMO_PLAN, team)).toBeNull()
-    expect(cautionInputs(s, DEMO_PLAN)).toBeNull()
+    expect(cautionInputs(s, DEMO_PLAN, team)).toBeNull()
     expect(rainInputs(s)).toBeNull()
   }
   expect(strategyInputs(stateAt(4500), DEMO_PLAN, team)).not.toBeNull()
@@ -72,7 +73,7 @@ test('no_nan_with_empty_laps', () => {
   const input = strategyInputs(s, DEFAULT_PLAN, team)!
   expect(hasNaN(input)).toBe(false)
   expect(hasNaN(calculateStrategy(input))).toBe(false)
-  expect(hasNaN(cautionInputs(s, DEFAULT_PLAN))).toBe(false)
+  expect(hasNaN(cautionInputs(s, DEFAULT_PLAN, team))).toBe(false)
   expect(hasNaN(rainInputs(s))).toBe(false)
   expect(hasNaN(driveInputs(s, DEFAULT_PLAN, team))).toBe(false)
 })
@@ -114,7 +115,7 @@ test('class_comes_from_player_vehicle', () => {
   expect(playerClass(spectating)).toBe('')
   const plan = { ...DEMO_PLAN, race: { ...DEMO_PLAN.race, ve_per_lap: 0 } }
   expect(strategyInputs(spectating, plan, team)!.carCategory).toBe('')
-  expect(cautionInputs(spectating, plan)!.useVE).toBe(false)
+  expect(cautionInputs(spectating, plan, team)!.useVE).toBe(false)
 })
 
 const MANUAL = { duration_h: 24, tank_l: 90, fuel_per_lap: 3, ve_per_lap: 5, pit_time_s: 60, drive_min_s: 1800, drive_max_s: 9000 }
@@ -162,7 +163,7 @@ test('known_non_hybrid_class_ignores_manual_energy', () => {
     field: { ...base.field!, vehicles: base.field!.vehicles.map((v) => (v.is_player ? { ...v, class: 'LMP2' } : v)) },
   }
   const plan = { ...DEMO_PLAN, race: { ...DEMO_PLAN.race, ve_per_lap: 8 } }
-  expect(cautionInputs(lmp2, plan)!.useVE).toBe(false)
+  expect(cautionInputs(lmp2, plan, team)!.useVE).toBe(false)
 })
 
 test('race_duration_from_game_only_in_race_sessions', () => {
@@ -172,4 +173,14 @@ test('race_duration_from_game_only_in_race_sessions', () => {
   expect(raceSettings(inPractice, manualPlan).fromGame.has('duration_h')).toBe(false)
   const inRace = { ...practice, field: { ...practice.field!, session: { ...practice.field!.session, kind: 'race' as const } } }
   expect(raceSettings(inRace, manualPlan).values.duration_h).toBe(1)
+})
+
+test('caution_uses_the_next_stop_time_and_the_measured_pit_lane', () => {
+  const s = stateAt(4500)
+  const plan = parsePlan(s.strategy.plan)
+  const next = calculateStrategy(strategyInputs(s, plan, team)!).stints.find((x) => x.isNext)!
+  const lane = pitLaneLoss(s.laps, s.averages.lap_time)
+  expect(lane).not.toBeNull()
+  expect(next.stopS).toBeGreaterThan(0)
+  expect(cautionInputs(s, plan, team)!.pitLoss).toBeCloseTo(pitLossSeconds(next.stopS!, lane), 6)
 })
