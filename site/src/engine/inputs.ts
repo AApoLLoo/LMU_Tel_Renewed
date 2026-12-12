@@ -76,7 +76,8 @@ export interface EffectiveRaceSettings {
 
 /** The plan's manual race settings, each replaced by the game's value when the game sends one. */
 export function raceSettings(s: LiveState, plan: RacePlan): EffectiveRaceSettings {
-  const end = fromGameValue(s.field?.session.end_s)
+  // end_s is the current session's length: a race length only in a race session.
+  const end = s.field?.session.kind === 'race' ? fromGameValue(s.field.session.end_s) : null
   const game: Partial<RaceSettings> = {
     duration_h: end === null ? undefined : end / 3600,
     tank_l: fromGameValue(s.car?.fuel_capacity_l) ?? undefined,

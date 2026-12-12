@@ -164,3 +164,12 @@ test('known_non_hybrid_class_ignores_manual_energy', () => {
   const plan = { ...DEMO_PLAN, race: { ...DEMO_PLAN.race, ve_per_lap: 8 } }
   expect(cautionInputs(lmp2, plan)!.useVE).toBe(false)
 })
+
+test('race_duration_from_game_only_in_race_sessions', () => {
+  const practice = withGame({ end: 3600 })
+  const inPractice = { ...practice, field: { ...practice.field!, session: { ...practice.field!.session, kind: 'practice' as const } } }
+  expect(raceSettings(inPractice, manualPlan).values.duration_h).toBe(24)
+  expect(raceSettings(inPractice, manualPlan).fromGame.has('duration_h')).toBe(false)
+  const inRace = { ...practice, field: { ...practice.field!, session: { ...practice.field!.session, kind: 'race' as const } } }
+  expect(raceSettings(inRace, manualPlan).values.duration_h).toBe(1)
+})

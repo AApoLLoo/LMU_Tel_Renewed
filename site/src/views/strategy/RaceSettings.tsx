@@ -16,12 +16,12 @@ function NumberSetting({ label, value, scale = 1, step, fromGame, onCommit }: { 
         {fromGame && <Badge tone="info">jeu</Badge>}
       </span>
       <input
-        key={value}
+        key={`${value}:${fromGame}`}
         type="number"
         min={0}
         step={step}
         disabled={fromGame}
-        defaultValue={value / scale}
+        defaultValue={fromGame ? +(value / scale).toFixed(2) : value / scale}
         onBlur={(e) => {
           const v = Number(e.target.value)
           if (e.target.value !== '' && Number.isFinite(v) && v >= 0 && v * scale !== value) onCommit(v * scale)
