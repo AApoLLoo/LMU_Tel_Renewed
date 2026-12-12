@@ -1,5 +1,5 @@
 import type { LapRecord } from '../protocol'
-import { tyreWear, wearFromLaps } from './tyreWear'
+import { tyreShortfall, tyreWear, wearFromLaps } from './tyreWear'
 
 test('wear_rate_over_the_current_set', () => {
   const w = tyreWear([
@@ -26,4 +26,14 @@ test('unknown_wear_gives_no_rate', () => {
 test('wear_history_comes_from_laps', () => {
   const lap = (n: number, tyre_wear: (number | null)[] | undefined) => ({ lap: n, tyre_wear }) as unknown as LapRecord
   expect(wearFromLaps([lap(1, [null, null, null, null]), lap(2, [0.9, 0.9, 0.9, 0.9]), lap(3, undefined)])).toEqual([{ lap: 2, wear: [0.9, 0.9, 0.9, 0.9] }])
+})
+
+test('tyre_shortfall_when_the_plan_keeps_the_set_too_long', () => {
+  const st = (id: number, endLap: number, lapsCount: number, tyres: string, isCurrent = false) => ({ id, endLap, lapsCount, tyres, isCurrent })
+  // At lap 15 the set has 10 laps left; the stint ends at 20 (5 laps), the next one keeps the set for 8 more.
+  const plan = [st(2, 20, 6, '4', true), st(3, 28, 8, '0'), st(4, 40, 12, '4')]
+  expect(tyreShortfall(10, plan, 15)).toBe(3)
+  expect(tyreShortfall(20, plan, 15)).toBeNull()
+  expect(tyreShortfall(10, [st(2, 20, 6, '4', true), st(3, 28, 8, '4')], 15)).toBeNull()
+  expect(tyreShortfall(null, plan, 15)).toBeNull()
 })

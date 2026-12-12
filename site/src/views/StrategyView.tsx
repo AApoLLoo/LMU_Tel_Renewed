@@ -11,7 +11,8 @@ import { tyresUsed } from '../engine/pitStop'
 import { driverSectors } from '../engine/sectors'
 import { trackLimits } from '../engine/trackLimits'
 import { pitLaneLoss } from '../engine/pitLane'
-import { tyreWear, wearFromLaps } from '../engine/tyreWear'
+import { tyreShortfall, tyreWear, wearFromLaps } from '../engine/tyreWear'
+import { driverPace } from '../engine/driverPace'
 import { splitTyreStints } from '../engine/tyreDeg'
 import { liters, seconds, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
@@ -22,7 +23,7 @@ import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Kbd } from '../ui/Kbd'
 import { Stat } from '../ui/Stat'
-import { CautionPitCard, DriveTimeCard, OneStopLessCard, PitExitCard, RainCallCard, SectorsCard, TrackLimitsCard, TyreDegCard, TyreWearCard } from './strategy/AlertCards'
+import { CautionPitCard, DriverPaceCard, DriveTimeCard, OneStopLessCard, PitExitCard, RainCallCard, SectorsCard, TrackLimitsCard, TyreDegCard, TyreWearCard } from './strategy/AlertCards'
 import { FuelCalculator } from './strategy/FuelCalculator'
 import { RaceSettings } from './strategy/RaceSettings'
 import { StintTable } from './strategy/StintTable'
@@ -99,6 +100,7 @@ export default function StrategyView() {
   const tyresAvailable = state.env?.tyres_available ?? null
   const tyresPlanned = tyresUsed(data.stints)
   const lane = pitLaneLoss(state.laps, state.averages.lap_time)
+  const wear = tyreWear(wearFromLaps(state.laps))
   const remaining = state.field?.session.remaining_s ?? null
   const finish = remaining !== null
     ? new Date(now + remaining * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -139,7 +141,7 @@ export default function StrategyView() {
           </Card>
           <DriveTimeCard rows={drive.rows} minAtRisk={drive.minAtRisk} maxSeconds={plan.race.drive_max_s} />
           <TyreDegCard stints={tyres} />
-          <TyreWearCard wear={tyreWear(wearFromLaps(state.laps))} />
+          <TyreWearCard wear={wear} shortfall={tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap)} />
           <SectorsCard rows={driverSectors(state.laps)} />
         </div>
 
@@ -170,6 +172,7 @@ export default function StrategyView() {
             <StintTable stints={data.stints} drivers={drivers} showEnergy={showEnergy} selected={selected} onSelect={setSelected} edit={edit} />
           </Card>
           <FuelCalculator state={state} plan={plan} />
+          <DriverPaceCard rows={driverPace(state.laps)} />
         </div>
       </div>
       {settings}

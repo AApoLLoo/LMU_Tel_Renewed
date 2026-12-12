@@ -167,3 +167,18 @@ test('track_limits_card_says_when_the_penalty_is_reached', () => {
   setup(4500, { car, field })
   expect(within(screen.getByTestId('track-limits')).getByText(/pénalité atteinte/i)).toBeTruthy()
 })
+
+test('driver_pace_card_lists_each_driver', () => {
+  setup()
+  const card = screen.getByTestId('driver-pace')
+  expect(within(card).getAllByRole('row').length).toBeGreaterThan(1)
+  expect(within(card).getByText('Régularité')).toBeTruthy()
+})
+
+test('tyre_wear_card_warns_when_the_plan_keeps_the_set_too_long', () => {
+  setup()
+  expect(within(screen.getByTestId('tyre-wear')).queryByText(/il manque/)).toBeNull()
+  // Every planned stint keeps its tyres: the current set cannot last that long.
+  for (const sel of screen.getAllByLabelText(/^Pneus du relais/)) fireEvent.change(sel, { target: { value: '0' } })
+  expect(within(screen.getByTestId('tyre-wear')).getByText(/il manque/)).toBeTruthy()
+})

@@ -1,6 +1,7 @@
 // The Strategy view's alert column: each card shows only when it has something to say.
-import { duration, percent, sectorTime, seconds, WAITING } from '../../format'
+import { duration, lapTime, liters, percent, sectorTime, seconds, WAITING } from '../../format'
 import type { CautionAction, CautionPhase, CautionPitCall } from '../../engine/cautionPit'
+import type { DriverPace } from '../../engine/driverPace'
 import type { DriveTimeRow } from '../../engine/driveTime'
 import type { RainCall } from '../../engine/rainCall'
 import type { DriverSectors } from '../../engine/sectors'
@@ -164,10 +165,11 @@ export function TrackLimitsCard({ tl }: { tl: { points: number; threshold: numbe
 
 const WHEEL = ['AVG', 'AVD', 'ARG', 'ARD']
 
-export function TyreWearCard({ wear }: { wear: { perLap: (number | null)[]; lapsLeft: number | null } | null }) {
+export function TyreWearCard({ wear, shortfall }: { wear: { perLap: (number | null)[]; lapsLeft: number | null } | null; shortfall: number | null }) {
   if (!wear) return null
   return (
-    <Card className={card} title="Usure par tour" data-testid="tyre-wear">
+    <Card className={card} variant={shortfall !== null ? 'alert' : 'default'} title="Usure par tour" data-testid="tyre-wear">
+      {shortfall !== null && <div className="mb-2 text-sm font-bold text-red-300">Le plan garde ces pneus trop longtemps : il manque ≈ {shortfall} tours</div>}
       <div className="grid grid-cols-4 gap-1 text-center text-sm">
         {wear.perLap.map((r, i) => (
           <div key={i}>
@@ -206,6 +208,44 @@ export function SectorsCard({ rows }: { rows: DriverSectors[] }) {
           </tbody>
         </table>
       )}
+    </Card>
+  )
+}
+
+export function DriverPaceCard({ rows }: { rows: DriverPace[] }) {
+  if (!rows.length) return null
+  const fastest = Math.min(...rows.map((r) => r.avg ?? Infinity))
+  const energy = rows.some((r) => r.vePerLap !== null)
+  return (
+    <Card title="Comparaison des pilotes" data-testid="driver-pace">
+      <div className="overflow-x-auto">
+        <table className="w-full font-mono text-sm tabular-nums">
+          <thead className="text-xs text-slate-400">
+            <tr>
+              <th className="text-left font-sans">Pilote</th>
+              <th className="text-right" title="Tours valides hors stands">Tours</th>
+              <th className="text-right">Moyenne</th>
+              <th className="text-right">Meilleur</th>
+              <th className="text-right" title="Écart type des tours : plus c'est bas, plus le pilote est régulier">Régularité</th>
+              <th className="text-right">Carb./tour</th>
+              {energy && <th className="text-right">Énergie/tour</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.driver} className="text-slate-200">
+                <td className="truncate font-sans">{r.driver}</td>
+                <td className="text-right">{r.laps}</td>
+                <td className={`text-right ${r.avg !== null && r.avg === fastest ? 'text-fuchsia-300' : 'text-white'}`}>{lapTime(r.avg)}</td>
+                <td className="text-right">{lapTime(r.best)}</td>
+                <td className="text-right">{r.spread === null ? WAITING : `± ${seconds(r.spread, 2)}`}</td>
+                <td className="text-right">{liters(r.fuelPerLap, 2)}</td>
+                {energy && <td className="text-right">{r.vePerLap === null ? WAITING : percent(r.vePerLap * 100, 1)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   )
 }
