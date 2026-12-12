@@ -20,6 +20,19 @@ fn celsius(kelvin: f64) -> Option<f64> {
     finite(kelvin).filter(|k| *k > 0.0).map(|k| k - KELVIN)
 }
 
+/// Optimal tyre temperature; the header gives no unit, so a value above 200 is taken as Kelvin.
+fn optimal_c(t: f64) -> Option<f64> {
+    positive(t).map(|t| if t > 200.0 { t - KELVIN } else { t })
+}
+
+/// Split times from the game's cumulative sectors: [S1, S2, S3]; unset or negative values are `None`.
+pub fn sectors(s1: f64, s2_cum: f64, lap: f64) -> [Option<f64>; 3] {
+    let s1 = positive(s1);
+    let s2 = positive(s2_cum);
+    let lap = positive(lap);
+    [s1, s1.zip(s2).and_then(|(a, b)| positive(b - a)), s2.zip(lap).and_then(|(a, b)| positive(b - a))]
+}
+
 fn vec3(v: TelemVect3) -> Option<Vec3> {
     let [x, y, z] = v.xyz();
     (x.is_finite() && y.is_finite() && z.is_finite()).then_some(Vec3 { x, y, z })
@@ -98,7 +111,7 @@ pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
             compound: [front.clone(), front, rear.clone(), rear],
             flat: wheels(&w, |x| x.mFlat),
             detached: wheels(&w, |x| x.mDetached),
-            optimal_c: [None; 4],
+            optimal_c: wheels(&w, |x| optimal_c(x.mOptimalTemp as f64)),
         },
         brakes: Brakes {
             temp_c: wheels(&w, |x| celsius(x.mBrakeTemp)),
@@ -128,9 +141,9 @@ pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
             motor_torque_nm: finite(t.mElectricBoostMotorTorque),
             motor_temp_c: finite(t.mElectricBoostMotorTemperature),
             motor_state: Some(t.mElectricBoostMotorState as u8),
-            regen_kw: None,
-            soc: None,
-            lift_and_coast: None,
+            regen_kw: finite(t.mRegen as f64),
+            soc: finite(t.mSoC as f64).map(|s| if s > 1.0 { s / 100.0 } else { s }),
+            lift_and_coast: Some(t.mLiftAndCoastProgress),
         },
         damage: Damage {
             dents: { t.mDentSeverity }.map(|d| d as u8),
@@ -142,7 +155,7 @@ pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
         lap_invalidated: t.mLapInvalidated,
         gap_car_ahead_s: finite(t.mTimeGapCarAhead as f64),
         gap_car_behind_s: finite(t.mTimeGapCarBehind as f64),
-        track_limits_steps: None,
+        track_limits_steps: Some(t.mTrackLimitsSteps),
     })
 }
 
@@ -180,7 +193,7 @@ pub fn field(snap: &Snapshot) -> Field {
                 fuel_fraction: Some(v.mFuelFraction as f64 / 255.0),
                 x: finite(x),
                 z: finite(z),
-                last_sectors_s: [None; 3],
+                last_sectors_s: sectors(v.mLastSector1, v.mLastSector2, v.mLastLapTime),
             }
         })
         .collect();
@@ -218,8 +231,8 @@ pub fn field(snap: &Snapshot) -> Field {
             wetness_min: finite(info.mMinPathWetness),
             wetness_max: finite(info.mMaxPathWetness),
             wind: (wx.is_finite() && wy.is_finite() && wz.is_finite()).then_some(Vec3 { x: wx, y: wy, z: wz }),
-            track_limits_steps_per_point: None,
-            track_limits_steps_per_penalty: None,
+            track_limits_steps_per_point: (info.mTrackLimitsStepsPerPoint > 0).then_some(info.mTrackLimitsStepsPerPoint),
+            track_limits_steps_per_penalty: (info.mTrackLimitsStepsPerPenalty > 0).then_some(info.mTrackLimitsStepsPerPenalty),
         },
         vehicles,
     }
@@ -232,6 +245,24 @@ fn forecast(f: &rest::Forecast) -> Forecast {
             .collect()
     };
     Forecast { practice: nodes(&f.practice), qualify: nodes(&f.qualify), race: nodes(&f.race) }
+}
+
+fn pit_stop_times(p: &rest::PitStopTimes) -> PitStopTimes {
+    PitStopTimes {
+        fuel_fill_lps: p.fuel_fill_lps,
+        fuel_insert_s: p.fuel_insert_s,
+        fuel_remove_s: p.fuel_remove_s,
+        fuel_concurrent: p.fuel_concurrent,
+        ve_fill_pct_s: p.ve_fill_pct_s,
+        ve_insert_s: p.ve_insert_s,
+        ve_remove_s: p.ve_remove_s,
+        ve_concurrent: p.ve_concurrent,
+        four_tyres_s: p.four_tyres_s,
+        two_tyres_s: p.two_tyres_s,
+        tyres_concurrent: p.tyres_concurrent,
+        driver_change_s: p.driver_change_s,
+        driver_concurrent: p.driver_concurrent,
+    }
 }
 
 pub fn env(rest: &RestData) -> Env {
@@ -248,8 +279,8 @@ pub fn env(rest: &RestData) -> Env {
         pit_estimate: rest.pit_stop_estimate.clone(),
         stint_usage: rest.stint_usage.clone(),
         forecast: rest.forecast.as_ref().map(forecast),
-        pit_stop_times: None,
-        tyres_available: None,
+        pit_stop_times: rest.pit_stop_times.as_ref().map(pit_stop_times),
+        tyres_available: rest.tyres_available,
     }
 }
 #[cfg(test)]
@@ -337,6 +368,73 @@ mod tests {
         let f = field(&SnapBuilder::new().snapshot());
         assert_eq!(f.vehicles[0].best_lap_s, None);
         assert_eq!(f.vehicles[0].last_lap_s, None);
+    }
+
+    #[test]
+    fn sectors_are_split_times() {
+        assert_eq!(sectors(30.0, 65.0, 100.0), [Some(30.0), Some(35.0), Some(35.0)]);
+        assert_eq!(sectors(-1.0, 65.0, 100.0)[0], None);
+        assert_eq!(sectors(30.0, 65.0, -1.0)[2], None);
+    }
+
+    #[test]
+    fn car_reads_track_limits_hybrid_and_optimal_temp() {
+        let mut b = SnapBuilder::new();
+        b.set_telem(0, |t| {
+            t.mTrackLimitsSteps = 6;
+            t.mRegen = 120.0;
+            t.mSoC = 0.55;
+            t.mLiftAndCoastProgress = 40;
+            t.mWheel[0].mOptimalTemp = 85.0;
+            t.mWheel[1].mOptimalTemp = 358.15;
+            t.mWheel[2].mOptimalTemp = 0.0;
+        });
+        let c = car(&b.snapshot(), &RestData::default(), 0).unwrap();
+        assert_eq!(c.track_limits_steps, Some(6));
+        assert_eq!(c.hybrid.regen_kw, Some(120.0));
+        assert!((c.hybrid.soc.unwrap() - 0.55).abs() < 1e-6);
+        assert_eq!(c.hybrid.lift_and_coast, Some(40));
+        assert_eq!(c.tyres.optimal_c[0], Some(85.0));
+        assert!((c.tyres.optimal_c[1].unwrap() - 85.0).abs() < 1e-3);
+        assert_eq!(c.tyres.optimal_c[2], None);
+        b.set_telem(0, |t| t.mSoC = 55.0);
+        assert!((car(&b.snapshot(), &RestData::default(), 0).unwrap().hybrid.soc.unwrap() - 0.55).abs() < 1e-6);
+    }
+
+    #[test]
+    fn field_reads_last_sectors_and_track_limit_settings() {
+        let mut b = SnapBuilder::new();
+        b.set_scoring(0, |v| {
+            v.mLastSector1 = 30.0;
+            v.mLastSector2 = 65.0;
+            v.mLastLapTime = 100.0;
+        });
+        b.set_info(|i| {
+            i.mTrackLimitsStepsPerPoint = 2;
+            i.mTrackLimitsStepsPerPenalty = 8;
+        });
+        let f = field(&b.snapshot());
+        assert_eq!(f.vehicles[0].last_sectors_s, [Some(30.0), Some(35.0), Some(35.0)]);
+        assert_eq!((f.session.track_limits_steps_per_point, f.session.track_limits_steps_per_penalty), (Some(2), Some(8)));
+        b.set_info(|i| {
+            i.mTrackLimitsStepsPerPoint = 0;
+            i.mTrackLimitsStepsPerPenalty = 0;
+        });
+        let f = field(&b.snapshot());
+        assert_eq!((f.session.track_limits_steps_per_point, f.session.track_limits_steps_per_penalty), (None, None));
+    }
+
+    #[test]
+    fn env_maps_pit_stop_times() {
+        let rest = RestData {
+            pit_stop_times: Some(rest::PitStopTimes { fuel_fill_lps: Some(3.4), driver_concurrent: true, ..Default::default() }),
+            tyres_available: Some(56),
+            ..RestData::default()
+        };
+        let e = env(&rest);
+        let p = e.pit_stop_times.unwrap();
+        assert_eq!((p.fuel_fill_lps, p.driver_concurrent, p.four_tyres_s), (Some(3.4), true, None));
+        assert_eq!(e.tyres_available, Some(56));
     }
 
     #[test]

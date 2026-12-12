@@ -54,6 +54,27 @@ pub struct RestData {
     /// Raw `/rest/strategy/usage` response.
     pub stint_usage: Option<Value>,
     pub forecast: Option<Forecast>,
+    pub pit_stop_times: Option<PitStopTimes>,
+    /// Tyres the team may use in the session (`SESSSET_tires_available_in_garage`).
+    pub tyres_available: Option<i64>,
+}
+
+/// Pit crew timings from RepairAndRefuel's `pitStopTimes.times` (seconds; fills per second).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PitStopTimes {
+    pub fuel_fill_lps: Option<f64>,
+    pub fuel_insert_s: Option<f64>,
+    pub fuel_remove_s: Option<f64>,
+    pub fuel_concurrent: bool,
+    pub ve_fill_pct_s: Option<f64>,
+    pub ve_insert_s: Option<f64>,
+    pub ve_remove_s: Option<f64>,
+    pub ve_concurrent: bool,
+    pub four_tyres_s: Option<f64>,
+    pub two_tyres_s: Option<f64>,
+    pub tyres_concurrent: bool,
+    pub driver_change_s: Option<f64>,
+    pub driver_concurrent: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -142,6 +163,7 @@ fn apply(d: &mut RestData, route: Route, body: Option<&Value>) {
         Route::Sessions => {
             d.time_scale = v.pointer("/SESSSET_race_timescale/currentValue").and_then(Value::as_i64);
             d.private_qualifying = v.pointer("/SESSSET_private_qual/currentValue").and_then(Value::as_i64);
+            d.tyres_available = v.pointer("/SESSSET_tires_available_in_garage/currentValue").and_then(Value::as_i64);
         }
         Route::Garage => {
             let text = |key: &str| v.pointer(&format!("/{key}/stringValue")).and_then(Value::as_str);
@@ -156,12 +178,34 @@ fn apply(d: &mut RestData, route: Route, body: Option<&Value>) {
             d.brake_wear = wheels(v, "/wearables/brakes");
             d.suspension_damage = wheels(v, "/wearables/suspension");
             d.track_clock_time = num(v, "/sessionTime/timeOfDay");
+            d.pit_stop_times = v.pointer("/pitStopTimes/times").map(pit_stop_times);
         }
         Route::PitEstimate => {
             d.penalty_time = num(v, "/penalties");
             d.pit_stop_estimate = body.cloned();
         }
         Route::Usage => d.stint_usage = body.cloned(),
+    }
+}
+
+fn pit_stop_times(t: &Value) -> PitStopTimes {
+    let n = |k: &str| t.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+    let on = |k: &str| n(k).is_some_and(|x| x != 0.0);
+    PitStopTimes {
+        fuel_fill_lps: n("FuelFillRate"),
+        fuel_insert_s: n("FuelInsert"),
+        fuel_remove_s: n("FuelRemove"),
+        fuel_concurrent: on("FuelTimeConcurrent"),
+        // The game gives a fraction per second.
+        ve_fill_pct_s: n("virtualEnergyFillRate").map(|r| r * 100.0),
+        ve_insert_s: n("virtualEnergyInsert"),
+        ve_remove_s: n("virtualEnergyRemove"),
+        ve_concurrent: on("virtualEnergyTimeConcurrent"),
+        four_tyres_s: n("FourTireChange"),
+        two_tyres_s: n("TwoTireChange"),
+        tyres_concurrent: on("TireTimeConcurrent"),
+        driver_change_s: n("DriverChange"),
+        driver_concurrent: on("DriverConcurrent"),
     }
 }
 
@@ -223,5 +267,28 @@ mod tests {
         assert_eq!(ratio("90.0L / 31.0 laps"), Some(90.0 / 31.0));
         assert_eq!(ratio("90.0L"), None);
         assert_eq!(ratio("5 / 0 laps"), None);
+    }
+
+    #[test]
+    fn rest_reads_pit_stop_times_and_tyres_available() {
+        let mut d = RestData::default();
+        let rr = serde_json::json!({"pitStopTimes":{"times":{"FuelFillRate":3.4,"FuelInsert":1,"FuelRemove":1,"FuelTimeConcurrent":1,
+            "virtualEnergyFillRate":0.025,"virtualEnergyInsert":0,"virtualEnergyTimeConcurrent":1,
+            "FourTireChange":12,"TwoTireChange":4.5,"TireTimeConcurrent":0,"DriverChange":25,"DriverConcurrent":1}}});
+        apply(&mut d, Route::RepairAndRefuel, Some(&rr));
+        let p = d.pit_stop_times.clone().unwrap();
+        assert_eq!(p.fuel_fill_lps, Some(3.4));
+        assert_eq!(p.ve_fill_pct_s, Some(2.5));
+        assert_eq!(p.ve_insert_s, Some(0.0));
+        assert_eq!(p.ve_remove_s, None);
+        assert!(p.fuel_concurrent && p.ve_concurrent && p.driver_concurrent && !p.tyres_concurrent);
+        assert_eq!((p.four_tyres_s, p.two_tyres_s, p.driver_change_s), (Some(12.0), Some(4.5), Some(25.0)));
+
+        apply(&mut d, Route::Sessions, Some(&serde_json::json!({"SESSSET_tires_available_in_garage":{"currentValue":56}})));
+        assert_eq!(d.tyres_available, Some(56));
+        apply(&mut d, Route::Sessions, Some(&serde_json::json!({})));
+        assert_eq!(d.tyres_available, None);
+        apply(&mut d, Route::RepairAndRefuel, Some(&serde_json::json!({})));
+        assert_eq!(d.pit_stop_times, None);
     }
 }

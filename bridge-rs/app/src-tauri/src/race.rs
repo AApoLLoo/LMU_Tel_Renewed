@@ -54,7 +54,11 @@ pub struct RaceTracker {
 /// and telemetry's mLapInvalidated never says so.
 fn scored(lap: LapCompleted, scor: Option<&VehicleScoringInfoV01>) -> LapCompleted {
     let lap_time = scor.map(|s| s.mLastLapTime).filter(|t| *t > 0.0);
-    LapCompleted { invalidated: lap.invalidated || (lap_time.is_none() && !lap.pit_lap), lap_time, ..lap }
+    let sectors_s = match scor {
+        Some(s) if lap_time.is_some() => crate::convert::sectors(s.mLastSector1, s.mLastSector2, s.mLastLapTime),
+        _ => [None; 3],
+    };
+    LapCompleted { invalidated: lap.invalidated || (lap_time.is_none() && !lap.pit_lap), lap_time, sectors_s, ..lap }
 }
 
 fn kind_tag(k: SessionKind) -> &'static str {
@@ -310,6 +314,23 @@ mod tests {
         assert!(t.update(&b.snapshot(), 3).lap_completed.is_none());
         b.set_scoring(0, |v| v.mTotalLaps = 5);
         assert!(t.update(&b.snapshot(), 3).lap_completed.unwrap().invalidated);
+    }
+
+    #[test]
+    fn counted_lap_carries_its_sectors() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).fuel(47.0).set_scoring(0, |v| {
+            v.mLastLapTime = 100.0;
+            v.mLastSector1 = 30.0;
+            v.mLastSector2 = 65.0;
+        });
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert_eq!(lap.sectors_s, [Some(30.0), Some(35.0), Some(35.0)]);
+        b.lap(5).fuel(44.0).set_scoring(0, |v| v.mLastLapTime = -1.0);
+        assert_eq!(t.update(&b.snapshot(), 3).lap_completed.unwrap().sectors_s, [None; 3]);
     }
 
     #[test]
