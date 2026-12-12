@@ -411,7 +411,7 @@ impl TeamTask {
         let changes = match msg {
             BridgeMessage::Hello(_) => return,
             BridgeMessage::Presence(p) => self.state.presence(&user, &p, now_ms()),
-            BridgeMessage::SessionStarted(s) => self.state.session_started(&user, &s),
+            BridgeMessage::SessionStarted(s) => self.state.session_started(&user, &s, now_ms()),
             BridgeMessage::LapCompleted(l) => self.state.lap_completed(&user, &l),
             live @ (BridgeMessage::Car(_) | BridgeMessage::Field(_) | BridgeMessage::Env(_)) => {
                 if self.state.active_driver() != Some(user.as_str()) {
