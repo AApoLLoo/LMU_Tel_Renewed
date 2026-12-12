@@ -150,7 +150,7 @@ async fn session_start_sent_on_every_connection() {
     let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
     let url = format!("ws://127.0.0.1:{port}/ws/bridge");
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
-    let started = BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into() });
+    let started = BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None });
     // Emitted before the first connection: survives the stale-message purge.
     link.tx.try_send(started.clone()).unwrap();
     link.tx.try_send(car()).unwrap();

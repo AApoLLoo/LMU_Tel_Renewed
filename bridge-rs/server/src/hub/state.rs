@@ -240,7 +240,7 @@ mod tests {
     }
 
     fn started(id: &str) -> SessionStarted {
-        SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "x".into() }
+        SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "x".into(), elapsed_s: None }
     }
 
     fn lap(n: u32, time: f64, fuel: Option<f64>) -> LapCompleted {

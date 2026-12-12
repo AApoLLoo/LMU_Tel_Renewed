@@ -30,6 +30,7 @@ fn bridge_messages() -> Vec<BridgeMessage> {
             kind: SessionKind::Race,
             track: "Le Mans".into(),
             driver_name: "Max".into(),
+            elapsed_s: Some(3600.0),
         }),
         BridgeMessage::LapCompleted(LapCompleted {
             session_id: "s".into(),

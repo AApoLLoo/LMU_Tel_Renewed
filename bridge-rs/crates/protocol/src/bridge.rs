@@ -275,6 +275,9 @@ pub struct SessionStarted {
     pub kind: SessionKind,
     pub track: String,
     pub driver_name: String,
+    /// Seconds the game session has been running: lets the server match drivers in the same session and spot a restart.
+    #[serde(default)]
+    pub elapsed_s: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]

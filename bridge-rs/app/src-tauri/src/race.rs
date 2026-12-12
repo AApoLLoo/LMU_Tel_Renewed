@@ -1,6 +1,6 @@
 //! Driver state, session changes and lap completion, tracked frame by frame.
 
-use crate::convert::{cstr, scoring_for, session_kind};
+use crate::convert::{cstr, finite, scoring_for, session_kind};
 use lmu_reader::Snapshot;
 use protocol::{DriverState, Field, LapCompleted, SessionKind, SessionStarted};
 use std::collections::HashMap;
@@ -91,7 +91,8 @@ impl RaceTracker {
             let kind = session_kind(info.mSession);
             let id = format!("{}_{}_{}", self.team_id, kind_tag(kind), now_unix);
             let driver_name = scor.map(|s| cstr(&{ s.mDriverName })).unwrap_or_else(|| cstr(&{ info.mPlayerName }));
-            session_started = Some(SessionStarted { session_id: id.clone(), kind, track: cstr(&{ info.mTrackName }), driver_name });
+            let elapsed_s = finite(info.mCurrentET).filter(|s| *s >= 0.0);
+            session_started = Some(SessionStarted { session_id: id.clone(), kind, track: cstr(&{ info.mTrackName }), driver_name, elapsed_s });
             self.session = Some((info.mSession, id));
             self.lap = None;
         }
@@ -196,10 +197,11 @@ mod tests {
     #[test]
     fn first_frame_starts_session() {
         let mut b = SnapBuilder::new();
-        b.session(10, false).lap(1);
+        b.session(10, false).lap(1).set_info(|i| i.mCurrentET = 120.0);
         let ev = tracker().update(&b.snapshot(), 1_765_400_000);
         let s = ev.session_started.unwrap();
         assert_eq!(s.session_id, "fbt-24h_RACE_1765400000");
+        assert_eq!(s.elapsed_s, Some(120.0));
         assert!(ev.lap_completed.is_none());
     }
 

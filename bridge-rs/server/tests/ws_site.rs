@@ -29,7 +29,7 @@ async fn driver(r: &Race) -> FakeBridge {
     b.recv().await;
     b.send(BridgeMessage::Presence(Presence { state: DriverState::Driving, driver_name: "Max".into(), vehicle_index: Some(0), session_kind: SessionKind::Race })).await;
     assert!(matches!(b.recv().await, ServerMessage::ActiveDriverChanged { .. }));
-    b.send(BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_RACE_1000".into(), kind: SessionKind::Race, track: "Spa".into(), driver_name: "Max".into() })).await;
+    b.send(BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_RACE_1000".into(), kind: SessionKind::Race, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None })).await;
     b
 }
 

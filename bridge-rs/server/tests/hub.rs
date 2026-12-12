@@ -54,7 +54,7 @@ fn presence(state: DriverState) -> BridgeMessage {
 }
 
 fn session(id: &str) -> BridgeMessage {
-    BridgeMessage::SessionStarted(SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into() })
+    BridgeMessage::SessionStarted(SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None })
 }
 
 fn lap(n: u32) -> BridgeMessage {

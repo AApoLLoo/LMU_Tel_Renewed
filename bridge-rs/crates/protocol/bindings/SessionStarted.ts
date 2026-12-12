@@ -5,4 +5,8 @@ export type SessionStarted = {
 /**
  * `<team>_<KIND>_<unix time>`
  */
-session_id: string, kind: SessionKind, track: string, driver_name: string, };
+session_id: string, kind: SessionKind, track: string, driver_name: string, 
+/**
+ * Seconds the game session has been running: lets the server match drivers in the same session and spot a restart.
+ */
+elapsed_s: number | null, };
