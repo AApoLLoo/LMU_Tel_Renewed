@@ -139,6 +139,7 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     allVehicles: field.vehicles,
     trackLength: field.session.track_length_m ?? 0,
     veCurrent: vePercent(car.ve_fraction) ?? 0,
+    pitStopTimes: s.env?.pit_stop_times ?? null,
   }
 }
 

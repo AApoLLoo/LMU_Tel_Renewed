@@ -1,8 +1,9 @@
 // Stint plan, pit rejoin prediction and fuel saving, ported from the old site's engine.
 // Drivers are account names; the per-stint settings come from the shared RacePlan.
-import type { FieldVehicle } from '../protocol'
+import type { FieldVehicle, PitStopTimes } from '../protocol'
 import type { StintConfig } from '../strategy/plan'
 import { DEFAULT_LAP_TIME, DEFAULT_STATIONARY_TIME, MAX_STINTS_LOOKAHEAD, PIT_LANE_LOSS } from './constants'
+import { stopSeconds, tyreChange } from './pitStop'
 import type { Driver } from './types'
 
 export type StrategySessionMode = 'RACE' | 'QUALIFY' | 'PRACTICE' | 'UNKNOWN'
@@ -47,6 +48,8 @@ export interface StrategyInput {
   allVehicles: FieldVehicle[]
   trackLength?: number // m, enables the exact pit-exit prediction
   veCurrent?: number // % of virtual energy left in the car
+  /** Crew timings from the game; without them the stop lasts `strategyEstPitTime`. */
+  pitStopTimes?: PitStopTimes | null
 }
 
 export interface Stint {
@@ -68,6 +71,8 @@ export interface Stint {
   isDone: boolean
   note: string
   lapsCount: number
+  /** Stationary time of the stop before this stint, from the game's crew timings (future stints only). */
+  stopS?: number
 }
 
 export interface FuelSaving {
@@ -124,6 +129,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     allVehicles,
     trackLength = 0,
     veCurrent = 0,
+    pitStopTimes,
   } = input
 
   // 1. Race targets
@@ -225,7 +231,20 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       ? `${fuelCurrent.toFixed(1)} L (reste)`
       : `${fuelFromVE.toFixed(1)} L`
 
+    // What the crew adds before this stint: what the stint uses (energy decides the fuel when the car runs on it).
+    let stopS: number | undefined
+    if (pitStopTimes && simIdx > currentStintIndex) {
+      const vePct = useVE && stintVECons > 0 ? Math.min(100, lapsDuration * stintVECons) : 0
+      stopS = stopSeconds(pitStopTimes, {
+        fuelL: vePct > 0 ? vePct * fuelVERatio : Math.min(tankCapacity, fuelNeeded),
+        vePct,
+        tyres: tyreChange(config.tyres),
+        driverChange: stints[stints.length - 1]?.driverId !== d.user,
+      })
+    }
+
     stints.push({
+      stopS,
       id: simIdx, stopNum: simIdx + 1,
       startLap: simulationLap, endLap: simulationLap + lapsDuration,
       lapsCount: lapsDuration, fuel: fuelDisplay,
@@ -242,14 +261,15 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     if (simIdx > currentStintIndex + (isRaceSession ? MAX_STINTS_LOOKAHEAD : 2)) break
   }
 
-  const pitPrediction = calculatePitPrediction(allVehicles, strategyEstPitTime, trackLength, avgLapTimeSeconds)
+  const stopTime = stints.find((s) => s.isNext)?.stopS ?? strategyEstPitTime
+  const pitPrediction = calculatePitPrediction(allVehicles, stopTime, trackLength, avgLapTimeSeconds)
 
   const fuelSaving = isRaceSession
     ? calculateFuelSaving({
         lapsLeft: totalLapsTarget - currentLap,
         fuelCurrent, tankCapacity, fuelCons: activeFuelCons,
         useVE, veCurrent, veCons: activeVECons,
-        pitLoss: pitLossSeconds(strategyEstPitTime),
+        pitLoss: pitLossSeconds(stopTime),
       })
     : undefined
 
