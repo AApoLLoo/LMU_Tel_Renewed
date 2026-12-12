@@ -34,6 +34,22 @@ fn gunzip(bytes: &[u8]) -> anyhow::Result<Vec<LapSample>> {
     Ok(serde_json::from_slice(&json)?)
 }
 
+/// One position per `OUTLINE_STEP_M` of the lap, with its distance: what the map needs of a lap.
+const OUTLINE_STEP_M: f64 = 10.0;
+
+fn outline(samples: &[LapSample]) -> Value {
+    let mut last = None;
+    let points = samples
+        .iter()
+        .filter(|p| {
+            let slice = (p.distance_m / OUTLINE_STEP_M).floor() as i64;
+            p.distance_m >= 0.0 && last.replace(slice) != Some(slice)
+        })
+        .map(|p| json!({ "x": p.x, "z": p.z, "d": p.distance_m }))
+        .collect();
+    Value::Array(points)
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> ApiResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::Internal(e.into()))?.map_err(ApiError::Internal)
 }
@@ -83,6 +99,20 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    // The fastest valid lap draws the circuit: a lap through the pit lane is never the fastest.
+    if let (1, false, Some(lap_time)) = (inserted, up.invalidated, up.lap_time.filter(|t| *t > 0.0)) {
+        sqlx::query(
+            "INSERT INTO track_outlines (team_id, track, lap_time, points)
+             SELECT team_id, track, $2, $3 FROM sessions WHERE id = $1 AND track <> ''
+             ON CONFLICT (team_id, track) DO UPDATE SET lap_time = EXCLUDED.lap_time, points = EXCLUDED.points, updated_at = now()
+             WHERE EXCLUDED.lap_time < track_outlines.lap_time",
+        )
+        .bind(&up.session_id)
+        .bind(lap_time)
+        .bind(outline(&up.samples))
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(if inserted == 1 { StatusCode::CREATED } else { StatusCode::OK })
 }
@@ -173,6 +203,18 @@ async fn lap(State(s): State<AppState>, user: AuthUser, Path((session, lap)): Pa
     }))
 }
 
+/// The outline of the session's circuit, from any of the team's sessions there; `[]` when none is known yet.
+async fn session_track(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Json<Value>> {
+    readable_session(&s, &user, &session).await?;
+    let points: Option<Value> = sqlx::query_scalar(
+        "SELECT o.points FROM track_outlines o JOIN sessions s ON s.team_id = o.team_id AND s.track = o.track WHERE s.id = $1",
+    )
+    .bind(&session)
+    .fetch_optional(&s.db)
+    .await?;
+    Ok(Json(points.unwrap_or_else(|| Value::Array(vec![]))))
+}
+
 async fn delete_session(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Response> {
     let team = readable_session(&s, &user, &session).await?;
     if !can_manage(&user, membership(&s.db, &team, user.id).await?) {
@@ -190,6 +232,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/sessions/{id}", delete(delete_session))
         .route("/api/sessions/{id}/laps", get(session_laps))
         .route("/api/sessions/{id}/laps/{lap}", get(lap))
+        .route("/api/sessions/{id}/track", get(session_track))
 }
 
 /// `POST /api/laps`, with its own body limit; merge it after the default limit layer.

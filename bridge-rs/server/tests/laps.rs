@@ -134,3 +134,58 @@ async fn retention_zero_keeps_everything() {
     assert_eq!(fbt_server::retention::sweep(&app.db, 0, far).await.unwrap(), 0);
     assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&max), None).await.0, 200);
 }
+
+/// A lap with one sample per metre, x = distance: its outline keeps one point per 10 m.
+fn timed_lap(session: &str, lap: u32, lap_time: f64, invalidated: bool, metres: usize) -> serde_json::Value {
+    let samples = (0..metres).map(|i| LapSample { distance_m: i as f64, x: i as f64, z: lap_time, ..LapSample::default() }).collect();
+    serde_json::to_value(LapUpload { session_id: session.into(), lap, driver_name: "Max V".into(), lap_time: Some(lap_time), invalidated, avg_speed_kmh: 201.0, samples }).unwrap()
+}
+
+async fn session_on(app: &TestApp, id: &str, track: &str) {
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, 'fbt', 'race', $2, now())")
+        .bind(id)
+        .bind(track)
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn track_outline_from_fastest_valid_lap_serves_later_sessions() {
+    let (app, max, lea, _) = setup().await;
+    session_on(&app, SESSION, "Le Mans").await;
+    session_on(&app, "fbt_PRACTICE_1765500000", "Le Mans").await;
+    session_on(&app, "fbt_PRACTICE_1765600000", "Spa").await;
+    let track = |s: &'static str| {
+        let (app, lea) = (&app, lea.clone());
+        async move { call(app, "GET", &format!("/api/sessions/{s}/track"), Some(&lea), None).await }
+    };
+    // Nothing yet on this track.
+    assert_eq!(track("fbt_PRACTICE_1765500000").await, (200, json!([])));
+
+    assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 1, 130.0, false, 1000)).await, 201);
+    assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 2, 120.0, true, 1000)).await, 201); // invalid: ignored
+    assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 3, 125.0, false, 1000)).await, 201); // faster: replaces
+    assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 4, 128.0, false, 1000)).await, 201); // slower: kept out
+
+    let (s, v) = track("fbt_PRACTICE_1765500000").await;
+    assert_eq!(s, 200);
+    let points = v.as_array().unwrap();
+    assert_eq!(points.len(), 100);
+    assert_eq!(points[3], json!({"x": 30.0, "z": 125.0, "d": 30.0}));
+    // Another circuit has its own.
+    assert_eq!(track("fbt_PRACTICE_1765600000").await, (200, json!([])));
+
+    // Kept after the samples are cleared.
+    let far = SystemTime::now() + Duration::from_secs(365 * 86_400);
+    fbt_server::retention::sweep(&app.db, 30, far).await.unwrap();
+    assert_eq!(track("fbt_PRACTICE_1765500000").await.1.as_array().unwrap().len(), 100);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn non_member_cannot_read_track_outline() {
+    let (app, _, _, bob) = setup().await;
+    session_on(&app, SESSION, "Le Mans").await;
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "GET", "/api/sessions/fbt_RACE_1/track", Some(&bob), None).await.0, 404);
+}

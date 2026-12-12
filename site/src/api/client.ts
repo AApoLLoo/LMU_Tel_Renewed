@@ -71,6 +71,8 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     deleteTeam: (id: string) => call<{ ok: true }>('DELETE', team(id)),
     sessionLaps: (sessionId: string) => call<LapSummary[]>('GET', `${session(sessionId)}/laps`),
     lap: (sessionId: string, lap: number) => call<LapUpload>('GET', `${session(sessionId)}/laps/${lap}`),
+    /** The circuit's outline kept by the server for this session's track; empty when none is known yet. */
+    track: (sessionId: string) => call<{ x: number; z: number; d: number }[]>('GET', `${session(sessionId)}/track`),
   }
 }
 

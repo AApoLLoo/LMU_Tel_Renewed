@@ -57,8 +57,11 @@ export function project(p: Point, b: Bounds, size: number, padding = size * 0.05
   return { x: offX + (p.x - b.minX) * scale, y: offY + (b.maxZ - p.z) * scale }
 }
 
-/** The positions of the session's last clean recorded lap (or any lap with positions), or null when there is none. */
+/** The circuit kept by the server for this track, else the positions of the session's last clean recorded lap
+ * (or any lap with positions), or null when there is none. */
 export async function loadSessionTrack(client: Api, sessionId: string): Promise<TrackPoint[] | null> {
+  const kept = await client.track(sessionId).catch(() => []) // a server without the route yet: fall back to the laps
+  if (kept.length >= 3) return kept
   const laps = [...(await client.sessionLaps(sessionId))].reverse().filter((l) => l.has_samples)
   const last = laps.find((l) => !l.invalidated && l.lap_time) ?? laps[0]
   if (!last) return null

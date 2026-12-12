@@ -68,14 +68,21 @@ test('loads_outline_from_last_recorded_lap', async () => {
   const calls = mockFetch((_m, path) =>
     path === '/api/sessions/s1/laps'
       ? [200, [{ lap: 3, has_samples: true, invalidated: false, lap_time: 100 }, { lap: 4, has_samples: true, invalidated: false, lap_time: 99 }, { lap: 5, has_samples: true, invalidated: true, lap_time: 98 }, { lap: 6, has_samples: false }]]
-      : path === '/api/sessions/s1/laps/4' ? [200, { lap: 4, samples }] : [404, { error: 'introuvable' }],
+      : path === '/api/sessions/s1/laps/4' ? [200, { lap: 4, samples }] : path === '/api/sessions/s1/track' ? [200, []] : [404, { error: 'introuvable' }],
   )
   const track = await loadSessionTrack(api({ base: 'http://server.test', token: 'jwt' }), 's1')
-  expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/sessions/s1/laps', '/api/sessions/s1/laps/4'])
+  expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/sessions/s1/track', '/api/sessions/s1/laps', '/api/sessions/s1/laps/4'])
   expect(track!.length).toBe(400)
   expect(track![7]).toMatchObject({ d: 7 })
-  mockFetch(() => [200, [{ lap: 2, has_samples: false }]])
+  mockFetch((_m, path) => [200, path.endsWith('/track') ? [] : [{ lap: 2, has_samples: false }]])
   expect(await loadSessionTrack(api({ base: 'http://server.test', token: 'jwt' }), 's1')).toBeNull()
+})
+
+test('circuit_kept_by_the_server_comes_first', async () => {
+  const outline = [{ x: 1, z: 2, d: 0 }, { x: 3, z: 4, d: 10 }, { x: 5, z: 6, d: 20 }]
+  const calls = mockFetch((_m, path) => (path === '/api/sessions/s1/track' ? [200, outline] : [404, { error: 'introuvable' }]))
+  expect(await loadSessionTrack(api({ base: 'http://server.test', token: 'jwt' }), 's1')).toEqual(outline)
+  expect(calls).toHaveLength(1)
 })
 
 function setup(loadTrack?: DashboardValue['loadTrack'], field: Field | null = demoSnapshot(4500).field) {
