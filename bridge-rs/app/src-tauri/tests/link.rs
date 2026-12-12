@@ -174,3 +174,24 @@ async fn session_start_sent_on_every_connection_with_fresh_elapsed_time() {
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
     check(next_msg(&mut ws).await);
 }
+
+#[tokio::test]
+async fn laps_completed_while_offline_sent_after_first_presence() {
+    let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+    let url = format!("ws://127.0.0.1:{port}/ws/bridge");
+    let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
+    let started = SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None };
+    let lap = LapCompleted { session_id: "fbt_RACE_1".into(), lap: 3, lap_time: Some(211.4), fuel_used: Some(3.1), ve_used: None, invalidated: false, pit_lap: false };
+    link.tx.try_send(BridgeMessage::SessionStarted(started)).unwrap();
+    link.tx.try_send(BridgeMessage::LapCompleted(lap.clone())).unwrap();
+    link.tx.try_send(car()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut conns = fake_server_on(TcpListener::bind(("127.0.0.1", port)).await.unwrap()).await;
+    let mut ws = tokio::time::timeout(Duration::from_secs(5), conns.recv()).await.unwrap().unwrap();
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::SessionStarted(_)));
+    // The server drops a bridge's presence when it disconnects: laps count once it is back in the car.
+    link.tx.try_send(presence()).unwrap();
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Presence(_)));
+    assert_eq!(next_msg(&mut ws).await, BridgeMessage::LapCompleted(lap));
+}
