@@ -3,7 +3,7 @@
 use crate::log::LogSink;
 use crate::rates::{RETRY_MIN, next_retry};
 use futures_util::{SinkExt, StreamExt};
-use protocol::{BridgeMessage, Hello, RejectReason, ServerMessage};
+use protocol::{BridgeMessage, Hello, RejectReason, ServerMessage, SessionStarted};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::connect_async;
@@ -55,9 +55,33 @@ fn may_send_when_not_active(m: &BridgeMessage) -> bool {
     matches!(m, BridgeMessage::Presence(_) | BridgeMessage::SessionStarted(_) | BridgeMessage::LapCompleted(_))
 }
 
-fn remember_session(last: &mut Option<BridgeMessage>, m: &BridgeMessage) {
-    if matches!(m, BridgeMessage::SessionStarted(_)) {
-        *last = Some(m.clone());
+/// The last session start and when it was emitted: resent on every connection.
+type LastSession = Option<(SessionStarted, Instant)>;
+
+fn remember_session(last: &mut LastSession, m: &BridgeMessage) {
+    if let BridgeMessage::SessionStarted(s) = m {
+        *last = Some((s.clone(), Instant::now()));
+    }
+}
+
+/// The game session kept running since it was announced: the server dates the session from this.
+fn refreshed((s, at): &(SessionStarted, Instant)) -> BridgeMessage {
+    BridgeMessage::SessionStarted(SessionStarted { elapsed_s: s.elapsed_s.map(|e| e + at.elapsed().as_secs_f64()), ..s.clone() })
+}
+
+/// Runs `fut` (a wait while not connected) and keeps reading the queue meanwhile: other messages are
+/// stale and dropped, a session start is remembered with the time it was emitted. `None` when the
+/// engine has closed the queue.
+async fn offline<T>(fut: impl std::future::Future<Output = T>, rx: &mut mpsc::Receiver<BridgeMessage>, last: &mut LastSession) -> Option<T> {
+    tokio::pin!(fut);
+    loop {
+        tokio::select! {
+            out = &mut fut => return Some(out),
+            m = rx.recv() => match m {
+                Some(m) => remember_session(last, &m),
+                None => return None,
+            },
+        }
     }
 }
 
@@ -71,7 +95,7 @@ async fn run(url: String, hello: Hello, me: String, log: LogSink, mut rx: mpsc::
             End::Retry => {}
         }
         status.send_replace(LinkStatus::Backoff { retry_in: backoff });
-        tokio::time::sleep(backoff).await;
+        let _ = offline(tokio::time::sleep(backoff), &mut rx, &mut last_session).await;
         backoff = next_retry(backoff);
         if rx.is_closed() {
             status.send_replace(LinkStatus::Stopped);
@@ -89,9 +113,13 @@ async fn session(
     rx: &mut mpsc::Receiver<BridgeMessage>,
     status: &watch::Sender<LinkStatus>,
     backoff: &mut Duration,
-    last_session: &mut Option<BridgeMessage>,
+    last_session: &mut LastSession,
 ) -> End {
-    let ws = match connect_async(url).await {
+    let Some(conn) = offline(connect_async(url), rx, last_session).await else {
+        status.send_replace(LinkStatus::Stopped);
+        return End::Stop;
+    };
+    let ws = match conn {
         Ok((ws, _)) => ws,
         Err(e) => {
             log.warn(format!("Serveur injoignable : {e}"));
@@ -99,7 +127,7 @@ async fn session(
         }
     };
     let (mut write, mut read) = ws.split();
-    // Whatever piled up while offline is stale, except the session start: laps refer to it.
+    // Same as while offline: what is still queued is stale, except the session start.
     while let Ok(m) = rx.try_recv() {
         remember_session(last_session, &m);
     }
@@ -108,8 +136,8 @@ async fn session(
         return End::Retry;
     }
     // Sent again on every connection: the server may have missed it or restarted.
-    if let Some(m) = last_session
-        && write.send(Message::text(serde_json::to_string(m).expect("message serializes"))).await.is_err()
+    if let Some(last) = last_session
+        && write.send(Message::text(serde_json::to_string(&refreshed(last)).expect("message serializes"))).await.is_err()
     {
         return End::Retry;
     }

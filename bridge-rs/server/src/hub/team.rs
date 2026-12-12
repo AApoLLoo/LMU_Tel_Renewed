@@ -282,9 +282,11 @@ impl TeamTask {
         }
     }
 
+    /// The last live session: a row without a track was made by a trace upload under another
+    /// bridge's own id, never announced as the team's session.
     async fn load(&mut self) -> sqlx::Result<()> {
         let session = sqlx::query(
-            "SELECT id, kind, track, (extract(epoch FROM started_at) * 1000)::bigint AS ms FROM sessions WHERE team_id = $1 ORDER BY started_at DESC LIMIT 1",
+            "SELECT id, kind, track, (extract(epoch FROM started_at) * 1000)::bigint AS ms FROM sessions WHERE team_id = $1 AND track <> '' ORDER BY started_at DESC LIMIT 1",
         )
         .bind(&self.team_id)
         .fetch_optional(&self.db)

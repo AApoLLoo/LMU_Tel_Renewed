@@ -146,22 +146,31 @@ async fn drops_messages_while_disconnected() {
 }
 
 #[tokio::test]
-async fn session_start_sent_on_every_connection() {
+async fn session_start_sent_on_every_connection_with_fresh_elapsed_time() {
     let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
     let url = format!("ws://127.0.0.1:{port}/ws/bridge");
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
-    let started = BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None });
+    let started = SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: Some(100.0) };
+    let sent_at = std::time::Instant::now();
     // Emitted before the first connection: survives the stale-message purge.
-    link.tx.try_send(started.clone()).unwrap();
+    link.tx.try_send(BridgeMessage::SessionStarted(started.clone())).unwrap();
     link.tx.try_send(car()).unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     let mut conns = fake_server_on(TcpListener::bind(("127.0.0.1", port)).await.unwrap()).await;
+    // The game session kept running while the bridge waited: the elapsed time is brought up to date.
+    let check = |m: BridgeMessage| {
+        let BridgeMessage::SessionStarted(s) = m else { panic!("expected session start, got {m:?}") };
+        let since = sent_at.elapsed().as_secs_f64();
+        let elapsed = s.elapsed_s.unwrap();
+        assert_eq!(s.session_id, started.session_id);
+        assert!(elapsed > 100.0 + since - 0.3 && elapsed <= 100.0 + since, "elapsed {elapsed}, {since} s since the announcement");
+    };
     let mut ws = tokio::time::timeout(Duration::from_secs(5), conns.recv()).await.unwrap().unwrap();
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
-    assert_eq!(next_msg(&mut ws).await, started);
-    // Server drops the connection: the bridge reconnects and announces it again.
+    check(next_msg(&mut ws).await);
+    // Server drops the connection: the bridge reconnects and announces it again, still up to date.
     ws.close(None).await.unwrap();
     let mut ws = tokio::time::timeout(Duration::from_secs(5), conns.recv()).await.unwrap().unwrap();
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
-    assert_eq!(next_msg(&mut ws).await, started);
+    check(next_msg(&mut ws).await);
 }

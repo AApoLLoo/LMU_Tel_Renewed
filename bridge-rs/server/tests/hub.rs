@@ -262,3 +262,25 @@ async fn unreadable_database_refuses_clients() {
     let closed = tokio::time::timeout(Duration::from_secs(3), async { while site.events.recv().await.is_some() {} }).await;
     assert!(closed.is_ok(), "site channel closed when the team state cannot be loaded");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_ignores_a_session_row_made_by_a_trace_upload() {
+    let (app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let (out, _rx) = bridge_out();
+    let (conn, _) = team.bridge_join("max".into(), out).await;
+    let (so, mut site) = site_out();
+    team.site_join("lea".into(), so).await;
+    team.bridge_message(conn, presence(DriverState::Driving)).await;
+    team.bridge_message(conn, session("fbt_RACE_1000")).await;
+    team.bridge_message(conn, lap(1)).await;
+    site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 1)).await;
+    // Another driver's bridge uploaded a trace under its own id: a newer row with no track.
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ('fbt_RACE_2000', 'fbt', 'race', now() + interval '1 hour')").execute(&app.db).await.unwrap();
+
+    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let (so, _s) = site_out();
+    let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
+    assert_eq!(snap.session.unwrap().session_id, "fbt_RACE_1000");
+    assert_eq!(snap.laps.len(), 1);
+}

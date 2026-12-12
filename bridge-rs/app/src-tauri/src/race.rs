@@ -45,6 +45,8 @@ pub struct RaceTracker {
     session: Option<(i32, String)>,
     lap: Option<LapState>,
     pending: Option<PendingLap>,
+    /// Session clock (`mCurrentET`) of the previous frame.
+    last_et: Option<f64>,
 }
 
 fn kind_tag(k: SessionKind) -> &'static str {
@@ -59,7 +61,7 @@ fn kind_tag(k: SessionKind) -> &'static str {
 
 impl RaceTracker {
     pub fn new(team_id: String) -> Self {
-        Self { team_id, session: None, lap: None, pending: None }
+        Self { team_id, session: None, lap: None, pending: None, last_et: None }
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -84,6 +86,7 @@ impl RaceTracker {
             }
         };
 
+        let et = finite(info.mCurrentET);
         let lap_now = telem.map(|t| t.mLapNumber);
         let went_back = matches!((&self.lap, lap_now), (Some(l), Some(n)) if n < l.number);
         let mut session_started = None;
@@ -91,7 +94,8 @@ impl RaceTracker {
             let kind = session_kind(info.mSession);
             let id = format!("{}_{}_{}", self.team_id, kind_tag(kind), now_unix);
             let driver_name = scor.map(|s| cstr(&{ s.mDriverName })).unwrap_or_else(|| cstr(&{ info.mPlayerName }));
-            let elapsed_s = finite(info.mCurrentET).filter(|s| *s >= 0.0);
+            // A restart seen through the lap number before scoring resets its clock: the clock is the old session's.
+            let elapsed_s = et.filter(|e| *e >= 0.0 && !(went_back && self.last_et.is_some_and(|p| *e >= p)));
             session_started = Some(SessionStarted { session_id: id.clone(), kind, track: cstr(&{ info.mTrackName }), driver_name, elapsed_s });
             self.session = Some((info.mSession, id));
             self.lap = None;
@@ -157,6 +161,7 @@ impl RaceTracker {
             }
         }
 
+        self.last_et = et;
         RaceEvents { presence_state, session_started, lap_completed }
     }
 }
@@ -327,6 +332,21 @@ mod tests {
         let ev = t.update(&b.snapshot(), 2);
         assert!(ev.session_started.is_some());
         assert!(ev.lap_completed.is_none());
+    }
+
+    #[test]
+    fn restart_seen_before_the_session_clock_resets_has_no_elapsed_time() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(12).set_info(|i| i.mCurrentET = 2400.0);
+        t.update(&b.snapshot(), 1);
+        // Telemetry already shows the restart, scoring still has the old session's clock.
+        b.lap(0).set_info(|i| i.mCurrentET = 2400.1);
+        assert_eq!(t.update(&b.snapshot(), 2).session_started.unwrap().elapsed_s, None);
+        b.lap(3).set_info(|i| i.mCurrentET = 300.0);
+        t.update(&b.snapshot(), 3);
+        b.lap(0).set_info(|i| i.mCurrentET = 1.0);
+        assert_eq!(t.update(&b.snapshot(), 4).session_started.unwrap().elapsed_s, Some(1.0), "clock reset: trusted");
     }
 
     #[test]
