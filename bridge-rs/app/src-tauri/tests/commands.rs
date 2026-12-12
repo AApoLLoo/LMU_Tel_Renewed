@@ -64,14 +64,14 @@ async fn teams_then_choose_gives_engine_params() {
     Mock::given(method("GET"))
         .and(path("/api/my-lineups"))
         .and(header("authorization", "Bearer jwt"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt", "carCategory": "Hypercar", "myRole": "pilote", "drivers": []}])))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt", "myRole": "pilote"}])))
         .mount(&server)
         .await;
     let (mut core, tokens, dir) = core_with(&server).await;
     assert!(core.engine_params().is_none(), "not logged in");
     tokens.set("jwt").unwrap();
     let teams = core.list_teams().await.unwrap();
-    assert_eq!(teams[0].car_category, "Hypercar");
+    assert_eq!(teams[0].my_role, "pilote");
     assert!(core.engine_params().is_none(), "no team yet");
 
     core.choose_team("fbt".into(), "FBT 24h".into()).unwrap();

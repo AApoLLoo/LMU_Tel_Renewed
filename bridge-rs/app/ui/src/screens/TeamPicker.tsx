@@ -39,7 +39,7 @@ export default function TeamPicker({ onChosen }: { onChosen: (label: string) => 
             <button className="card w-full text-left" onClick={() => choose(t)}>
               <span className="racing block text-lg">{t.id}</span>
               <span className="text-xs text-zinc-400">
-                {t.carCategory || "Catégorie inconnue"} · {t.myRole || "membre"}
+                {t.myRole || "membre"}
               </span>
             </button>
           </li>

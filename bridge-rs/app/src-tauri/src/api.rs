@@ -29,8 +29,6 @@ pub struct Session {
 pub struct Lineup {
     pub id: String,
     #[serde(default)]
-    pub car_category: String,
-    #[serde(default)]
     pub my_role: String,
 }
 
@@ -117,11 +115,11 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/api/my-lineups"))
             .and(header("authorization", "Bearer jwt"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt-24h", "carCategory": "Hypercar", "myRole": "LEADER", "drivers": []}])))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt-24h", "myRole": "LEADER"}])))
             .mount(&server)
             .await;
         let teams = ServerApi::new(&server.uri()).my_lineups("jwt").await.unwrap();
-        assert_eq!(teams, vec![Lineup { id: "fbt-24h".into(), car_category: "Hypercar".into(), my_role: "LEADER".into() }]);
+        assert_eq!(teams, vec![Lineup { id: "fbt-24h".into(), my_role: "LEADER".into() }]);
     }
 
     #[tokio::test]
