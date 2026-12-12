@@ -108,3 +108,38 @@ test('waiting_without_bridge', () => {
   expect(screen.getByText(/en attente des données du bridge/)).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
 })
+
+test('stint_tyres_selector_writes_the_plan', () => {
+  const { editStrategy } = setup()
+  fireEvent.change(screen.getByLabelText('Pneus du relais 6'), { target: { value: '2' } })
+  expect(lastPlan(editStrategy).stints['5']).toEqual({ tyres: '2' })
+})
+
+test('tyre_counter_turns_red_over_the_allocation', () => {
+  const env = { ...demoSnapshot(4500).env!, tyres_available: 4 }
+  setup(4500, { env })
+  // Every stint after the first changes 4 tyres by default.
+  const stints = screen.getAllByRole('row', { name: /^Relais / }).length
+  const counter = screen.getByTestId('tyre-count')
+  expect(counter.textContent).toBe(`Pneus : ${4 * (stints - 1)} / 4`)
+  expect(counter.className).toContain('text-red-300')
+})
+
+test('next_stop_shows_the_calculated_time', () => {
+  setup()
+  expect(within(screen.getByTestId('next-stop')).getByText('Temps calculé')).toBeTruthy()
+})
+
+test('track_limits_card_shows_points', () => {
+  const snap = demoSnapshot(4500)
+  const car = { ...snap.car!, track_limits_steps: 6 }
+  const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 2, track_limits_steps_per_penalty: 8 } }
+  setup(4500, { car, field })
+  expect(within(screen.getByTestId('track-limits')).getByText('3 / 4')).toBeTruthy()
+})
+
+test('sectors_card_lists_drivers', () => {
+  setup()
+  const card = screen.getByTestId('sectors')
+  expect(within(card).getAllByRole('row').length).toBeGreaterThan(1)
+})

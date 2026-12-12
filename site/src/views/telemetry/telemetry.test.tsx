@@ -57,3 +57,20 @@ test('telemetry_rerenders_on_car_only', () => {
   act(() => store.apply({ t: 'car', ...demoSnapshot(4510).car! }, 1))
   expect(renders()).toBe(before + 1)
 })
+
+test('telemetry_shows_regen_and_soc', () => {
+  const car = { ...demoSnapshot(4500).car! }
+  car.hybrid = { ...car.hybrid, regen_kw: 120, soc: 0.55, lift_and_coast: 40 }
+  setup({ car })
+  expect(screen.getByText('120 kW')).toBeTruthy()
+  expect(screen.getByText('55 %')).toBeTruthy()
+  expect(screen.getByText('40 %')).toBeTruthy()
+})
+
+test('tyre_temperature_green_near_optimal', () => {
+  const car = { ...demoSnapshot(4500).car! }
+  car.tyres = { ...car.tyres, surface_c: [70, 89, 86, 85], optimal_c: [75, 75, 75, 75] }
+  setup({ car })
+  expect(within(screen.getByTestId('tyre-0')).getByText('70 °C').className).toContain('text-emerald-300')
+  expect(within(screen.getByTestId('tyre-1')).getByText('89 °C').className).toContain('text-red-400')
+})

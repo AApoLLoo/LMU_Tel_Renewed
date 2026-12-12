@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { fraction, liters, seconds, WAITING } from '../format'
 import { nextStopFuel, pitTimeSeconds, strategyInputs } from '../engine/inputs'
 import { calculateStrategy } from '../engine/strategyEngine'
+import { trackLimits } from '../engine/trackLimits'
 import { useSampled } from '../live/useLive'
 import { parsePlan } from '../strategy/plan'
 import { Card } from '../ui/Card'
@@ -20,6 +21,7 @@ export function DriverColumn() {
   const next = strategy?.stints.find((s) => s.isNext)
   const me = state.field?.vehicles.find((v) => v.is_player)
   const presence = state.presence.find((p) => p.user === state.activeDriver)
+  const tl = trackLimits(state.car?.track_limits_steps, state.field?.session.track_limits_steps_per_point, state.field?.session.track_limits_steps_per_penalty)
   const pitFuel = next && strategy && input ? nextStopFuel(plan, state.car, next, strategy.activeFuelCons, input.currentLap) : null
 
   return (
@@ -31,6 +33,7 @@ export function DriverColumn() {
           <Stat label="Tours du stint" value={me?.stint_laps != null ? String(me.stint_laps) : WAITING} />
           <Stat label="Carburant" value={liters(state.car?.fuel_l)} />
           <Stat label="Énergie" value={fraction(state.car?.ve_fraction)} />
+          {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'urgent' ? 'text-red-300' : tl.level === 'warn' ? 'text-amber-300' : 'text-white'} />}
         </div>
       </Card>
       <Card title="Pilote suivant">

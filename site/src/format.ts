@@ -17,6 +17,9 @@ export function lapTime(s: N): string {
   return `${min}:${rest.toFixed(3).padStart(6, '0')}`
 }
 
+/** Sector time: 30.5 → "30.500"; a minute or more reads like a lap time. */
+export const sectorTime = (s: N): string => (ok(s) && s < 60 ? s.toFixed(3) : lapTime(s))
+
 /** 2.4 → "+2.4" */
 export function gap(s: N): string {
   if (!ok(s)) return WAITING

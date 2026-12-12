@@ -3,6 +3,7 @@ import { useDashboard } from '../dashboard/context'
 import { calculateCautionPit } from '../engine/cautionPit'
 import { cautionInputs, pitTimeSeconds, rainInputs } from '../engine/inputs'
 import { calculateRainCall } from '../engine/rainCall'
+import { trackLimits } from '../engine/trackLimits'
 import { celsius, duration, fraction, seconds, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
 import type { ForecastNode, SessionKind } from '../protocol'
@@ -39,6 +40,7 @@ export default function RaceControlView() {
   const rainCall = rain ? calculateRainCall(rain) : undefined
   const nodes = session && state.env?.forecast ? forecastOf(session.kind, state.env.forecast) : []
   const yellow = session ? YELLOW[session.yellow_flag_state] : undefined
+  const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
 
   return (
     <div className="grid gap-3 lg:grid-cols-2">
@@ -66,6 +68,7 @@ export default function RaceControlView() {
             <div className="grid gap-2">
               <Stat label="Nombre" value={me ? String(me.penalties) : WAITING} tone={me && me.penalties > 0 ? 'text-red-300' : 'text-white'} />
               <Stat label="Temps à purger" value={seconds(state.env?.penalty_time_s)} />
+              {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'urgent' ? 'text-red-300' : tl.level === 'warn' ? 'text-amber-300' : 'text-white'} />}
             </div>
           </Card>
           <Card title="Estimation d'arrêt" data-testid="pit-estimate">

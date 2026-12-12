@@ -1,8 +1,11 @@
 // The Strategy view's alert column: each card shows only when it has something to say.
-import { duration, seconds } from '../../format'
+import { duration, percent, sectorTime, seconds, WAITING } from '../../format'
 import type { CautionAction, CautionPhase, CautionPitCall } from '../../engine/cautionPit'
 import type { DriveTimeRow } from '../../engine/driveTime'
 import type { RainCall } from '../../engine/rainCall'
+import type { DriverSectors } from '../../engine/sectors'
+import type { TrackLimitLevel } from '../../engine/trackLimits'
+import { WORN_OUT } from '../../engine/tyreWear'
 import type { FuelSaving, PitPrediction } from '../../engine/strategyEngine'
 import type { TyreStint } from '../../engine/tyreDeg'
 import { Card } from '../../ui/Card'
@@ -144,6 +147,65 @@ export function TyreDegCard({ stints }: { stints: TyreStint[] }) {
           </li>
         ))}
       </ul>
+    </Card>
+  )
+}
+
+export function TrackLimitsCard({ tl }: { tl: { points: number; threshold: number; level: TrackLimitLevel } | null }) {
+  if (!tl || tl.level === 'none') return null
+  const urgent = tl.level === 'urgent'
+  return (
+    <Card className={card} variant={urgent ? 'alert' : 'default'} title="Limites de piste" data-testid="track-limits">
+      <div className={`text-3xl font-bold ${urgent ? 'text-red-300' : 'text-amber-300'}`}>{tl.points} / {tl.threshold}</div>
+      <div className="text-sm text-slate-300">{urgent ? 'Encore une sortie et c’est la pénalité' : 'points avant pénalité : rester dans les limites'}</div>
+    </Card>
+  )
+}
+
+const WHEEL = ['AVG', 'AVD', 'ARG', 'ARD']
+
+export function TyreWearCard({ wear }: { wear: { perLap: (number | null)[]; lapsLeft: number | null } | null }) {
+  if (!wear) return null
+  return (
+    <Card className={card} title="Usure par tour" data-testid="tyre-wear">
+      <div className="grid grid-cols-4 gap-1 text-center text-sm">
+        {wear.perLap.map((r, i) => (
+          <div key={i}>
+            <div className="text-xs font-bold text-slate-400">{WHEEL[i]}</div>
+            <div className="font-mono text-white">{r === null ? WAITING : percent(r * 100, 1)}</div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 text-sm text-slate-300">
+        {wear.lapsLeft === null ? 'usure trop faible pour estimer' : `≈ ${wear.lapsLeft} tours avant ${WORN_OUT * 100} % restants`}
+      </div>
+    </Card>
+  )
+}
+
+export function SectorsCard({ rows }: { rows: DriverSectors[] }) {
+  if (!rows.length) return null
+  const none = rows.every((r) => r.best.every((b) => b === null))
+  // Best of the team per sector, highlighted.
+  const top = [0, 1, 2].map((i) => Math.min(...rows.map((r) => r.best[i] ?? Infinity)))
+  return (
+    <Card className={card} title="Secteurs par pilote" data-testid="sectors">
+      {none ? <p className="text-sm text-slate-300">pas encore de secteurs</p> : (
+        <table className="w-full font-mono text-sm tabular-nums">
+          <thead className="text-xs text-slate-400">
+            <tr><th className="text-left font-sans">Pilote</th><th>S1</th><th>S2</th><th>S3</th><th title="Somme des meilleurs secteurs">Idéal</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.driver} className="text-slate-200">
+                <td className="truncate font-sans">{r.driver}</td>
+                {r.best.map((b, i) => <td key={i} className={`text-right ${b !== null && b === top[i] ? 'text-fuchsia-300' : ''}`}>{sectorTime(b)}</td>)}
+                <td className="text-right text-white">{sectorTime(r.theoretical)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </Card>
   )
 }

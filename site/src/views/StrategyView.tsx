@@ -6,6 +6,10 @@ import { calculateDriveTime } from '../engine/driveTime'
 import { cautionInputs, driveInputs, nextStopFuel, pitTimeSeconds, raceSettings, rainInputs, strategyInputs } from '../engine/inputs'
 import { calculateRainCall } from '../engine/rainCall'
 import { calculateStrategy } from '../engine/strategyEngine'
+import { tyresUsed } from '../engine/pitStop'
+import { driverSectors } from '../engine/sectors'
+import { trackLimits } from '../engine/trackLimits'
+import { tyreWear } from '../engine/tyreWear'
 import { splitTyreStints } from '../engine/tyreDeg'
 import { liters, seconds, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
@@ -16,7 +20,7 @@ import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Kbd } from '../ui/Kbd'
 import { Stat } from '../ui/Stat'
-import { CautionPitCard, DriveTimeCard, OneStopLessCard, PitExitCard, RainCallCard, TyreDegCard } from './strategy/AlertCards'
+import { CautionPitCard, DriveTimeCard, OneStopLessCard, PitExitCard, RainCallCard, SectorsCard, TrackLimitsCard, TyreDegCard, TyreWearCard } from './strategy/AlertCards'
 import { FuelCalculator } from './strategy/FuelCalculator'
 import { RaceSettings } from './strategy/RaceSettings'
 import { StintTable } from './strategy/StintTable'
@@ -88,6 +92,10 @@ export default function StrategyView() {
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined
   const tyres = splitTyreStints(state.laps, state.car?.tyres.compound[0] ?? null)
+  const session = state.field?.session
+  const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
+  const tyresAvailable = state.env?.tyres_available ?? null
+  const tyresPlanned = tyresUsed(data.stints)
   const remaining = state.field?.session.remaining_s ?? null
   const finish = remaining !== null
     ? new Date(now + remaining * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -112,6 +120,7 @@ export default function StrategyView() {
       <div className="flex flex-col gap-3 xl:flex-row">
         <div data-testid="alerts" className="flex flex-col gap-3 overflow-y-auto xl:max-h-[calc(100vh-16rem)] xl:w-80 xl:shrink-0">
           {cautionCall && <CautionPitCard call={cautionCall} />}
+          <TrackLimitsCard tl={tl} />
           {firstLap && race && data.pitPrediction && <PitExitCard p={data.pitPrediction} />}
           {firstLap && data.fuelSaving && <OneStopLessCard s={data.fuelSaving} />}
           {rainCall && <RainCallCard call={rainCall} />}
@@ -119,12 +128,15 @@ export default function StrategyView() {
             <div className="grid grid-cols-2 gap-2">
               <Stat label="Carburant à ajouter" value={next ? `+${liters(nextStopFuel(plan, state.car, next, data.activeFuelCons, input.currentLap))}` : WAITING} tone="text-sky-300" />
               <Stat label="Temps d'arrêt" value={seconds(pitTimeSeconds(state.env))} tone="text-amber-300" />
+              <Stat label="Temps calculé" value={seconds(next?.stopS)} tone="text-amber-300" />
               {showEnergy && <Stat label="Énergie du relais" value={next?.virtualEnergy ?? WAITING} tone="text-cyan-300" />}
               {next && <Stat label="Pilote" value={next.driverId || WAITING} />}
             </div>
           </Card>
           <DriveTimeCard rows={drive.rows} minAtRisk={drive.minAtRisk} maxSeconds={plan.race.drive_max_s} />
           <TyreDegCard stints={tyres} />
+          <TyreWearCard wear={tyreWear(state.wearHistory)} />
+          <SectorsCard rows={driverSectors(state.laps)} />
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -135,6 +147,12 @@ export default function StrategyView() {
                 <span className="text-sm text-slate-300">
                   {firstLap ? `${data.totalLaps} tours estimés · ${data.pitStopsRemaining} arrêts` : 'Tours estimés : en attente du 1er tour'}
                 </span>
+                {tyresAvailable !== null && (
+                  <span data-testid="tyre-count" title="Pneus changés par le plan (relais passés et prévus) / pneus autorisés"
+                    className={`text-sm font-bold ${tyresPlanned > tyresAvailable ? 'text-red-300' : 'text-slate-200'}`}>
+                    Pneus : {tyresPlanned} / {tyresAvailable}
+                  </span>
+                )}
                 <Button variant="ghost" disabled={!canUndo} onClick={undo}>Annuler</Button>
                 {settingsButton}
               </div>

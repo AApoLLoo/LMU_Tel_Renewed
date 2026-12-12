@@ -1,6 +1,6 @@
 // Telemetry of the car in the team's hands: redrawn on car packets only.
 import { useDashboard } from '../dashboard/context'
-import { celsius, fraction, kmh, kpa, liters, WAITING } from '../format'
+import { celsius, fraction, kmh, kpa, liters, percent, WAITING } from '../format'
 import { useLive } from '../live/useLive'
 import type { Car } from '../protocol'
 import { Card } from '../ui/Card'
@@ -9,7 +9,11 @@ import { Stat } from '../ui/Stat'
 const WHEELS = ['AVG', 'AVD', 'ARG', 'ARD']
 const MOTOR_STATE = ['indisponible', 'inactif', 'propulsion', 'régénération']
 
-const tyreTempColor = (t: number | null) => (t === null ? 'text-slate-300' : t > 110 ? 'text-red-400' : t > 85 ? 'text-emerald-300' : 'text-sky-300')
+// Against the compound's optimal temperature when the game gives it, else fixed bands.
+const tyreTempColor = (t: number | null, optimal: number | null) =>
+  t === null ? 'text-slate-300'
+    : optimal !== null ? (Math.abs(t - optimal) <= 10 ? 'text-emerald-300' : t > optimal ? 'text-red-400' : 'text-sky-300')
+      : t > 110 ? 'text-red-400' : t > 85 ? 'text-emerald-300' : 'text-sky-300'
 const wearColor = (w: number | null) => (w === null ? 'bg-slate-600' : w > 0.8 ? 'bg-emerald-500' : w > 0.5 ? 'bg-yellow-500' : w > 0.3 ? 'bg-orange-500' : 'bg-red-500')
 const compoundColor = (c: string | null) => {
   const u = (c ?? '').toUpperCase()
@@ -27,7 +31,7 @@ function Tyre({ car, i }: { car: Car; i: number }) {
         <span className="text-xs font-bold text-slate-300">{WHEELS[i]}</span>
         {compound && <span className={`rounded border px-1.5 text-xs font-bold ${compoundColor(compound)}`}>{compound}</span>}
       </div>
-      <div className={`font-mono text-2xl font-bold ${tyreTempColor(temp)}`}>{celsius(temp)}</div>
+      <div className={`font-mono text-2xl font-bold ${tyreTempColor(temp, car.tyres.optimal_c?.[i] ?? null)}`} title={car.tyres.optimal_c?.[i] != null ? `optimal ${celsius(car.tyres.optimal_c[i])}` : undefined}>{celsius(temp)}</div>
       <div className="flex justify-between text-sm text-slate-300"><span>Pression</span><span className="font-mono text-white">{kpa(car.tyres.pressure_kpa[i])}</span></div>
       <div className="flex justify-between text-sm text-slate-300"><span>Usure</span><span className="font-mono text-white">{fraction(wear)}</span></div>
       <div className="h-1.5 overflow-hidden rounded bg-slate-800"><div className={`h-full ${wearColor(wear)}`} style={{ width: `${(wear ?? 0) * 100}%` }} /></div>
@@ -113,6 +117,9 @@ export default function TelemetryView() {
             <Stat label="Moteur" value={car.hybrid.motor_state === null ? WAITING : (MOTOR_STATE[car.hybrid.motor_state] ?? String(car.hybrid.motor_state))} />
             <Stat label="Temp. moteur élec." value={celsius(car.hybrid.motor_temp_c)} />
             <Stat label="Couple" value={car.hybrid.motor_torque_nm === null ? WAITING : `${Math.round(car.hybrid.motor_torque_nm)} N·m`} />
+            <Stat label="Régénération" value={car.hybrid.regen_kw == null ? WAITING : `${Math.round(car.hybrid.regen_kw)} kW`} />
+            <Stat label="Charge (SoC)" value={fraction(car.hybrid.soc)} />
+            <Stat label="Lift and coast" value={percent(car.hybrid.lift_and_coast)} />
           </div>
         </Card>
         <Card title="Moteur">

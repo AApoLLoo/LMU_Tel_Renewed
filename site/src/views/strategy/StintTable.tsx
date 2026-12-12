@@ -1,6 +1,8 @@
 // The stint planner. Adjusting buttons show only on the selected row, to keep the table light.
+import { tyreChange } from '../../engine/pitStop'
 import type { Stint } from '../../engine/strategyEngine'
 import type { Driver } from '../../engine/types'
+import { seconds } from '../../format'
 import { setNote, setStint, type RacePlan } from '../../strategy/plan'
 
 type Edit = (fn: (p: RacePlan) => RacePlan) => void
@@ -28,6 +30,8 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
             <th className="p-2 text-center">Carburant</th>
             {showEnergy && <th className="p-2 text-center text-cyan-300" title="Ratio carburant / énergie : carburant = énergie × ratio">Ratio</th>}
             {showEnergy && <th className="p-2 text-center text-cyan-300">Énergie</th>}
+            <th className="p-2 text-center" title="Pneus changés à l'arrêt avant le relais">Pneus</th>
+            <th className="p-2 text-center" title="Arrêt avant le relais, d'après les temps du stand du jeu">Arrêt</th>
             <th className="p-2">Notes</th>
           </tr>
         </thead>
@@ -87,6 +91,21 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                   </td>
                 )}
                 {showEnergy && <td className="p-2 text-center font-mono text-cyan-200">{s.isDone ? '—' : s.virtualEnergy}</td>}
+                <td className="p-2 text-center">
+                  {s.id === 0 ? <span className="text-slate-400">—</span> : (
+                    <select
+                      aria-label={`Pneus du relais ${n}`}
+                      value={String(tyreChange(s.tyres))}
+                      disabled={s.isDone}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => edit((p) => setStint(p, s.id, { tyres: e.target.value }))}
+                      className="min-h-8 rounded bg-transparent font-mono font-bold text-white outline-none"
+                    >
+                      {['4', '2', '0'].map((t) => <option key={t} value={t} className="bg-slate-900">{t}</option>)}
+                    </select>
+                  )}
+                </td>
+                <td className="p-2 text-center font-mono text-amber-200">{s.stopS === undefined ? '—' : seconds(s.stopS)}</td>
                 <td className="p-2">
                   <input
                     key={s.note}

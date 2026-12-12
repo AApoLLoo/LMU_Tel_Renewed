@@ -77,3 +77,12 @@ test('live_does_not_rerender_on_car', () => {
   act(() => store.apply({ t: 'field', ...demoSnapshot(4510).field! }, 11))
   expect(renders()).toBe(before + 1)
 })
+
+test('live_timing_shows_sectors', () => {
+  const f = demoSnapshot(4500).field!
+  const field = { ...f, vehicles: f.vehicles.map((v, i) => (i === 0 ? { ...v, last_sectors_s: [30, 35, 35.5] as [number, number, number] } : v)) }
+  setup(field)
+  const row = screen.getAllByRole('row').find((r) => within(r).queryByText('30.000'))!
+  expect(within(row).getByText('35.000')).toBeTruthy()
+  expect(within(row).getByText('35.500')).toBeTruthy()
+})

@@ -1,7 +1,7 @@
 // Live timing: the whole field, redrawn on field packets (2 Hz) only.
 import { CLASS_COLOR, CLASS_LABEL, classKey, type ClassKey } from '../classes'
 import { useDashboard } from '../dashboard/context'
-import { fraction, gap, lapTime, WAITING } from '../format'
+import { fraction, gap, lapTime, sectorTime, WAITING } from '../format'
 import { useLive } from '../live/useLive'
 import { usePrefs } from '../prefs'
 import type { FieldVehicle } from '../protocol'
@@ -20,7 +20,7 @@ function ClassTag({ k }: { k: ClassKey }) {
   )
 }
 
-function Row({ v, bestOverall }: { v: FieldVehicle; bestOverall: number | null }) {
+function Row({ v, bestOverall, classBest }: { v: FieldVehicle; bestOverall: number | null; classBest: number[] }) {
   const k = classKey(v.class)
   const best = v.best_lap_s !== null && v.best_lap_s === bestOverall
   return (
@@ -42,6 +42,9 @@ function Row({ v, bestOverall }: { v: FieldVehicle; bestOverall: number | null }
       <td className="px-2 py-1.5 text-right">{gapText(v.gap_leader_s, v.laps_behind_leader)}</td>
       <td className="px-2 py-1.5 text-right">{gapText(v.gap_next_s, v.laps_behind_next)}</td>
       <td className="px-2 py-1.5 text-right">{lapTime(v.last_lap_s)}</td>
+      {(v.last_sectors_s ?? [null, null, null]).map((t, i) => (
+        <td key={i} className={`px-2 py-1.5 text-right ${t !== null && t === classBest[i] ? 'text-emerald-300' : ''}`}>{sectorTime(t)}</td>
+      ))}
       <td className={`px-2 py-1.5 text-right ${best ? 'text-fuchsia-300' : ''}`}>{lapTime(v.best_lap_s)}</td>
       <td className="px-2 py-1.5 text-right">{v.pit_stops}</td>
       <td className={`px-2 py-1.5 text-right ${v.penalties > 0 ? 'text-red-300' : ''}`}>{v.penalties}</td>
@@ -64,6 +67,13 @@ export default function LiveView() {
     .sort((a, b) => (a.position ?? 999) - (b.position ?? 999))
   const bests = field.vehicles.map((v) => v.best_lap_s).filter((t): t is number => t !== null && t > 0)
   const bestOverall = bests.length ? Math.min(...bests) : null
+  // Best last sector of each class, highlighted in green.
+  const classBest = new Map<ClassKey, number[]>()
+  for (const v of field.vehicles) {
+    const best = classBest.get(classKey(v.class)) ?? [Infinity, Infinity, Infinity]
+    ;(v.last_sectors_s ?? []).forEach((t, i) => { if (t !== null && t < best[i]!) best[i] = t })
+    classBest.set(classKey(v.class), best)
+  }
   const toggle = (k: ClassKey) => setPrefs({ classFilter: filter.includes(k) ? filter.filter((c) => c !== k) : [...filter, k] })
   const chip = (on: boolean) => `min-h-9 rounded-lg border px-3 text-sm font-bold ${on ? 'border-blue-400 bg-blue-600 text-white' : 'border-slate-600 text-slate-200 hover:bg-white/10'}`
 
@@ -87,16 +97,19 @@ export default function LiveView() {
               <th className="px-2 py-1 text-right">Leader</th>
               <th className="px-2 py-1 text-right">Devant</th>
               <th className="px-2 py-1 text-right">Dernier</th>
+              <th className="px-2 py-1 text-right">S1</th>
+              <th className="px-2 py-1 text-right">S2</th>
+              <th className="px-2 py-1 text-right">S3</th>
               <th className="px-2 py-1 text-right">Meilleur</th>
               <th className="px-2 py-1 text-right">Arrêts</th>
               <th className="px-2 py-1 text-right">Pén.</th>
               <th className="px-2 py-1 text-right">Carb.</th>
             </tr>
           </thead>
-          <tbody>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} />)}</tbody>
+          <tbody>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} classBest={classBest.get(classKey(v.class))!} />)}</tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-slate-400">T = tours de retard · en violet, le meilleur tour de la course · carburant connu pour ta voiture seulement.</p>
+      <p className="mt-2 text-xs text-slate-400">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement.</p>
     </Card>
   )
 }
