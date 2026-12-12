@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { duration, seconds } from '../format'
 import { useStintShortcuts } from '../strategy/useStintShortcuts'
 import { Card } from '../ui/Card'
-import { CautionPitCard, RainCallCard } from './strategy/AlertCards'
 import { Calls, type Call } from './wall/Calls'
+import { DecisionBanner } from './wall/DecisionBanner'
 import { FuelCard } from './wall/FuelCard'
 import { GapsCard } from './wall/GapsCard'
 import { NextStop } from './wall/NextStop'
@@ -18,6 +18,8 @@ const TRAFFIC = { CLEAR: 'piste libre', BUSY: 'trafic modéré', TRAFFIC: 'dans 
 
 function callsOf(w: WallData): Omit<Call, 'at'>[] {
   const out: Omit<Call, 'at'>[] = []
+  // Pits closed or lead lap only: nothing to decide yet, the banner comes when the pits open.
+  if (w.cautionCall?.action === 'WAIT') out.push({ flag: 'yellow', title: 'Neutralisation', text: w.cautionCall.reason })
   const tl = w.trackLimits
   if (tl && tl.points > 0) {
     out.push({
@@ -74,11 +76,10 @@ export default function WallView() {
     return <Card title="Muret"><p className="text-fg-2">En attente des données du bridge : le plan se calcule dès qu'une voiture roule.</p></Card>
   }
 
-  const { state, cautionCall, rainCall } = wall
+  const { state } = wall
   return (
     <div className="flex flex-col gap-4">
-      {cautionCall && <CautionPitCard call={cautionCall} />}
-      {rainCall && rainCall.action !== 'RAIN_SOON' && <RainCallCard call={rainCall} />}
+      <DecisionBanner wall={wall} />
       {wall.stale && state.lastDataAt !== null
         ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
         : <Calls items={calls} />}

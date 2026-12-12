@@ -70,8 +70,9 @@ test('upcoming_plus_edits_plan', () => {
 
 test('calm_line_when_no_call', () => {
   const snap = demoSnapshot(4500)
-  // Before the first timed lap, with no rain forecast and no track-limit points: nothing to call.
+  // Green flag, before the first timed lap, with no rain forecast and no track-limit points: nothing to call.
   setup(4500, {
+    field: { ...snap.field!, session: { ...snap.field!.session, yellow_flag_state: 0, game_phase: 5 } },
     averages: { ...snap.averages, lap_time: null },
     env: { ...snap.env!, forecast: { practice: [], qualify: [], race: [] } },
   })
