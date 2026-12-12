@@ -96,7 +96,6 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                     <select
                       aria-label={`Pneus du relais ${n}`}
                       value={String(tyreChange(s.tyres))}
-                      disabled={s.isDone}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => edit((p) => setStint(p, s.id, { tyres: e.target.value }))}
                       className="min-h-8 rounded bg-transparent font-mono font-bold text-white outline-none"

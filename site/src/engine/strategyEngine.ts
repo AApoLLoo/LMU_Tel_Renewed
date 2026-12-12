@@ -99,6 +99,8 @@ export interface PitPrediction {
 export interface StrategyData {
   stints: Stint[]
   totalLaps: number
+  /** False when the plan stops at the lookahead limit before the flag (counts after it are partial). */
+  complete: boolean
   lapsPerTank: number
   activeFuelCons: number
   activeVECons: number
@@ -231,13 +233,18 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       ? `${fuelCurrent.toFixed(1)} L (reste)`
       : `${fuelFromVE.toFixed(1)} L`
 
-    // What the crew adds before this stint: what the stint uses (energy decides the fuel when the car runs on it).
+    // What the crew adds before this stint: what the stint uses (energy decides the fuel when the car runs on it),
+    // less what the car still has when it arrives — known for the next stop only (0 = level unknown).
     let stopS: number | undefined
     if (pitStopTimes && simIdx > currentStintIndex) {
-      const vePct = useVE && stintVECons > 0 ? Math.min(100, lapsDuration * stintVECons) : 0
+      const next = simIdx === currentStintIndex + 1
+      const lapsToStop = simulationLap - currentLap
+      const left = (level: number, cons: number) => (next && level > 0 ? Math.max(0, level - lapsToStop * cons) : 0)
+      const veNeed = useVE && stintVECons > 0 ? Math.min(100, lapsDuration * stintVECons) : 0
+      const fuelNeed = veNeed > 0 ? veNeed * fuelVERatio : Math.min(tankCapacity, fuelNeeded)
       stopS = stopSeconds(pitStopTimes, {
-        fuelL: vePct > 0 ? vePct * fuelVERatio : Math.min(tankCapacity, fuelNeeded),
-        vePct,
+        fuelL: Math.max(0, fuelNeed - left(fuelCurrent, stintFuelCons)),
+        vePct: Math.max(0, veNeed - left(veCurrent, stintVECons)),
         tyres: tyreChange(config.tyres),
         driverChange: stints[stints.length - 1]?.driverId !== d.user,
       })
@@ -260,6 +267,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     simIdx++
     if (simIdx > currentStintIndex + (isRaceSession ? MAX_STINTS_LOOKAHEAD : 2)) break
   }
+  const complete = simulationLap >= totalLapsTarget
 
   const stopTime = stints.find((s) => s.isNext)?.stopS ?? strategyEstPitTime
   const pitPrediction = calculatePitPrediction(allVehicles, stopTime, trackLength, avgLapTimeSeconds)
@@ -276,6 +284,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
   return {
     stints,
     totalLaps: totalLapsTarget,
+    complete,
     lapsPerTank: maxLapsFuel,
     activeFuelCons,
     activeVECons,

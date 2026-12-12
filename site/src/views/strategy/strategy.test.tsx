@@ -143,3 +143,11 @@ test('sectors_card_lists_drivers', () => {
   const card = screen.getByTestId('sectors')
   expect(within(card).getAllByRole('row').length).toBeGreaterThan(1)
 })
+
+test('past_stint_tyres_can_be_corrected', () => {
+  setup()
+  const done = screen.getAllByRole('row', { name: /^Relais / }).filter((r) => r.className.includes('opacity-60'))
+  const withSelector = done.map((r) => within(r).queryByLabelText(/^Pneus du relais/)).filter((e) => e !== null)
+  expect(withSelector.length).toBeGreaterThan(0)
+  for (const sel of withSelector) expect((sel as HTMLSelectElement).disabled).toBe(false)
+})

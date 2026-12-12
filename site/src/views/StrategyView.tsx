@@ -148,9 +148,9 @@ export default function StrategyView() {
                   {firstLap ? `${data.totalLaps} tours estimés · ${data.pitStopsRemaining} arrêts` : 'Tours estimés : en attente du 1er tour'}
                 </span>
                 {tyresAvailable !== null && (
-                  <span data-testid="tyre-count" title="Pneus changés par le plan (relais passés et prévus) / pneus autorisés"
+                  <span data-testid="tyre-count" title={`Pneus changés par le plan (relais passés et prévus) / pneus autorisés${data.complete ? '' : ' ; le plan s’arrête avant l’arrivée : au moins ce nombre'}`}
                     className={`text-sm font-bold ${tyresPlanned > tyresAvailable ? 'text-red-300' : 'text-slate-200'}`}>
-                    Pneus : {tyresPlanned} / {tyresAvailable}
+                    Pneus : {data.complete ? '' : '≥ '}{tyresPlanned} / {tyresAvailable}
                   </span>
                 )}
                 <Button variant="ghost" disabled={!canUndo} onClick={undo}>Annuler</Button>
