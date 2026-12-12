@@ -52,9 +52,9 @@ export function RaceStrip({ wall, selected, onSelect }: { wall: WallData; select
   const hs = hovered && span(hovered)
 
   return (
-    <section className="rounded-[14px] border border-line bg-ink-card p-5">
+    <section className="fbt-panel rounded-xl p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">La course</h2>
+        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-300">La course</h2>
         <span className="flex flex-wrap items-center gap-3 text-xs text-fg-3">
           {drivers.map(([user, color]) => <span key={user}><span className="mr-1 inline-block size-2 rounded-sm" style={{ backgroundColor: color }} />{user}</span>)}
           <span><span className="mr-1 inline-block size-2 rounded-sm bg-flag" />neutralisation</span>

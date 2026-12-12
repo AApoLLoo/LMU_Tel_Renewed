@@ -25,13 +25,13 @@ export function NextStop({ wall }: { wall: WallData }) {
   const tyres = next ? tyreChange(next.tyres) : 0
   const tod = state.field?.session.time_of_day_s
   return (
-    <section data-testid="next-stop" className="rounded-[14px] border border-line bg-ink-card p-5">
+    <section data-testid="next-stop" className="fbt-panel rounded-xl p-5">
       <div className="flex justify-between text-xs text-fg-3">
         <span>Prochain arrêt prévu</span>
         {last !== null && <span>dernier tour possible : {last}</span>}
       </div>
       {next ? (
-        <h2 className="mt-1 text-[28px] font-medium leading-9">
+        <h2 className="mt-1 text-[28px] font-bold italic leading-9">
           Tour {next.startLap}{' '}
           <span className="text-lg text-fg-2">· dans {Math.max(0, next.startLap - lap)} tours, vers {tod == null ? WAITING : trackTime(tod + (next.startLap - lap) * data.activeLapTime)}</span>
         </h2>

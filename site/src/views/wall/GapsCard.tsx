@@ -17,18 +17,18 @@ export function GapsCard({ wall }: { wall: WallData }) {
   const back = gapTrend(wall.history.gapsBehind)
   const cls = ahead ? classKey(ahead.class) : null
   return (
-    <section data-testid="gaps" className="rounded-[14px] border border-line bg-ink-card px-5 py-4">
+    <section data-testid="gaps" className="fbt-panel rounded-xl px-5 py-4">
       {ahead && cls ? (
         <div className="flex justify-between">
           <span className="text-xs text-fg-3">Devant : <span className="rounded px-1 text-[11px] font-medium text-white" style={{ backgroundColor: CLASS_COLOR[cls] }}>{CLASS_LABEL[cls]}</span> {ahead.vehicle}</span>
-          <span className="font-mono font-medium">{me?.gap_next_s == null ? WAITING : `+${s1(me.gap_next_s)}`}</span>
+          <span className="font-mono font-bold">{me?.gap_next_s == null ? WAITING : `+${s1(me.gap_next_s)}`}</span>
         </div>
       ) : <div className="text-xs text-fg-3">Devant : personne, on est en tête</div>}
       {ahead && front && Math.abs(front.perLap) > STABLE && (
         <p className="mt-1 text-fg-2">
           {front.perLap < 0
-            ? <>On reprend <b className="font-mono font-medium text-pos">{s1(front.perLap)}</b> par tour{front.contactLaps !== null && ` : contact dans ~${front.contactLaps} tours`}</>
-            : <>On perd <b className="font-mono font-medium text-neg">{s1(front.perLap)}</b> par tour</>}
+            ? <>On reprend <b className="font-mono font-bold text-pos">{s1(front.perLap)}</b> par tour{front.contactLaps !== null && ` : contact dans ~${front.contactLaps} tours`}</>
+            : <>On perd <b className="font-mono font-bold text-neg">{s1(front.perLap)}</b> par tour</>}
         </p>
       )}
       {behind && (

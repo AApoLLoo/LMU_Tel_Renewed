@@ -36,9 +36,9 @@ function Notice({ value }: { value: DashboardValue }) {
   }, [notice])
   if (!notice || notice.at === dismissed) return null
   return (
-    <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(36rem,92vw)] -translate-x-1/2 items-start gap-3 rounded-xl border border-flag/40 bg-ink-raised p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
-      <span className="flex-1">{notice.text}</span>
-      <button type="button" className="text-fg-2 hover:text-fg-1" aria-label="Fermer" onClick={() => setDismissed(notice.at)}>✕</button>
+    <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(36rem,92vw)] -translate-x-1/2 items-start gap-3 rounded-xl border border-amber-500/50 bg-amber-950/95 p-4 text-amber-100 shadow-xl">
+      <span className="flex-1 text-sm font-bold">{notice.text}</span>
+      <button type="button" className="text-amber-200" aria-label="Fermer" onClick={() => setDismissed(notice.at)}>✕</button>
     </div>
   )
 }

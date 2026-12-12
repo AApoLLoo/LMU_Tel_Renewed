@@ -16,9 +16,9 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
   const tyresAvailable = state.env?.tyres_available ?? null
   const nextFuel = next ? nextStopFuel(plan, state.car, next, data.activeFuelCons, input.currentLap) : null
   return (
-    <section data-testid="upcoming" className="rounded-[14px] border border-line bg-ink-card p-5">
+    <section data-testid="upcoming" className="fbt-panel rounded-xl p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">Relais à venir</h2>
+        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-300">Relais à venir</h2>
         {sel && (
           <span className="flex items-center gap-3 text-xs text-fg-3">
             Relais {sel.stopNum} sélectionné :

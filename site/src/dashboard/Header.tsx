@@ -24,18 +24,16 @@ function RaceSummary() {
     next && input ? `arrêt dans ${Math.max(0, next.startLap - input.currentLap)} tours` : null,
   ].filter(Boolean)
   if (!parts.length) return null
-  return <span data-testid="race-summary" className="hidden font-mono text-xs text-fg-2 xl:inline">{parts.join(' · ')}</span>
+  return <span data-testid="race-summary" className="hidden font-mono text-sm font-bold text-slate-200 xl:inline">{parts.join(' · ')}</span>
 }
 
 export function Header({ tabs, tab, onTab, actions }: { tabs: TabItem<TabId>[]; tab: TabId; onTab: (t: TabId) => void; actions?: ReactNode }) {
   const { team } = useDashboard()
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-ink-deep">
+    <header className="fbt-panel sticky top-0 z-40 border-b border-white/10">
+      <div className="fbt-band" />
       <div className="mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 lg:px-6">
-        <div className="flex items-center gap-2">
-          <span className="tri" aria-hidden><i /></span>
-          <h1 className="text-base font-semibold">{team.id}</h1>
-        </div>
+        <h1 className="truncate text-lg font-bold uppercase italic tracking-tight text-white lg:text-xl">{team.id}</h1>
         <Tabs tabs={tabs} current={tab} onChange={onTab} />
         <div className="ml-auto flex flex-wrap items-center gap-4">
           {tab !== 'wall' && <RaceSummary />}
