@@ -57,7 +57,7 @@ Ce sont les cas que la spec implique sans les tester ailleurs. Chacun a son test
 
 ---
 
-### Tâche 1 : site, tokens, polices, icônes et composants de base
+### Task 1: site, tokens, polices, icônes et composants de base
 
 **Fichiers :**
 - Modifier : `site/package.json` (ajouter `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono`, `lucide-react` ; retirer `@fontsource/chakra-petch`, `@fontsource/jetbrains-mono`)
@@ -98,7 +98,7 @@ test('driver_palette_cycles_and_plan_color_wins', () => {
 - [ ] **Étape 4 : lancer la vérification du site.** Attendu : tout passe. Corriger les tests qui cherchaient un `variant` de `Card`.
 - [ ] **Étape 5 : commit** `Site: IBM Plex, ink palette and quiet base components`.
 
-### Tâche 2 : bridge, tokens, polices et icônes
+### Task 2: bridge, tokens, polices et icônes
 
 **Fichiers :**
 - Modifier : `bridge-rs/app/package.json` (ajouter `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono`, `lucide-react`)
@@ -117,7 +117,7 @@ test('driver_palette_cycles_and_plan_color_wins', () => {
 - [ ] **Étape 2 : lancer la vérification du bridge.** Attendu : tout passe.
 - [ ] **Étape 3 : commit** `Bridge: IBM Plex and ink palette`.
 
-### Tâche 3 : bridge, phrase d'état et chaîne Jeu → Bridge → Serveur
+### Task 3: bridge, phrase d'état et chaîne Jeu → Bridge → Serveur
 
 **Fichiers :**
 - Créer : `bridge-rs/app/ui/src/status.ts`
@@ -166,7 +166,7 @@ it("server_error_wins_over_game_state", () => {
 - [ ] **Étape 4 : relancer.** Attendu : tout passe.
 - [ ] **Étape 5 : commit** `Bridge: one status sentence and the game → bridge → server chain`.
 
-### Tâche 4 : bridge, en-tête, écran Course et navigation
+### Task 4: bridge, en-tête, écran Course et navigation
 
 **Fichiers :**
 - Modifier : `bridge-rs/app/ui/src/App.tsx`
@@ -202,7 +202,7 @@ Mise en page : maquette `bridge.html`, écrans 1 à 3.
 - [ ] **Étape 5 : contrôle visuel** avec `npm run tauri dev`, en comparant avec la maquette, écrans 1 à 3.
 - [ ] **Étape 6 : commit** `Bridge: race screen answers "does the team receive me?"`.
 
-### Tâche 5 : bridge, Connexion, Équipes, Réglages et Journal
+### Task 5: bridge, Connexion, Équipes, Réglages et Journal
 
 **Fichiers :**
 - Modifier : `bridge-rs/app/ui/src/screens/Login.tsx`, `TeamPicker.tsx`, `Settings.tsx`, `Logs.tsx`, `App.tsx`
@@ -234,7 +234,7 @@ Textes :
 - [ ] **Étape 4 : lancer la vérification du bridge**, puis la vérification des interdits : `grep -rnE "italic|uppercase|tracking-wide|racing|tricolore|⚡|⚙|⎋" bridge-rs/app/ui/src --include=*.tsx --include=*.css`. Attendu : aucune ligne.
 - [ ] **Étape 5 : commit** `Bridge: login, teams, instant settings and log filter in the new style`.
 
-### Tâche 6 : site, onglets, barre du haut et répartition des vues
+### Task 6: site, onglets, barre du haut et répartition des vues
 
 **Fichiers :**
 - Modifier : `site/src/prefs.ts`, `site/src/dashboard/DashboardShell.tsx`, `site/src/dashboard/Header.tsx`, `site/src/dashboard/ConnectionIndicator.tsx`
@@ -262,7 +262,7 @@ Textes :
 - [ ] **Étape 4 : lancer la vérification du site.** Attendu : tout passe, y compris `strategy.test.tsx` sur `StintsView`.
 - [ ] **Étape 5 : commit** `Site: six tabs (Muret, Relais, Classement, Analyse, Direction de course, Carte); driver column folded into the top bar`.
 
-### Tâche 7 : site, calculs purs du muret
+### Task 7: site, calculs purs du muret
 
 **Fichiers :**
 - Créer : `site/src/engine/stopWindow.ts`, `site/src/engine/gapTrend.ts`, `site/src/engine/timeToLine.ts`, `site/src/engine/sky.ts`
@@ -313,7 +313,7 @@ Règles que les tests fixent :
 - [ ] **Étape 4 : relancer.** Attendu : tout passe.
 - [ ] **Étape 5 : commit** `Site: pure calculations for the pit wall (stop window, fuel margin, gap trend, time to line, sky, rain windows, box this lap)`.
 
-### Tâche 8 : site, historique de course en mémoire (neutralisations, écarts)
+### Task 8: site, historique de course en mémoire (neutralisations, écarts)
 
 **Fichiers :**
 - Créer : `site/src/live/history.ts`
@@ -344,7 +344,7 @@ Règles :
 - [ ] **Étape 4 : relancer.** Attendu : tout passe.
 - [ ] **Étape 5 : commit** `Site: in-memory race history (cautions, gaps per lap)`.
 
-### Tâche 9 : site, muret, partie haute (course, prochain arrêt, carburant, écarts)
+### Task 9: site, muret, partie haute (course, prochain arrêt, carburant, écarts)
 
 **Fichiers :**
 - Créer : `site/src/views/wall/useWall.ts`, `RaceBlock.tsx`, `NextStop.tsx`, `FuelCard.tsx`, `GapsCard.tsx`
@@ -370,7 +370,7 @@ Contenu (maquette `muret.html`, numéros 2 à 5) :
 - [ ] **Étape 4 : lancer la vérification du site.** Attendu : tout passe.
 - [ ] **Étape 5 : commit** `Site: pit wall top (race, next stop countdown, fuel margin, gaps)`.
 
-### Tâche 10 : site, appels, relais à venir et fraîcheur des données
+### Task 10: site, appels, relais à venir et fraîcheur des données
 
 **Fichiers :**
 - Créer : `site/src/views/wall/Calls.tsx`, `UpcomingStints.tsx`, `StaleBanner.tsx`
@@ -404,7 +404,7 @@ Contenu (maquette `muret.html`, numéros 2 à 5) :
 - [ ] **Étape 4 : lancer la vérification du site.** Attendu : tout passe.
 - [ ] **Étape 5 : commit** `Site: calls log, upcoming stints with in-place edit, stale data banner`.
 
-### Tâche 11 : site, frise de la course
+### Task 11: site, frise de la course
 
 **Fichiers :**
 - Créer : `site/src/views/wall/RaceStrip.tsx`
@@ -434,7 +434,7 @@ Rendu (maquette, numéro 6) :
 - [ ] **Étape 4 : lancer la vérification du site**, puis un contrôle visuel sur `/demo` (`npm run dev`) comparé à la maquette.
 - [ ] **Étape 5 : commit** `Site: race strip with sky, stints, cautions, rain and stop window`.
 
-### Tâche 12 : site, bandeau de décision
+### Task 12: site, bandeau de décision
 
 **Fichiers :**
 - Créer : `site/src/views/wall/DecisionBanner.tsx`
@@ -467,7 +467,7 @@ Règles (spec §6.2, point 1) :
 - [ ] **Étape 4 : lancer la vérification du site.** Attendu : tout passe.
 - [ ] **Étape 5 : commit** `Site: caution and rain decisions as a banner with one-key "box this lap"`.
 
-### Tâche 13 : site, autres onglets et pages dans le système
+### Task 13: site, autres onglets et pages dans le système
 
 **Fichiers :**
 - Modifier : `site/src/views/StintsView.tsx`, `StandingsView.tsx`, `AnalysisView.tsx`, `ControlView.tsx`, `MapView.tsx`, `site/src/views/strategy/*.tsx`, `site/src/views/racectrl/*`, `site/src/views/map/*`, `site/src/pages/Home.tsx`, `Teams.tsx`, `TeamAdmin.tsx`, `Demo.tsx`, `site/src/components` s'il en existe
