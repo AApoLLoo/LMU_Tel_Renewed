@@ -6,6 +6,7 @@ import { calculateDriveTime, type DriveTimeRow } from '../../engine/driveTime'
 import { cautionInputs, driveInputs, rainInputs, strategyInputs } from '../../engine/inputs'
 import { calculateRainCall, type RainCall } from '../../engine/rainCall'
 import { calculateStrategy, type Stint, type StrategyData, type StrategyInput } from '../../engine/strategyEngine'
+import { clockAtLap, intoLapSeconds, stintBounds } from '../../engine/stintTimes'
 import { trackLimits } from '../../engine/trackLimits'
 import { tyreShortfall, tyreWear, wearFromLaps } from '../../engine/tyreWear'
 import { useRaceHistory, type RaceHistory } from '../../live/history'
@@ -28,6 +29,8 @@ export interface WallData {
   driverColor: (user: string) => string
   /** Lap boundaries of a stint, (from, to]: the laps actually run for past and current stints, the plan's for the rest. */
   span: (s: Stint) => { from: number; to: number }
+  /** Wall-clock time (ms) the stint's driver took or takes the car; null while the pace is unknown. */
+  changeAt: (s: Stint) => number | null
   now: number
   /** No data from the bridge for more than STALE_MS: the figures on screen are frozen. */
   stale: boolean
@@ -57,10 +60,11 @@ export function useWall(): WallData | null {
     state, plan, edit, undo, data, input, history, now,
     current: data.stints.find((s) => s.isCurrent),
     next: data.stints.find((s) => s.isNext),
-    span: (s) => {
-      const run = s.isDone || s.isCurrent ? state.stints[s.id] : undefined
-      return { from: run ? run.first_lap - 1 : s.startLap, to: s.isDone && run ? run.last_lap : s.endLap }
-    },
+    span: (s) => stintBounds(s, state.stints),
+    changeAt: (s) => clockAtLap({
+      lap: stintBounds(s, state.stints).from, currentLap: input.currentLap, laps: state.laps, lapTime: data.activeLapTime, now,
+      intoLapS: intoLapSeconds(state.car?.lap_distance_m, session?.track_length_m, data.activeLapTime),
+    }),
     driverColor: (user) => input.drivers.find((d) => d.user === user)?.color ?? '#7a8296',
     stale: isStale(state.lastDataAt, now),
     drive: calculateDriveTime(driveInputs(state, plan, team)).rows,

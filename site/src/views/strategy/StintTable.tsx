@@ -7,11 +7,12 @@ import { setNote, setStint, type RacePlan } from '../../strategy/plan'
 
 type Edit = (fn: (p: RacePlan) => RacePlan) => void
 
-const RATIOS = [0.8, 1.0, 1.2]
 const small = 'h-8 min-w-8 rounded border border-slate-600 bg-slate-900 px-1.5 text-sm font-bold text-slate-200 hover:text-white'
 
-export function StintTable({ stints, drivers, showEnergy, selected, onSelect, edit }: {
+export function StintTable({ stints, drivers, showEnergy, selected, onSelect, edit, changeAt }: {
   stints: Stint[]
+  /** Local hh:mm the stint's driver took or takes the car. */
+  changeAt: (s: Stint) => string
   drivers: Driver[]
   showEnergy: boolean
   selected: number | null
@@ -24,11 +25,11 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
         <thead className="border-b border-white/10 text-xs font-bold uppercase tracking-widest text-slate-400">
           <tr>
             <th className="p-2 text-center">#</th>
+            <th className="p-2" title="Heure du changement de pilote : réelle pour les relais passés, prévue pour les autres">Relève</th>
             <th className="p-2">Tours</th>
             <th className="p-2">Longueur</th>
             <th className="p-2">Pilote</th>
             <th className="p-2 text-center">Carburant</th>
-            {showEnergy && <th className="p-2 text-center text-cyan-300" title="Ratio carburant / énergie : carburant = énergie × ratio">Ratio</th>}
             {showEnergy && <th className="p-2 text-center text-cyan-300">Énergie</th>}
             <th className="p-2 text-center" title="Pneus changés à l'arrêt avant le relais">Pneus</th>
             <th className="p-2 text-center" title="Arrêt avant le relais, d'après les temps du stand du jeu">Arrêt</th>
@@ -52,6 +53,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                 <td className="p-2 text-center">
                   <span className={`inline-flex h-7 w-7 items-center justify-center rounded text-xs font-bold ${s.isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{n}</span>
                 </td>
+                <td className="p-2 font-mono text-slate-200">{changeAt(s)}</td>
                 <td className="p-2 font-mono text-slate-300">{s.isDone ? 'fait' : `${s.startLap} → ${s.endLap}`}</td>
                 <td className="p-2">
                   <span className="flex items-center gap-1">
@@ -76,20 +78,6 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                   </span>
                 </td>
                 <td className="p-2 text-center font-mono text-slate-200">{s.isDone ? '—' : s.fuel}</td>
-                {showEnergy && (
-                  <td className="p-2 text-center">
-                    {editable ? (
-                      <span className="flex justify-center gap-1">
-                        {RATIOS.map((r) => (
-                          <button key={r} type="button" aria-label={`Ratio ${r * 100} %`} onClick={() => edit((p) => setStint(p, s.id, { fuel_energy_ratio: r }))}
-                            className={`${small} ${s.fuelEnergyRatio === r ? 'border-cyan-400 text-cyan-200' : ''}`}>{r * 100}</button>
-                        ))}
-                      </span>
-                    ) : (
-                      <span className="font-mono text-cyan-200">{s.isDone ? '—' : (s.fuelEnergyRatio ?? 1).toFixed(2)}</span>
-                    )}
-                  </td>
-                )}
                 {showEnergy && <td className="p-2 text-center font-mono text-cyan-200">{s.isDone ? '—' : s.virtualEnergy}</td>}
                 <td className="p-2 text-center">
                   {s.id === 0 ? <span className="text-slate-400">—</span> : (
