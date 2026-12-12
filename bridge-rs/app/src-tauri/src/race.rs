@@ -15,12 +15,28 @@ pub struct RaceEvents {
     pub lap_completed: Option<LapCompleted>,
 }
 
+/// Beyond this lap distance, the first lap seen started before the bridge was watching.
+const MID_LAP_M: f64 = 100.0;
+/// How long a finished lap waits for scoring to count it, in seconds.
+const SCORING_WAIT_S: u64 = 3;
+
 struct LapState {
     number: i32,
     start_fuel: f64,
     start_ve: f64,
     pit: bool,
     invalid: bool,
+    /// Started before the bridge saw it: its consumption is unknown.
+    partial: bool,
+    /// Scoring's lap count seen during the lap: it goes up once scoring has counted the lap.
+    scoring_laps: i16,
+}
+
+/// A finished lap waiting for scoring (updated less often than telemetry) to give its time.
+struct PendingLap {
+    lap: LapCompleted,
+    scoring_laps: i16,
+    deadline: u64,
 }
 
 pub struct RaceTracker {
@@ -28,6 +44,7 @@ pub struct RaceTracker {
     /// (raw LMU session type, session id)
     session: Option<(i32, String)>,
     lap: Option<LapState>,
+    pending: Option<PendingLap>,
 }
 
 fn kind_tag(k: SessionKind) -> &'static str {
@@ -42,7 +59,7 @@ fn kind_tag(k: SessionKind) -> &'static str {
 
 impl RaceTracker {
     pub fn new(team_id: String) -> Self {
-        Self { team_id, session: None, lap: None }
+        Self { team_id, session: None, lap: None, pending: None }
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -79,33 +96,63 @@ impl RaceTracker {
             self.lap = None;
         }
 
+        let scoring_laps = scor.map(|s| s.mTotalLaps);
         let mut lap_completed = None;
+        if let Some(p) = self.pending.take() {
+            if scoring_laps.is_some_and(|n| n > p.scoring_laps) {
+                let time = scor.map(|s| s.mLastLapTime).filter(|t| *t > 0.0);
+                lap_completed = Some(LapCompleted { lap_time: time, ..p.lap });
+            } else if now_unix >= p.deadline {
+                lap_completed = Some(p.lap);
+            } else {
+                self.pending = Some(p);
+            }
+        }
         if let Some(t) = telem {
             let (fuel, ve, lap) = (t.mFuel, t.mVirtualEnergy as f64, t.mLapNumber);
             let in_pits = scor.is_some_and(|s| s.mInPits);
-            let fresh = || LapState { number: lap, start_fuel: fuel, start_ve: ve, pit: in_pits, invalid: t.mLapInvalidated };
+            let fresh = || LapState {
+                number: lap,
+                start_fuel: fuel,
+                start_ve: ve,
+                pit: in_pits,
+                invalid: t.mLapInvalidated,
+                partial: false,
+                scoring_laps: scoring_laps.unwrap_or(-1),
+            };
             match &mut self.lap {
                 Some(l) if lap > l.number => {
                     let pit_lap = l.pit || in_pits || fuel > l.start_fuel + EPSILON || ve > l.start_ve + EPSILON;
-                    let used = |start: f64, end: f64| (!pit_lap).then_some(start - end).filter(|d| *d > EPSILON);
-                    lap_completed = Some(LapCompleted {
+                    let used = |start: f64, end: f64| (!pit_lap && !l.partial).then_some(start - end).filter(|d| *d > EPSILON);
+                    let done = LapCompleted {
                         session_id: self.session.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
                         lap: l.number.max(0) as u32,
-                        lap_time: scor
-                            .filter(|s| s.mTotalLaps as i32 >= l.number && s.mLastLapTime > 0.0)
-                            .map(|s| s.mLastLapTime),
+                        lap_time: None,
                         fuel_used: used(l.start_fuel, fuel),
                         ve_used: used(l.start_ve, ve),
                         invalidated: l.invalid,
                         pit_lap,
-                    });
+                    };
+                    let counted = scoring_laps.is_some_and(|n| n > l.scoring_laps);
+                    if counted {
+                        lap_completed = Some(LapCompleted { lap_time: scor.map(|s| s.mLastLapTime).filter(|t| *t > 0.0), ..done });
+                    } else {
+                        // At most one lap waits: a lap takes far longer than SCORING_WAIT_S.
+                        self.pending = Some(PendingLap { lap: done, scoring_laps: l.scoring_laps, deadline: now_unix + SCORING_WAIT_S });
+                    }
                     *l = LapState { invalid: false, ..fresh() };
                 }
                 Some(l) => {
                     l.pit |= in_pits;
                     l.invalid |= t.mLapInvalidated;
+                    if let Some(n) = scoring_laps {
+                        l.scoring_laps = l.scoring_laps.max(n);
+                    }
                 }
-                None => self.lap = Some(fresh()),
+                None => {
+                    let partial = scor.is_some_and(|s| s.mLapDist > MID_LAP_M);
+                    self.lap = Some(LapState { partial, ..fresh() });
+                }
             }
         }
 
@@ -205,9 +252,55 @@ mod tests {
         t.update(&b.snapshot(), 1);
         b.lap(4).fuel(47.0).set_scoring(0, |v| {
             v.mLastLapTime = 211.442;
-            v.mTotalLaps = 3;
+            v.mTotalLaps = 4;
         });
         assert_eq!(t.update(&b.snapshot(), 2).lap_completed.unwrap().lap_time, Some(211.442));
+    }
+
+    #[test]
+    fn lap_time_waits_for_scoring_to_count_the_lap() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        // Telemetry crossed the line, scoring still shows the lap count and time of before.
+        b.lap(4).fuel(47.0).set_scoring(0, |v| {
+            v.mTotalLaps = 3;
+            v.mLastLapTime = 199.0;
+        });
+        assert!(t.update(&b.snapshot(), 2).lap_completed.is_none(), "scoring not updated yet");
+        b.set_scoring(0, |v| {
+            v.mTotalLaps = 4;
+            v.mLastLapTime = 211.442;
+        });
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert_eq!((lap.lap, lap.lap_time, lap.fuel_used), (3, Some(211.442), Some(3.0)));
+    }
+
+    #[test]
+    fn lap_sent_without_time_when_scoring_never_counts_it() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3);
+        t.update(&b.snapshot(), 10);
+        b.lap(4).set_scoring(0, |v| v.mTotalLaps = 3);
+        assert!(t.update(&b.snapshot(), 10).lap_completed.is_none());
+        assert!(t.update(&b.snapshot(), 12).lap_completed.is_none());
+        let lap = t.update(&b.snapshot(), 13).lap_completed.unwrap();
+        assert_eq!((lap.lap, lap.lap_time), (3, None));
+    }
+
+    #[test]
+    fn first_lap_seen_mid_lap_has_no_consumption() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0).lap_dist(4000.0);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).fuel(47.0).lap_dist(10.0);
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert_eq!((lap.fuel_used, lap.ve_used, lap.pit_lap), (None, None, false));
+        b.lap(5).fuel(44.0);
+        assert_eq!(t.update(&b.snapshot(), 3).lap_completed.unwrap().fuel_used, Some(3.0), "next lap is whole");
     }
 
     #[test]
