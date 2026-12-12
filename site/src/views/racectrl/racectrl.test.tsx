@@ -1,0 +1,62 @@
+import { render, screen, within } from '@testing-library/react'
+import { DashboardContext, type DashboardValue } from '../../dashboard/context'
+import { demoSnapshot } from '../../live/demo'
+import { createLiveStore } from '../../live/store'
+import type { Env, Field, ForecastNode, Snapshot } from '../../protocol'
+import RaceControlView from '../RaceControlView'
+
+function setup(over: Partial<Snapshot> = {}) {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500), ...over }, 0)
+  const value: DashboardValue = { store, team: { id: 'demo', carCategory: 'Hypercar', role: 'leader' }, members: [], editStrategy: () => {} }
+  render(<DashboardContext.Provider value={value}><RaceControlView /></DashboardContext.Provider>)
+}
+
+const node = (start_fraction: number, rain_chance: number): ForecastNode => ({ start_fraction, sky: 1, temp_c: 20, rain_chance })
+const withSession = (patch: Partial<Field['session']>): Field => {
+  const f = demoSnapshot(4500).field!
+  return { ...f, session: { ...f.session, ...patch } }
+}
+
+test('pit_estimate_in_seconds', () => {
+  const env: Env = { ...demoSnapshot(4500).env!, pit_estimate: { penalties: 10.0, total: 42.5 } }
+  setup({ env })
+  const card = screen.getByTestId('pit-estimate')
+  expect(within(card).getByText('42.5 s')).toBeTruthy()
+  expect(card.textContent).not.toMatch(/min/)
+})
+
+test('forecast_of_current_session_kind', () => {
+  const env: Env = {
+    ...demoSnapshot(4500).env!,
+    forecast: { practice: [node(0, 33), node(0.5, 34)], qualify: [], race: [node(0, 5), node(0.5, 81)] },
+  }
+  setup({ env })
+  const forecast = screen.getByTestId('forecast')
+  expect(within(forecast).getByText('81 %')).toBeTruthy()
+  expect(within(forecast).queryByText('33 %')).toBeNull()
+})
+
+test('forecast_follows_practice_session', () => {
+  const env: Env = {
+    ...demoSnapshot(4500).env!,
+    forecast: { practice: [node(0, 33), node(0.5, 34)], qualify: [], race: [node(0, 5), node(0.5, 81)] },
+  }
+  setup({ env, field: withSession({ kind: 'practice' }) })
+  const forecast = screen.getByTestId('forecast')
+  expect(within(forecast).getByText('33 %')).toBeTruthy()
+  expect(within(forecast).queryByText('81 %')).toBeNull()
+})
+
+test('caution_card_from_flag_state', () => {
+  setup({ field: withSession({ yellow_flag_state: 2, game_phase: 6 }) })
+  expect(screen.getByText('Neutralisation · stands fermés')).toBeTruthy()
+  expect(screen.getByText('SE TENIR PRÊT')).toBeTruthy()
+  expect(screen.getByText('Full course yellow')).toBeTruthy()
+})
+
+test('no_env_shows_waiting', () => {
+  setup({ env: null, field: null, car: null })
+  expect(screen.getAllByText(/en attente/).length).toBeGreaterThan(0)
+  expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/)
+})

@@ -219,3 +219,15 @@ fn empty_strategy_is_version_0() {
     assert_eq!(d.plan, json!({}));
     assert_eq!(d.edited_by, None);
 }
+
+/// JSON numbers arrive as `number` in JavaScript: a `bigint` type would lie to the site.
+#[test]
+fn no_bigint_in_bindings() {
+    let tmp = tempfile::tempdir().unwrap();
+    export_all(tmp.path());
+    for entry in std::fs::read_dir(tmp.path()).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("bigint"), "{path:?} has a bigint field: add #[ts(type = \"number\")]");
+    }
+}

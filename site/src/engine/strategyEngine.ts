@@ -1,0 +1,354 @@
+// Stint plan, pit rejoin prediction and fuel saving, ported from the old site's engine.
+// Drivers are account names; the per-stint settings come from the shared RacePlan.
+import type { FieldVehicle } from '../protocol'
+import type { StintConfig } from '../strategy/plan'
+import { DEFAULT_LAP_TIME, DEFAULT_STATIONARY_TIME, MAX_STINTS_LOOKAHEAD, PIT_LANE_LOSS } from './constants'
+import type { Driver } from './types'
+
+export type StrategySessionMode = 'RACE' | 'QUALIFY' | 'PRACTICE' | 'UNKNOWN'
+
+export interface StrategyInput {
+  // Telemetry
+  currentLap: number
+  carCategory: string
+  fuelCurrent: number
+  fuelMax: number
+  fuelAvgCons: number
+  /** %/lap */
+  veAvgCons: number
+  veLastLapCons: number
+  strategyEstPitTime: number
+
+  // Race state
+  currentStint: number
+  raceTimeRemaining: number
+  avgLapTimeSeconds: number
+  leaderLaps: number
+  leaderAvgLapTime: number
+  activeDriver: string
+  sessionMode: StrategySessionMode
+
+  // Configuration
+  drivers: Driver[]
+  stintConfig: Record<string, StintConfig>
+  /** Keyed by stint index. */
+  stintNotes: Record<string, string>
+  fuelCons: number
+  veCons: number
+  tankCapacity: number
+  manualFuelTarget?: number | null
+  manualVETarget?: number | null
+
+  // Team flags
+  isHypercar: boolean
+  isLMGT3: boolean
+
+  // Vehicles for pit prediction
+  allVehicles: FieldVehicle[]
+  trackLength?: number // m, enables the exact pit-exit prediction
+  veCurrent?: number // % of virtual energy left in the car
+}
+
+export interface Stint {
+  id: number
+  stopNum: number
+  startLap: number
+  endLap: number
+  /** Display text, or 'DONE' for a past stint. */
+  fuel: string
+  virtualEnergy?: string
+  fuelEnergyRatio?: number
+  tyres?: string
+  driver: Driver
+  /** Account name. */
+  driverId: string
+  driverSource?: 'config' | 'auto'
+  isCurrent: boolean
+  isNext: boolean
+  isDone: boolean
+  note: string
+  lapsCount: number
+}
+
+export interface FuelSaving {
+  stopsRemaining: number
+  lapsLeft: number
+  fuelCons: number
+  fuelTarget: number | null
+  veCons: number
+  veTarget: number | null
+  savePct: number // % of current consumption to save, worst of fuel and energy
+  timeGain: number // s, one pit stop avoided
+}
+
+export interface PitPrediction {
+  predictedPosition: number
+  predictedClassPosition: number
+  carAhead: string | null
+  carBehind: string | null
+  gapToAhead: number
+  gapToBehind: number
+  trafficLevel: 'CLEAR' | 'BUSY' | 'TRAFFIC'
+}
+
+export interface StrategyData {
+  stints: Stint[]
+  totalLaps: number
+  lapsPerTank: number
+  activeFuelCons: number
+  activeVECons: number
+  activeLapTime: number
+  pitStopsRemaining: number
+  targetFuelCons: number
+  targetVECons: number
+  fuelSaving?: FuelSaving
+  pitPrediction?: PitPrediction
+}
+
+/** Cars whose class runs on virtual energy. */
+export const isHybridCategory = (category: string): boolean => /hyper|lmh|lmdh|gt3/i.test(category)
+
+const safeDriver = (drivers: Driver[], user: string | undefined): Driver =>
+  drivers.find((d) => d.user === user) ?? { user: user ?? '', color: '#64748b', drivenS: 0 }
+
+export function calculateStrategy(input: StrategyInput): StrategyData {
+  const {
+    currentLap, carCategory, fuelCurrent, fuelMax, fuelAvgCons, veAvgCons, veLastLapCons,
+    strategyEstPitTime,
+    currentStint: currentStintIndex, raceTimeRemaining, avgLapTimeSeconds,
+    leaderLaps, leaderAvgLapTime, activeDriver, sessionMode,
+    drivers, stintConfig, stintNotes,
+    fuelCons, veCons, tankCapacity: configTankCapacity,
+    manualFuelTarget, manualVETarget,
+    isHypercar,
+    allVehicles,
+    trackLength = 0,
+    veCurrent = 0,
+  } = input
+
+  // 1. Race targets
+  let totalLapsTarget = 300
+  const leaderAvg = leaderAvgLapTime || DEFAULT_LAP_TIME
+  const myAvg = avgLapTimeSeconds > 0 ? avgLapTimeSeconds : DEFAULT_LAP_TIME
+
+  const activeFuelCons = Math.max(0.1, fuelAvgCons || fuelCons)
+  const tankCapacity = Math.max(1, fuelMax || configTankCapacity)
+  const maxLapsFuel = Math.floor(tankCapacity / activeFuelCons)
+  const isRaceSession = sessionMode === 'RACE'
+
+  if (isRaceSession) {
+    if (leaderLaps > 0 && leaderAvg > 0) {
+      totalLapsTarget = Math.floor(leaderLaps + raceTimeRemaining / leaderAvg)
+    } else if (currentLap > 0) {
+      totalLapsTarget = Math.floor(currentLap + raceTimeRemaining / myAvg)
+    }
+  } else {
+    const timedLaps = raceTimeRemaining > 0 ? Math.ceil(raceTimeRemaining / myAvg) : maxLapsFuel
+    const lookaheadLaps = Math.max(1, Math.min(timedLaps, maxLapsFuel * 2))
+    totalLapsTarget = Math.max(currentLap + 1, currentLap + lookaheadLaps)
+  }
+
+  // 2. Hybrid / virtual energy
+  const useVE = isHybridCategory(carCategory) || isHypercar || veLastLapCons > 0.1 || veAvgCons > 0.1
+
+  // 3. Consumption
+  const activeVECons = useVE ? Math.max(0.1, veAvgCons || veCons) : 0
+
+  const stints: Stint[] = []
+
+  const configuredDriver = (idx: number): string | undefined => stintConfig[idx]?.driver || undefined
+
+  const nextDriver = (prev: string | undefined): string | undefined => {
+    if (!drivers.length) return undefined
+    const prevIdx = drivers.findIndex((d) => d.user === prev)
+    if (prevIdx < 0) return drivers[0]?.user
+    return drivers[(prevIdx + 1) % drivers.length]?.user
+  }
+
+  // A. Past stints
+  for (let i = 0; i < currentStintIndex; i++) {
+    const config = stintConfig[i] ?? {}
+    const configured = configuredDriver(i)
+    const user = configured ?? nextDriver(i > 0 ? stints[i - 1]?.driverId : activeDriver)
+    const d = safeDriver(drivers, user)
+    stints.push({
+      id: i, stopNum: i + 1, startLap: 0, endLap: 0, lapsCount: 0,
+      fuel: 'DONE', driver: d, driverId: d.user, tyres: config.tyres,
+      driverSource: configured ? 'config' : 'auto',
+      isCurrent: false, isNext: false, isDone: true,
+      note: stintNotes[i] ?? '',
+    })
+  }
+
+  // B. Current and future stints
+  let simulationLap = currentLap
+  let simIdx = currentStintIndex
+
+  while (simulationLap < totalLapsTarget) {
+    const config = stintConfig[simIdx] ?? {}
+
+    const configured = configuredDriver(simIdx)
+    let user = configured
+    if (!user && simIdx === currentStintIndex) {
+      user = activeDriver // the current stint is driven by whoever is in the car now
+    } else if (!user && drivers.length > 0) {
+      const prevStint = stints[stints.length - 1]
+      user = nextDriver(prevStint ? prevStint.driverId : activeDriver)
+    }
+    const d = safeDriver(drivers, user)
+
+    // Fuel to energy ratio of the stint (fuel = energy × ratio). Fuel and energy are independent.
+    const fuelVERatio = config.fuel_energy_ratio ?? 1.0
+
+    const stintFuelCons = activeFuelCons
+    const stintVECons = useVE && activeVECons > 0 ? activeVECons : 0
+    const stintMaxLapsByVE = stintVECons > 0 ? Math.floor(100 / stintVECons) : 999
+    const stintMaxLapsByFuel = Math.floor(tankCapacity / stintFuelCons)
+    let stintMaxLaps = useVE ? Math.min(stintMaxLapsByVE, stintMaxLapsByFuel) : stintMaxLapsByFuel
+    if (simIdx === currentStintIndex) {
+      // The stint being driven ends when what is left in the car runs out; an unknown level (0) keeps a full tank.
+      if (fuelCurrent > 0) stintMaxLaps = Math.min(stintMaxLaps, Math.floor(fuelCurrent / stintFuelCons))
+      if (stintVECons > 0 && veCurrent > 0) stintMaxLaps = Math.min(stintMaxLaps, Math.floor(veCurrent / stintVECons))
+    }
+
+    let lapsDuration = stintMaxLaps
+    if (config.laps && config.laps > 0) lapsDuration = Math.min(config.laps, stintMaxLaps)
+    if (simulationLap + lapsDuration > totalLapsTarget) lapsDuration = totalLapsTarget - simulationLap
+    lapsDuration = Math.max(1, lapsDuration)
+
+    const fuelNeeded = lapsDuration * stintFuelCons
+    let veDisplay = '-'
+    if (useVE && stintVECons > 0) veDisplay = `${(lapsDuration * stintVECons).toFixed(0)} %`
+
+    const fuelFromVE = useVE && stintVECons > 0 ? 100 * fuelVERatio : fuelNeeded
+    const fuelDisplay = simIdx === currentStintIndex
+      ? `${fuelCurrent.toFixed(1)} L (reste)`
+      : `${fuelFromVE.toFixed(1)} L`
+
+    stints.push({
+      id: simIdx, stopNum: simIdx + 1,
+      startLap: simulationLap, endLap: simulationLap + lapsDuration,
+      lapsCount: lapsDuration, fuel: fuelDisplay,
+      virtualEnergy: veDisplay, fuelEnergyRatio: fuelVERatio,
+      driver: d, driverId: d.user, tyres: config.tyres || 'AUTO',
+      driverSource: configured ? 'config' : 'auto',
+      isCurrent: simIdx === currentStintIndex,
+      isNext: simIdx === currentStintIndex + 1,
+      isDone: false, note: stintNotes[simIdx] ?? '',
+    })
+
+    simulationLap += lapsDuration
+    simIdx++
+    if (simIdx > currentStintIndex + (isRaceSession ? MAX_STINTS_LOOKAHEAD : 2)) break
+  }
+
+  const pitPrediction = calculatePitPrediction(allVehicles, strategyEstPitTime, trackLength, avgLapTimeSeconds)
+
+  const fuelSaving = isRaceSession
+    ? calculateFuelSaving({
+        lapsLeft: totalLapsTarget - currentLap,
+        fuelCurrent, tankCapacity, fuelCons: activeFuelCons,
+        useVE, veCurrent, veCons: activeVECons,
+        pitLoss: pitLossSeconds(strategyEstPitTime),
+      })
+    : undefined
+
+  return {
+    stints,
+    totalLaps: totalLapsTarget,
+    lapsPerTank: maxLapsFuel,
+    activeFuelCons,
+    activeVECons,
+    activeLapTime: avgLapTimeSeconds,
+    pitStopsRemaining: Math.max(0, stints.length - 1 - currentStintIndex),
+    targetFuelCons: manualFuelTarget ?? activeFuelCons,
+    targetVECons: useVE ? (manualVETarget ?? activeVECons) : 0,
+    pitPrediction,
+    fuelSaving,
+  }
+}
+
+/** Time lost by one stop: pit lane plus the stop LMU estimates (default when it has none). */
+export const pitLossSeconds = (strategyEstPitTime: number) =>
+  PIT_LANE_LOSS + (strategyEstPitTime > 0 ? strategyEstPitTime : DEFAULT_STATIONARY_TIME)
+
+/** Stops still needed for one resource (fuel in L, or virtual energy in %), refilling to full each time. */
+export const stopsFor = (lapsLeft: number, current: number, capacity: number, consPerLap: number) =>
+  Math.max(0, Math.ceil((lapsLeft * consPerLap - current) / capacity))
+
+/**
+ * Consumption per lap that finishes the race with one stop fewer. Fuel and virtual energy are
+ * checked apart (each refills to full at a stop); the one needing more stops decides.
+ */
+export function calculateFuelSaving(p: {
+  lapsLeft: number
+  fuelCurrent: number; tankCapacity: number; fuelCons: number
+  useVE: boolean; veCurrent: number; veCons: number
+  pitLoss: number
+}): FuelSaving | undefined {
+  if (p.lapsLeft <= 0 || p.fuelCurrent <= 0 || p.fuelCons <= 0) return undefined
+  const useVE = p.useVE && p.veCons > 0 && p.veCurrent > 0
+
+  const fuelStops = stopsFor(p.lapsLeft, p.fuelCurrent, p.tankCapacity, p.fuelCons)
+  const veStops = useVE ? stopsFor(p.lapsLeft, p.veCurrent, 100, p.veCons) : 0
+  const stops = Math.max(fuelStops, veStops)
+  if (stops === 0) return undefined // already goes to the flag
+
+  // Only a resource that needs all `stops` has to be saved; the other already fits in one stop fewer.
+  const targetFor = (current: number, capacity: number) => (current + (stops - 1) * capacity) / p.lapsLeft
+  const fuelTarget = fuelStops === stops ? targetFor(p.fuelCurrent, p.tankCapacity) : null
+  const veTarget = useVE && veStops === stops ? targetFor(p.veCurrent, 100) : null
+  const savePct = Math.max(
+    fuelTarget !== null ? (1 - fuelTarget / p.fuelCons) * 100 : 0,
+    veTarget !== null ? (1 - veTarget / p.veCons) * 100 : 0,
+  )
+
+  return { stopsRemaining: stops, lapsLeft: p.lapsLeft, fuelCons: p.fuelCons, fuelTarget, veCons: p.veCons, veTarget, savePct, timeGain: p.pitLoss }
+}
+
+function calculatePitPrediction(
+  allVehicles: FieldVehicle[],
+  strategyEstPitTime: number,
+  trackLength: number,
+  myLapTime: number,
+): PitPrediction | undefined {
+  const totalPitLoss = pitLossSeconds(strategyEstPitTime)
+
+  const me = allVehicles.find((v) => v.is_player)
+  if (!me) return undefined
+
+  // Seconds a car is ahead of me in the race (negative = behind). Race distance (laps + lap distance)
+  // is exact, lapped cars included; the gap to the leader is only a fallback without lap distance.
+  const useDistance = trackLength > 0 && myLapTime > 0 && me.lap_distance_m !== null
+  const secondsAhead = (v: FieldVehicle) => useDistance
+    ? (((v.laps ?? 0) - (me.laps ?? 0)) * trackLength + (v.lap_distance_m ?? 0) - (me.lap_distance_m ?? 0)) / trackLength * myLapTime
+    : (me.gap_leader_s ?? 0) - (v.gap_leader_s ?? 0)
+
+  // While I stop, every other car gains the whole pit loss on me.
+  const rivals = allVehicles
+    .filter((v) => v !== me)
+    .map((v) => ({ v, gap: secondsAhead(v) + totalPitLoss, sameClass: v.class === me.class }))
+  const ahead = rivals.filter((r) => r.gap > 0)
+  const behind = rivals.filter((r) => r.gap <= 0)
+  // Nearest class rivals: the cars that matter for the result.
+  const nearest = (list: typeof rivals) => list
+    .filter((r) => r.sameClass)
+    .reduce<(typeof rivals)[number] | null>((best, r) => (!best || Math.abs(r.gap) < Math.abs(best.gap) ? r : best), null)
+  const carName = (v: FieldVehicle) => v.driver || `Voiture #${v.id}`
+  const classAhead = nearest(ahead)
+  const classBehind = nearest(behind)
+
+  // Traffic counts every class: a slower car still blocks the out-lap.
+  const trafficCount = rivals.filter((r) => Math.abs(r.gap) < 5).length
+  const trafficLevel = trafficCount >= 3 ? 'TRAFFIC' : trafficCount >= 1 ? 'BUSY' : 'CLEAR'
+
+  return {
+    predictedPosition: ahead.length + 1,
+    predictedClassPosition: ahead.filter((r) => r.sameClass).length + 1,
+    carAhead: classAhead ? carName(classAhead.v) : null,
+    carBehind: classBehind ? carName(classBehind.v) : null,
+    gapToAhead: classAhead ? classAhead.gap : 0,
+    gapToBehind: classBehind ? -classBehind.gap : 0,
+    trafficLevel,
+  }
+}

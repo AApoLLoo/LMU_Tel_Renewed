@@ -1,0 +1,77 @@
+// REST client for the team server (accounts, teams, recorded laps).
+import type { LapUpload, TeamRole } from '../protocol'
+
+export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL ?? 'http://127.0.0.1:8080').replace(/\/+$/, '')
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly requirePassword = false,
+  ) {
+    super(message)
+  }
+}
+
+export interface Lineup { id: string; carCategory: string; myRole: TeamRole | null }
+export interface Member { username: string; role: TeamRole }
+export interface Session { token: string; user: { username: string } }
+export interface LapSummary {
+  lap: number
+  driver_name: string
+  lap_time: number | null
+  invalidated: boolean
+  avg_speed_kmh: number
+  sample_count: number
+  has_samples: boolean
+}
+
+export interface ApiOptions {
+  base: string
+  token: string | null
+  /** A request made with a token was refused: the session is over. */
+  onUnauthorized?: () => void
+}
+
+export function api({ base, token, onUnauthorized }: ApiOptions) {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {}
+    if (token) headers.authorization = `Bearer ${token}`
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    let res: Response
+    try {
+      res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    } catch {
+      throw new ApiError('Serveur injoignable', 0)
+    }
+    const json: unknown = await res.json().catch(() => null)
+    if (res.ok) return json as T
+    const obj = (json ?? {}) as { error?: unknown; require_password?: unknown }
+    const requirePassword = obj.require_password === true
+    if (res.status === 401 && token && !requirePassword) onUnauthorized?.()
+    const message = typeof obj.error === 'string' ? obj.error : `Erreur du serveur (${res.status})`
+    throw new ApiError(message, res.status, requirePassword)
+  }
+
+  const team = (id: string) => `/api/teams/${encodeURIComponent(id)}`
+  const member = (id: string, user: string) => `${team(id)}/members/${encodeURIComponent(user)}`
+  const session = (id: string) => `/api/sessions/${encodeURIComponent(id)}`
+
+  return {
+    register: (username: string, password: string) => call<Session>('POST', '/api/auth/register', { username, password }),
+    login: (username: string, password: string) => call<Session>('POST', '/api/auth/login', { username, password }),
+    me: () => call<{ username: string; is_admin: boolean }>('GET', '/api/me'),
+    myLineups: () => call<Lineup[]>('GET', '/api/my-lineups'),
+    allTeams: () => call<Lineup[]>('GET', '/api/teams'),
+    createTeam: (t: { id: string; car_category: string; password?: string }) => call<{ id: string }>('POST', '/api/teams', t),
+    joinTeam: (id: string, password?: string) => call<{ ok: true }>('POST', `${team(id)}/join`, { password }),
+    members: (id: string) => call<Member[]>('GET', `${team(id)}/members`),
+    setRole: (id: string, username: string, role: TeamRole) => call<{ ok: true }>('PATCH', member(id, username), { role }),
+    removeMember: (id: string, username: string) => call<{ ok: true }>('DELETE', member(id, username)),
+    deleteTeam: (id: string) => call<{ ok: true }>('DELETE', team(id)),
+    sessionLaps: (sessionId: string) => call<LapSummary[]>('GET', `${session(sessionId)}/laps`),
+    lap: (sessionId: string, lap: number) => call<LapUpload>('GET', `${session(sessionId)}/laps/${lap}`),
+  }
+}
+
+export type Api = ReturnType<typeof api>

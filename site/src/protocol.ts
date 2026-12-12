@@ -1,0 +1,23 @@
+// The wire types come from the Rust `protocol` crate (ts-rs); never redefine them here.
+export type { SiteEvent } from '@protocol/SiteEvent'
+export type { SiteRequest } from '@protocol/SiteRequest'
+export type { Snapshot } from '@protocol/Snapshot'
+export type { Car } from '@protocol/Car'
+export type { Field } from '@protocol/Field'
+export type { FieldVehicle } from '@protocol/FieldVehicle'
+export type { SessionInfo } from '@protocol/SessionInfo'
+export type { Env } from '@protocol/Env'
+export type { LapRecord } from '@protocol/LapRecord'
+export type { LapUpload } from '@protocol/LapUpload'
+export type { Stint } from '@protocol/Stint'
+export type { Averages } from '@protocol/Averages'
+export type { PresenceEntry } from '@protocol/PresenceEntry'
+export type { SessionSummary } from '@protocol/SessionSummary'
+export type { StrategyDoc } from '@protocol/StrategyDoc'
+export type { TeamRole } from '@protocol/TeamRole'
+export type { SiteRejectReason } from '@protocol/SiteRejectReason'
+export type { ForecastNode } from '@protocol/ForecastNode'
+export type { SessionKind } from '@protocol/SessionKind'
+export type { DriverState } from '@protocol/DriverState'
+
+export const SITE_PROTOCOL_VERSION = 1

@@ -1,0 +1,178 @@
+// From the live state and the shared plan to each engine's input. Every function returns null
+// until the data it needs has arrived, so screens show a waiting mark instead of a wrong figure.
+// Averages come from the server, never recomputed here.
+import type { Car, Env, Field, ForecastNode, SessionKind } from '../protocol'
+import type { LiveState } from '../live/store'
+import type { RacePlan } from '../strategy/plan'
+import type { CautionPitParams } from './cautionPit'
+import { drivenSeconds, type DriveTimeInput } from './driveTime'
+import type { RainParams } from './rainCall'
+import { isHybridCategory, pitLossSeconds, type StrategyInput, type StrategySessionMode } from './strategyEngine'
+import type { Driver } from './types'
+
+export interface TeamInfo {
+  carCategory: string
+  /** Account names, in lineup order. */
+  members: string[]
+}
+
+/** Driver colours when the plan has none. */
+const PALETTE = ['#3b82f6', '#ec4899', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6']
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** LMU's pit stop estimate, in seconds (`pit_estimate.total`). */
+export function pitTimeSeconds(env: Env | null): number | null {
+  const est = env?.pit_estimate
+  if (typeof est !== 'object' || est === null) return null
+  const total = (est as Record<string, unknown>).total
+  return finite(total) && total >= 0 ? total : null
+}
+
+/** 0–1 → %. */
+export const vePercent = (f: number | null): number | null => (f === null ? null : f * 100)
+
+/**
+ * Litres to add at the stop before stint `stint`, from its plan setting (a target level, or FULL),
+ * once `burnt` litres have gone between now and the stop.
+ */
+export function fuelToAdd(plan: RacePlan, car: Car | null, stint: number, burnt = 0): number | null {
+  const target = plan.stints[stint]?.fuel
+  if (target === undefined || car?.fuel_l == null) return null
+  const arrival = Math.max(0, car.fuel_l - burnt)
+  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - arrival)
+  const wanted = target === 'FULL' ? room : target - arrival
+  return Math.min(room, Math.max(0, wanted))
+}
+
+const modeOf = (kind: SessionKind): StrategySessionMode =>
+  kind === 'race' ? 'RACE' : kind === 'qualify' ? 'QUALIFY' : 'PRACTICE'
+
+const me = (field: Field) => field.vehicles.find((v) => v.is_player)
+
+function driversOf(s: LiveState, plan: RacePlan, team: TeamInfo): Driver[] {
+  const driven = drivenSeconds(s.laps)
+  return team.members.map((user, i) => ({
+    user,
+    color: plan.drivers[user]?.color ?? PALETTE[i % PALETTE.length]!,
+    drivenS: driven[user] ?? 0,
+  }))
+}
+
+/** Index of the stint being driven: the server's last one, or a new one right after a pit lap. */
+function currentStint(s: LiveState): number {
+  const last = s.laps[s.laps.length - 1]
+  if (!s.stints.length) return 0
+  return last?.pit_lap ? s.stints.length : s.stints.length - 1
+}
+
+const pitTime = (s: LiveState, plan: RacePlan) => pitTimeSeconds(s.env) ?? plan.race.pit_time_s
+
+const usesVE = (s: LiveState, team: TeamInfo) => isHybridCategory(team.carCategory) || (s.averages.ve_per_lap ?? 0) > 0
+
+export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): StrategyInput | null {
+  const { car, field } = s
+  if (!car || !field) return null
+  const mine = me(field)
+  const leader = field.vehicles.find((v) => v.position === 1)
+  const lastVe = s.laps[s.laps.length - 1]?.ve_used ?? null
+  return {
+    currentLap: mine?.laps ?? car.lap ?? 0,
+    carCategory: team.carCategory,
+    fuelCurrent: car.fuel_l ?? 0,
+    fuelMax: car.fuel_capacity_l ?? plan.race.tank_l,
+    fuelAvgCons: s.averages.fuel_per_lap ?? 0,
+    veAvgCons: vePercent(s.averages.ve_per_lap) ?? 0,
+    veLastLapCons: vePercent(lastVe) ?? 0,
+    strategyEstPitTime: pitTime(s, plan),
+    currentStint: currentStint(s),
+    raceTimeRemaining: field.session.remaining_s ?? 0,
+    avgLapTimeSeconds: s.averages.lap_time ?? 0,
+    leaderLaps: leader?.laps ?? 0,
+    leaderAvgLapTime: leader?.estimated_lap_s ?? 0,
+    activeDriver: s.activeDriver ?? '',
+    sessionMode: modeOf(field.session.kind),
+    drivers: driversOf(s, plan, team),
+    stintConfig: plan.stints,
+    stintNotes: plan.notes,
+    fuelCons: plan.race.fuel_per_lap,
+    veCons: plan.race.ve_per_lap,
+    tankCapacity: plan.race.tank_l,
+    isHypercar: /hyper/i.test(team.carCategory),
+    isLMGT3: /gt3/i.test(team.carCategory),
+    allVehicles: field.vehicles,
+    trackLength: field.session.track_length_m ?? 0,
+    veCurrent: vePercent(car.ve_fraction) ?? 0,
+  }
+}
+
+export function cautionInputs(s: LiveState, plan: RacePlan, team: TeamInfo): CautionPitParams | null {
+  const { car, field } = s
+  if (!car || !field) return null
+  const lapTime = s.averages.lap_time ?? 0
+  const remaining = field.session.remaining_s ?? 0
+  return {
+    yellowFlagState: field.session.yellow_flag_state,
+    onLeadLap: (me(field)?.laps_behind_leader ?? 0) === 0,
+    pitLoss: pitLossSeconds(pitTime(s, plan)),
+    lapsLeft: lapTime > 0 ? Math.ceil(remaining / lapTime) : 0,
+    fuelCurrent: car.fuel_l ?? 0,
+    tankCapacity: car.fuel_capacity_l ?? plan.race.tank_l,
+    fuelCons: s.averages.fuel_per_lap ?? plan.race.fuel_per_lap,
+    useVE: usesVE(s, team),
+    veCurrent: vePercent(car.ve_fraction) ?? 0,
+    veCons: vePercent(s.averages.ve_per_lap) ?? plan.race.ve_per_lap,
+  }
+}
+
+function forecastFor(env: Env | null, kind: SessionKind): ForecastNode[] {
+  const f = env?.forecast
+  if (!f) return []
+  return kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
+}
+
+export function rainInputs(s: LiveState): RainParams | null {
+  const { car, field } = s
+  if (!car || !field) return null
+  const session = field.session
+  return {
+    compound: car.tyres.compound[0] ?? '',
+    trackWetness: (session.wetness_avg ?? 0) * 100,
+    rainIntensity: session.raining ?? 0,
+    forecast: forecastFor(s.env, session.kind),
+    elapsed: session.elapsed_s ?? 0,
+    sessionDuration: session.end_s ?? 0,
+    lapTime: s.averages.lap_time ?? 0,
+  }
+}
+
+/** Needs only the laps: drive time shows even when no car is on track. */
+export function driveInputs(s: LiveState, plan: RacePlan, team: TeamInfo): DriveTimeInput {
+  return {
+    drivers: driversOf(s, plan, team),
+    activeDriver: s.activeDriver,
+    raceTimeRemaining: s.field?.session.remaining_s ?? 0,
+    minSeconds: plan.race.drive_min_s,
+    maxSeconds: plan.race.drive_max_s,
+  }
+}
+
+/**
+ * Litres to add at the next stop, against what is left on arrival (laps to the stop × consumption
+ * burnt from today's level): the stint's plan setting if it has one, else the level its planned laps
+ * need; never more than the room left in the tank.
+ */
+export function nextStopFuel(
+  plan: RacePlan,
+  car: Car | null,
+  next: { id: number; startLap: number; lapsCount: number },
+  fuelPerLap: number,
+  currentLap: number,
+): number | null {
+  const burnt = Math.max(0, next.startLap - currentLap) * fuelPerLap
+  const configured = fuelToAdd(plan, car, next.id, burnt)
+  if (configured !== null || car?.fuel_l == null) return configured
+  const arrival = Math.max(0, car.fuel_l - burnt)
+  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - arrival)
+  return Math.min(room, Math.max(0, next.lapsCount * fuelPerLap - arrival))
+}

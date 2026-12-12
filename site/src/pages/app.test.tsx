@@ -1,0 +1,171 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { AuthProvider } from '../api/auth'
+import { AppRoutes } from '../App'
+import { mockFetch, type Call } from '../test/fetch'
+import { socketFactory } from '../test/socket'
+
+const base = 'http://server.test'
+
+function Where() {
+  return <span data-testid="where">{useLocation().pathname}</span>
+}
+
+function renderApp(path: string, sockets = socketFactory()) {
+  render(
+    <AuthProvider base={base}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes makeSocket={sockets.make} />
+        <Where />
+      </MemoryRouter>
+    </AuthProvider>,
+  )
+  return sockets
+}
+
+const where = () => screen.getByTestId('where').textContent
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+type Routes = Record<string, [number, unknown] | ((body: unknown) => [number, unknown])>
+function server(routes: Routes, me = { username: 'max', is_admin: false }): Call[] {
+  return mockFetch((method, path, body) => {
+    const r = routes[`${method} ${path}`] ?? (path === '/api/me' ? [200, me] : [404, { error: 'introuvable' }])
+    return typeof r === 'function' ? r(body) : r
+  })
+}
+
+beforeEach(() => localStorage.clear())
+afterEach(() => vi.unstubAllGlobals())
+
+test('login_then_team_list', async () => {
+  server({
+    'POST /api/auth/login': [200, { token: 'jwt', user: { username: 'max' } }],
+    'GET /api/my-lineups': [200, [{ id: 'fbt-hyper', carCategory: 'Hypercar', myRole: 'leader' }]],
+  })
+  renderApp('/')
+  type('Pseudo', 'max')
+  type('Mot de passe', 'motdepasse')
+  fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+  await waitFor(() => expect(where()).toBe('/equipes'))
+  expect(await screen.findByText('fbt-hyper')).toBeTruthy()
+})
+
+test('create_team_then_open', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  const calls = server({
+    'GET /api/my-lineups': [200, [{ id: 'nouvelle', carCategory: 'LMP2', myRole: 'leader' }]],
+    'POST /api/teams': [200, { id: 'nouvelle' }],
+    'GET /api/teams/nouvelle/members': [200, [{ username: 'max', role: 'leader' }]],
+  })
+  const sockets = renderApp('/equipes')
+  await screen.findByRole('button', { name: 'Créer' })
+  type('Nom de la nouvelle équipe', 'nouvelle')
+  fireEvent.change(screen.getByLabelText('Catégorie'), { target: { value: 'LMP2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Créer' }))
+  await waitFor(() => expect(where()).toBe('/equipe/nouvelle'))
+  expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ id: 'nouvelle', car_category: 'LMP2' })
+  await waitFor(() => expect(sockets.sockets).toHaveLength(1))
+  act(() => sockets.sockets[0]!.open())
+  expect(sockets.sockets[0]!.sent[0]).toMatchObject({ t: 'hello', token: 'jwt', team_id: 'nouvelle' })
+  expect(sockets.sockets[0]!.url).not.toContain('jwt')
+})
+
+test('join_asks_password_when_required', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  const calls = server({
+    'GET /api/my-lineups': [200, []],
+    'POST /api/teams/privee/join': (body) =>
+      (body as { password?: string }).password === 'secret'
+        ? [200, { ok: true }]
+        : [401, { error: "Mot de passe d'équipe requis", require_password: true }],
+    'GET /api/teams/privee/members': [200, []],
+  })
+  renderApp('/equipes')
+  await screen.findByRole('button', { name: 'Rejoindre' })
+  type("Nom de l'équipe à rejoindre", 'privee')
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoindre' }))
+  expect(await screen.findByText("Mot de passe d'équipe requis")).toBeTruthy()
+  type("Mot de passe de l'équipe", 'secret')
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoindre' }))
+  await waitFor(() => expect(where()).toBe('/equipe/privee'))
+  expect(calls.filter((c) => c.url.endsWith('/join')).map((c) => c.body)).toEqual([{}, { password: 'secret' }])
+})
+
+test('admin_sees_all_teams', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  server(
+    {
+      'GET /api/my-lineups': [200, []],
+      'GET /api/teams': [200, [{ id: 'autre-equipe', carCategory: 'LMGT3', myRole: null }]],
+    },
+    { username: 'admin', is_admin: true },
+  )
+  renderApp('/equipes')
+  expect(await screen.findByText('autre-equipe')).toBeTruthy()
+})
+
+test('members_page_hidden_for_member', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  server({
+    'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'member' }]],
+    'GET /api/teams/fbt/members': [200, [{ username: 'lea', role: 'leader' }, { username: 'max', role: 'member' }]],
+  })
+  renderApp('/equipe/fbt')
+  await screen.findByRole('tab', { name: 'Stratégie' })
+  expect(screen.queryByRole('link', { name: 'Membres' })).toBeNull()
+})
+
+test('leader_manages_members', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  const calls = server({
+    'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'leader' }]],
+    'GET /api/teams/fbt/members': [200, [{ username: 'max', role: 'leader' }, { username: 'lea', role: 'member' }]],
+    'PATCH /api/teams/fbt/members/lea': [200, { ok: true }],
+    'DELETE /api/teams/fbt': [200, { ok: true }],
+  })
+  renderApp('/equipe/fbt/membres')
+  fireEvent.click(await screen.findByRole('button', { name: 'Nommer chef : lea' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+  expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ role: 'leader' })
+  fireEvent.click(screen.getByRole('button', { name: "Supprimer l'équipe" }))
+  const confirm = screen.getByRole('button', { name: 'Supprimer définitivement' }) as HTMLButtonElement
+  expect(confirm.disabled).toBe(true)
+  type("Nom de l'équipe pour confirmer", 'fbt')
+  expect(confirm.disabled).toBe(false)
+  fireEvent.click(confirm)
+  await waitFor(() => expect(where()).toBe('/equipes'))
+  expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/api/teams/fbt'))).toBe(true)
+})
+
+test('not_member_goes_back_to_teams', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  server({ 'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'member' }]], 'GET /api/teams/fbt/members': [200, []] })
+  const sockets = renderApp('/equipe/fbt')
+  await waitFor(() => expect(sockets.sockets).toHaveLength(1))
+  act(() => {
+    sockets.sockets[0]!.open()
+    sockets.sockets[0]!.receive({ t: 'rejected', reason: 'not_member', message: "Tu n'es plus membre de cette équipe" })
+  })
+  await waitFor(() => expect(where()).toBe('/equipes'))
+  expect(await screen.findByText("Tu n'es plus membre de cette équipe")).toBeTruthy()
+})
+
+test('bad_token_logs_out', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  server({ 'GET /api/my-lineups': [200, [{ id: 'fbt', carCategory: 'Hypercar', myRole: 'member' }]], 'GET /api/teams/fbt/members': [200, []] })
+  const sockets = renderApp('/equipe/fbt')
+  await waitFor(() => expect(sockets.sockets).toHaveLength(1))
+  act(() => sockets.sockets[0]!.receive({ t: 'rejected', reason: 'bad_token', message: 'Session expirée' }))
+  await waitFor(() => expect(where()).toBe('/'))
+  expect(localStorage.getItem('fbt.token')).toBeNull()
+})
+
+test('demo_runs_without_account', async () => {
+  const calls = server({})
+  renderApp('/')
+  fireEvent.click(screen.getByRole('button', { name: 'Lancer la démo' }))
+  await waitFor(() => expect(where()).toBe('/demo'))
+  expect(await screen.findByText(/Demo Circuit/)).toBeTruthy()
+  expect(screen.getAllByText(/demo-martin/).length).toBeGreaterThan(0)
+  expect(calls.filter((c) => c.auth !== null)).toEqual([])
+})

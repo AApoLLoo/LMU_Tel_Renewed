@@ -1,0 +1,110 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { DashboardContext, type DashboardValue } from '../../dashboard/context'
+import { DEMO_MEMBERS, demoSnapshot } from '../../live/demo'
+import { createLiveStore } from '../../live/store'
+import type { Snapshot } from '../../protocol'
+import type { RacePlan } from '../../strategy/plan'
+import StrategyView from '../StrategyView'
+
+function setup(t = 4500, over: Partial<Snapshot> = {}) {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(t), ...over }, 0)
+  // Accepted at once, as the server would echo it.
+  const editStrategy = vi.fn((base: number, plan: RacePlan) => store.apply({ t: 'strategy', version: base + 1, plan, edited_by: 'demo-martin' }, 0))
+  const value: DashboardValue = {
+    store, team: { id: 'demo', carCategory: 'Hypercar', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy,
+  }
+  render(<DashboardContext.Provider value={value}><StrategyView /></DashboardContext.Provider>)
+  return { store, editStrategy }
+}
+
+const lastPlan = (fn: ReturnType<typeof setup>['editStrategy']) => fn.mock.calls[fn.mock.calls.length - 1]![1]
+
+test('stint_edit_sends_strategy_edit', () => {
+  const { editStrategy } = setup()
+  const row = screen.getByRole('row', { name: 'Relais 6' })
+  fireEvent.click(row)
+  const before = Number(within(row).getByLabelText('Tours du relais 6').getAttribute('data-laps'))
+  fireEvent.click(within(row).getByRole('button', { name: 'Un tour de plus' }))
+  expect(editStrategy).toHaveBeenCalledTimes(1)
+  expect(editStrategy.mock.calls[0]![0]).toBe(1)
+  expect(lastPlan(editStrategy).stints['5']).toEqual({ laps: before + 1 })
+  fireEvent.change(within(row).getByLabelText('Pilote du relais 6'), { target: { value: 'demo-moreau' } })
+  expect(lastPlan(editStrategy).stints['5']).toEqual({ laps: before + 1, driver: 'demo-moreau' })
+})
+
+test('alerts_column_scrolls_cards_keep_height', () => {
+  setup()
+  const column = screen.getByTestId('alerts')
+  expect(column.className).toContain('overflow-y-auto')
+  expect(column.children.length).toBeGreaterThan(2)
+  for (const card of Array.from(column.children)) expect(card.className).toContain('shrink-0')
+})
+
+test('row_controls_only_on_selected_row', () => {
+  setup()
+  expect(screen.queryAllByRole('button', { name: 'Un tour de plus' })).toHaveLength(0)
+  fireEvent.click(screen.getByRole('row', { name: 'Relais 6' }))
+  expect(screen.getAllByRole('button', { name: 'Un tour de plus' })).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'Ratio 80 %' })).toHaveLength(1)
+  fireEvent.click(screen.getByRole('row', { name: 'Relais 7' }))
+  const buttons = screen.getAllByRole('button', { name: 'Un tour de plus' })
+  expect(buttons).toHaveLength(1)
+  expect(screen.getByRole('row', { name: 'Relais 7' }).contains(buttons[0]!)).toBe(true)
+})
+
+test('settings_write_shared_plan', () => {
+  const { editStrategy } = setup()
+  fireEvent.click(screen.getByRole('button', { name: 'Réglages de course' }))
+  const tank = screen.getByLabelText('Réservoir (L)')
+  fireEvent.change(tank, { target: { value: '100' } })
+  fireEvent.blur(tank)
+  expect(lastPlan(editStrategy).race.tank_l).toBe(100)
+  const maxDrive = screen.getByLabelText('Temps de conduite max (h)')
+  fireEvent.change(maxDrive, { target: { value: '3' } })
+  fireEvent.blur(maxDrive)
+  expect(lastPlan(editStrategy).race.drive_max_s).toBe(3 * 3600)
+  fireEvent.change(screen.getByLabelText('Couleur de demo-dubois'), { target: { value: '#ff0000' } })
+  expect(lastPlan(editStrategy).drivers['demo-dubois']).toEqual({ color: '#ff0000' })
+  expect(lastPlan(editStrategy).race.tank_l).toBe(100)
+})
+
+test('pit_time_shown_in_seconds', () => {
+  const env = { ...demoSnapshot(4500).env!, pit_estimate: { penalties: 10.0, total: 42.5 } }
+  setup(4500, { env })
+  expect(within(screen.getByTestId('next-stop')).getByText('42.5 s')).toBeTruthy()
+})
+
+test('fuel_add_capped_by_tank', () => {
+  const car = { ...demoSnapshot(4500).car!, fuel_l: 80, fuel_capacity_l: 90 }
+  setup(4500, { car })
+  // Over 4 h left at 3.1 L/lap, far more than a tank: never more than the room left in it.
+  expect(within(screen.getByTestId('fuel-calculator')).getByText('+10.0 L')).toBeTruthy()
+  // The next stop counts the fuel left on arrival, not today's level: see next_stop_fuel_* in inputs.test.ts.
+})
+
+test('undo_shortcut', () => {
+  const { editStrategy } = setup()
+  fireEvent.click(screen.getByRole('row', { name: 'Relais 6' }))
+  fireEvent.keyDown(window, { key: 'ArrowUp' })
+  expect(lastPlan(editStrategy).stints['5']?.laps).toBeGreaterThan(0)
+  fireEvent.keyDown(window, { key: '8' })
+  expect(lastPlan(editStrategy).stints['5']?.fuel_energy_ratio).toBe(0.8)
+  act(() => {
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+  })
+  expect(lastPlan(editStrategy).stints['5']?.fuel_energy_ratio).toBeUndefined()
+  expect(editStrategy).toHaveBeenCalledTimes(3)
+})
+
+test('waiting_first_lap_text', () => {
+  setup(0)
+  expect(screen.getAllByText(/en attente du 1er tour/).length).toBeGreaterThan(0)
+  expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
+})
+
+test('waiting_without_bridge', () => {
+  setup(4500, { car: null, field: null })
+  expect(screen.getByText(/en attente des données du bridge/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
+})
