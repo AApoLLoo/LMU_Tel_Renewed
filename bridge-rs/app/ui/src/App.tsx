@@ -121,7 +121,7 @@ export default function App() {
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
         {screen === "settings" && boot && (
-          <Settings boot={boot} onSaved={() => refresh("race")} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
+          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}
       </main>
       {inRace && (

@@ -1,0 +1,46 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { BootState } from "../bindings/BootState";
+import { invokeMock } from "../test-utils";
+import Settings from "./Settings";
+
+const boot: BootState = {
+  logged_in: true,
+  team: ["fbt", "FBT #24"],
+  config: { team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a" },
+  version: "0.4.2",
+};
+
+function setup() {
+  const onChanged = vi.fn();
+  render(<Settings boot={boot} update={null} onChanged={onChanged} onInstall={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
+  return { onChanged };
+}
+
+beforeEach(() => invokeMock.mockReset());
+
+it("toggles_apply_at_once", async () => {
+  invokeMock.mockResolvedValue(null);
+  const { onChanged } = setup();
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name: /Enregistrer mes tours/ })));
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, serverUrl: "https://a" });
+  expect(onChanged).toHaveBeenCalledTimes(1);
+});
+
+it("toggle_reverts_on_error", async () => {
+  invokeMock.mockRejectedValueOnce("Écriture impossible");
+  setup();
+  const sw = screen.getByRole("switch", { name: /Journal détaillé/ });
+  fireEvent.click(sw);
+  expect(await screen.findByText("Écriture impossible")).toBeTruthy();
+  expect(sw.getAttribute("aria-checked")).toBe("false");
+});
+
+it("server_url_needs_apply", async () => {
+  invokeMock.mockResolvedValue(null);
+  setup();
+  fireEvent.change(screen.getByLabelText("Adresse du serveur"), { target: { value: "https://b" } });
+  expect(invokeMock).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Appliquer" })));
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: true, debug: false, serverUrl: "https://b" });
+});
