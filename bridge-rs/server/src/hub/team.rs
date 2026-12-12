@@ -299,7 +299,7 @@ impl TeamTask {
         });
         let mut laps = Vec::new();
         if let Some(s) = &session {
-            laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3 FROM laps WHERE session_id = $1 ORDER BY lap")
+            laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s FROM laps WHERE session_id = $1 ORDER BY lap")
                 .bind(&s.session_id)
                 .fetch_all(&self.db)
                 .await?
@@ -314,8 +314,8 @@ impl TeamTask {
                     invalidated: r.get("invalidated"),
                     pit_lap: r.get("pit_lap"),
                     sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
-                    tyre_wear: [None; 4],
-                    stationary_s: None,
+                    tyre_wear: [r.get("wear_fl"), r.get("wear_fr"), r.get("wear_rl"), r.get("wear_rr")],
+                    stationary_s: r.get("stationary_s"),
                 })
                 .collect();
         }
@@ -505,8 +505,8 @@ impl TeamTask {
 
     async fn save_lap(&self, l: &LapRecord) -> sqlx::Result<()> {
         sqlx::query(
-            "INSERT INTO laps (session_id, lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            "INSERT INTO laps (session_id, lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              ON CONFLICT DO NOTHING",
         )
         .bind(&l.session_id)
@@ -520,6 +520,11 @@ impl TeamTask {
         .bind(l.sectors_s[0])
         .bind(l.sectors_s[1])
         .bind(l.sectors_s[2])
+        .bind(l.tyre_wear[0])
+        .bind(l.tyre_wear[1])
+        .bind(l.tyre_wear[2])
+        .bind(l.tyre_wear[3])
+        .bind(l.stationary_s)
         .execute(&self.db)
         .await
         .map(drop)

@@ -113,8 +113,8 @@ async fn lap_sectors_survive_a_restart() {
         invalidated: false,
         pit_lap: false,
         sectors_s: sectors,
-        tyre_wear: [None; 4],
-        stationary_s: None,
+        tyre_wear: [Some(0.9), Some(0.88), Some(0.91), None],
+        stationary_s: Some(24.5),
     });
     team.bridge_message(conn, msg).await;
     site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 1)).await;
@@ -124,6 +124,7 @@ async fn lap_sectors_survive_a_restart() {
     let (so, _s) = site_out();
     let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
     assert_eq!(snap.laps[0].sectors_s, sectors);
+    assert_eq!((snap.laps[0].tyre_wear, snap.laps[0].stationary_s), ([Some(0.9), Some(0.88), Some(0.91), None], Some(24.5)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
