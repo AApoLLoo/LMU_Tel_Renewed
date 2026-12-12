@@ -9,7 +9,7 @@ async fn create_team_makes_leader_and_strategy() {
     create_team(&app, &max, "fbt-24h", None).await;
     let (s, v) = call(&app, "GET", "/api/my-lineups", Some(&max), None).await;
     assert_eq!(s, 200);
-    assert_eq!(v, json!([{"id": "fbt-24h", "carCategory": "Hypercar", "myRole": "leader"}]), "bridge expects these exact keys");
+    assert_eq!(v, json!([{"id": "fbt-24h", "myRole": "leader"}]), "bridge expects these exact keys");
     let (version,): (i64,) = sqlx::query_as("SELECT version FROM strategies WHERE team_id = 'fbt-24h'").fetch_one(&app.db).await.unwrap();
     assert_eq!(version, 0);
 }
@@ -30,15 +30,13 @@ async fn recreate_existing_team_is_409_and_keeps_owner() {
     let max = register(&app, "max").await;
     let eve = register(&app, "eve").await;
     create_team(&app, &max, "fbt", None).await;
-    let (s, v) = call(&app, "POST", "/api/teams", Some(&eve), Some(json!({"id": "fbt", "car_category": "GT3"}))).await;
+    let (s, v) = call(&app, "POST", "/api/teams", Some(&eve), Some(json!({"id": "fbt"}))).await;
     assert_eq!(s, 409);
     assert_eq!(v["error"], "Ce nom d'équipe est déjà pris");
     let (_, mine) = call(&app, "GET", "/api/my-lineups", Some(&eve), None).await;
     assert_eq!(mine, json!([]));
     let (_, members) = call(&app, "GET", "/api/teams/fbt/members", Some(&max), None).await;
     assert_eq!(members, json!([{"username": "max", "role": "leader"}]));
-    let (cat,): (String,) = sqlx::query_as("SELECT car_category FROM teams WHERE id = 'fbt'").fetch_one(&app.db).await.unwrap();
-    assert_eq!(cat, "Hypercar");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -132,4 +130,12 @@ async fn team_password_attempts_are_limited() {
         assert_eq!(call(&app, "POST", path, Some(&bob), Some(json!({"password": "guess"}))).await.0, 403);
     }
     assert_eq!(call(&app, "POST", path, Some(&bob), Some(json!({"password": "secret12"}))).await.0, 429);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn create_team_ignores_car_category() {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    let (s, _) = call(&app, "POST", "/api/teams", Some(&max), Some(json!({"id": "fbt", "car_category": "GT3"}))).await;
+    assert_eq!(s, 201);
 }

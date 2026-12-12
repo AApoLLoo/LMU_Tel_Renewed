@@ -125,7 +125,7 @@ pub async fn register(app: &TestApp, name: &str) -> String {
 
 /// Creates team `id` with `token` as leader.
 pub async fn create_team(app: &TestApp, token: &str, id: &str, password: Option<&str>) {
-    let (s, v) = call(app, "POST", "/api/teams", Some(token), Some(serde_json::json!({"id": id, "car_category": "Hypercar", "password": password}))).await;
+    let (s, v) = call(app, "POST", "/api/teams", Some(token), Some(serde_json::json!({"id": id, "password": password}))).await;
     assert_eq!(s, 201, "create team {id}: {v}");
 }
 

@@ -19,8 +19,6 @@ const LAST_LEADER: &str = "Une équipe garde toujours au moins un chef";
 #[derive(Deserialize)]
 struct NewTeam {
     id: String,
-    #[serde(default)]
-    car_category: String,
     password: Option<String>,
 }
 
@@ -33,9 +31,8 @@ async fn create(State(s): State<AppState>, user: AuthUser, Json(t): Json<NewTeam
         None => None,
     };
     let mut tx = s.db.begin().await?;
-    let created: Option<(String,)> = sqlx::query_as("INSERT INTO teams (id, car_category, password_hash) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING RETURNING id")
+    let created: Option<(String,)> = sqlx::query_as("INSERT INTO teams (id, password_hash) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING id")
         .bind(&t.id)
-        .bind(t.car_category.trim())
         .bind(password_hash)
         .fetch_optional(&mut *tx)
         .await?;
@@ -90,13 +87,13 @@ fn ok_json() -> Response {
     Json(json!({ "ok": true })).into_response()
 }
 
-fn lineups(rows: Vec<(String, String, Option<String>)>) -> Json<Value> {
-    Json(Value::Array(rows.into_iter().map(|(id, cat, role)| json!({ "id": id, "carCategory": cat, "myRole": role })).collect()))
+fn lineups(rows: Vec<(String, Option<String>)>) -> Json<Value> {
+    Json(Value::Array(rows.into_iter().map(|(id, role)| json!({ "id": id, "myRole": role })).collect()))
 }
 
 /// The bridge's team list.
 async fn my_lineups(State(s): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
-    let rows = sqlx::query_as("SELECT t.id, t.car_category, m.role FROM teams t JOIN team_members m ON m.team_id = t.id WHERE m.user_id = $1 ORDER BY t.id")
+    let rows = sqlx::query_as("SELECT t.id, m.role FROM teams t JOIN team_members m ON m.team_id = t.id WHERE m.user_id = $1 ORDER BY t.id")
         .bind(user.id)
         .fetch_all(&s.db)
         .await?;
@@ -108,7 +105,7 @@ async fn list(State(s): State<AppState>, user: AuthUser) -> ApiResult<Json<Value
     if !user.is_admin {
         return my_lineups(State(s), user).await;
     }
-    let rows = sqlx::query_as("SELECT t.id, t.car_category, m.role FROM teams t LEFT JOIN team_members m ON m.team_id = t.id AND m.user_id = $1 ORDER BY t.id")
+    let rows = sqlx::query_as("SELECT t.id, m.role FROM teams t LEFT JOIN team_members m ON m.team_id = t.id AND m.user_id = $1 ORDER BY t.id")
         .bind(user.id)
         .fetch_all(&s.db)
         .await?;
