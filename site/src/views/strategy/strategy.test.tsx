@@ -56,17 +56,17 @@ test('row_controls_only_on_selected_row', () => {
 test('settings_write_shared_plan', () => {
   const { editStrategy } = setup()
   fireEvent.click(screen.getByRole('button', { name: 'Réglages de course' }))
-  const tank = screen.getByLabelText('Réservoir (L)')
-  fireEvent.change(tank, { target: { value: '100' } })
-  fireEvent.blur(tank)
-  expect(lastPlan(editStrategy).race.tank_l).toBe(100)
+  const ve = screen.getByLabelText('Énergie par tour (%)')
+  fireEvent.change(ve, { target: { value: '7.5' } })
+  fireEvent.blur(ve)
+  expect(lastPlan(editStrategy).race.ve_per_lap).toBe(7.5)
   const maxDrive = screen.getByLabelText('Temps de conduite max (h)')
   fireEvent.change(maxDrive, { target: { value: '3' } })
   fireEvent.blur(maxDrive)
   expect(lastPlan(editStrategy).race.drive_max_s).toBe(3 * 3600)
   fireEvent.change(screen.getByLabelText('Couleur de demo-dubois'), { target: { value: '#ff0000' } })
   expect(lastPlan(editStrategy).drivers['demo-dubois']).toEqual({ color: '#ff0000' })
-  expect(lastPlan(editStrategy).race.tank_l).toBe(100)
+  expect(lastPlan(editStrategy).race.ve_per_lap).toBe(7.5)
 })
 
 test('pit_time_shown_in_seconds', () => {

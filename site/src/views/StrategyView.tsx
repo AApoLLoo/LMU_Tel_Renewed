@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { useDashboard } from '../dashboard/context'
 import { calculateCautionPit } from '../engine/cautionPit'
 import { calculateDriveTime } from '../engine/driveTime'
-import { cautionInputs, driveInputs, nextStopFuel, pitTimeSeconds, rainInputs, strategyInputs } from '../engine/inputs'
+import { cautionInputs, driveInputs, nextStopFuel, pitTimeSeconds, raceSettings, rainInputs, strategyInputs } from '../engine/inputs'
 import { calculateRainCall } from '../engine/rainCall'
 import { calculateStrategy } from '../engine/strategyEngine'
 import { splitTyreStints } from '../engine/tyreDeg'
@@ -64,7 +64,7 @@ export default function StrategyView() {
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
-  const settings = settingsOpen && <RaceSettings plan={plan} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />
+  const settings = settingsOpen && <RaceSettings plan={plan} {...raceSettings(state, plan)} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />
   const settingsButton = <Button onClick={() => setSettingsOpen(true)}>Réglages de course</Button>
 
   if (!data || !input) {

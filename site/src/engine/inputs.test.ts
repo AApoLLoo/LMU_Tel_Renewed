@@ -2,7 +2,7 @@ import type { Car, Env, Snapshot } from '../protocol'
 import { DEMO_MEMBERS, DEMO_PLAN, demoSnapshot } from '../live/demo'
 import { createLiveStore, type LiveState } from '../live/store'
 import { DEFAULT_PLAN, setStint } from '../strategy/plan'
-import { cautionInputs, driveInputs, fuelToAdd, nextStopFuel, pitTimeSeconds, playerClass, rainInputs, strategyInputs, vePercent } from './inputs'
+import { cautionInputs, driveInputs, fuelToAdd, nextStopFuel, pitTimeSeconds, playerClass, raceSettings, rainInputs, strategyInputs, vePercent } from './inputs'
 import { calculateStrategy } from './strategyEngine'
 
 const team = { members: DEMO_MEMBERS.map((m) => m.username) }
@@ -115,4 +115,40 @@ test('class_comes_from_player_vehicle', () => {
   const plan = { ...DEMO_PLAN, race: { ...DEMO_PLAN.race, ve_per_lap: 0 } }
   expect(strategyInputs(spectating, plan, team)!.carCategory).toBe('')
   expect(cautionInputs(spectating, plan)!.useVE).toBe(false)
+})
+
+const MANUAL = { duration_h: 24, tank_l: 90, fuel_per_lap: 3, ve_per_lap: 5, pit_time_s: 60, drive_min_s: 1800, drive_max_s: 9000 }
+const manualPlan = { ...DEFAULT_PLAN, race: MANUAL }
+
+function withGame(game: { tank?: number | null; fuel?: number | null; ve?: number | null; pit?: number | null; end?: number | null }): LiveState {
+  const base = stateAt(4500)
+  return {
+    ...base,
+    car: { ...base.car!, fuel_capacity_l: game.tank ?? null },
+    env: { ...base.env!, expected_fuel_per_lap: game.fuel ?? null, expected_ve_per_lap: game.ve ?? null, pit_estimate: game.pit == null ? null : { penalties: 0, total: game.pit } },
+    field: { ...base.field!, session: { ...base.field!.session, end_s: game.end ?? null } },
+  }
+}
+
+test('game_values_replace_manual', () => {
+  const r = raceSettings(withGame({ tank: 75, fuel: 2.9, ve: 8, pit: 42, end: 21600 }), manualPlan)
+  expect(r.values).toEqual({ duration_h: 6, tank_l: 75, fuel_per_lap: 2.9, ve_per_lap: 8, pit_time_s: 42, drive_min_s: 1800, drive_max_s: 9000 })
+  expect([...r.fromGame].sort()).toEqual(['duration_h', 'fuel_per_lap', 'pit_time_s', 'tank_l', 've_per_lap'])
+})
+
+test('zero_or_missing_game_values_fall_back_to_manual', () => {
+  const none = raceSettings({ ...stateAt(4500), car: null, env: null, field: null }, manualPlan)
+  expect(none.values).toEqual(MANUAL)
+  expect(none.fromGame.size).toBe(0)
+  const zeros = raceSettings(withGame({ tank: 0, fuel: 0, ve: 0, pit: 0, end: 0 }), manualPlan)
+  expect(zeros.values).toEqual(MANUAL)
+  expect(zeros.fromGame.size).toBe(0)
+})
+
+test('strategy_uses_game_settings', () => {
+  const input = strategyInputs(withGame({ tank: 75, fuel: 2.9, ve: 8, pit: 42 }), manualPlan, team)!
+  expect(input.tankCapacity).toBe(75)
+  expect(input.fuelCons).toBe(2.9)
+  expect(input.veCons).toBe(8)
+  expect(input.strategyEstPitTime).toBe(42)
 })

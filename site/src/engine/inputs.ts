@@ -3,7 +3,7 @@
 // Averages come from the server, never recomputed here.
 import type { Car, Env, Field, ForecastNode, SessionKind } from '../protocol'
 import type { LiveState } from '../live/store'
-import type { RacePlan } from '../strategy/plan'
+import type { RacePlan, RaceSettings } from '../strategy/plan'
 import type { CautionPitParams } from './cautionPit'
 import { drivenSeconds, type DriveTimeInput } from './driveTime'
 import type { RainParams } from './rainCall'
@@ -19,6 +19,9 @@ export interface TeamInfo {
 const PALETTE = ['#3b82f6', '#ec4899', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6']
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** A game value counts only when positive: 0 means the game has not filled it in yet. */
+const fromGameValue = (v: number | null | undefined): number | null => (finite(v) && v > 0 ? v : null)
 
 /** LMU's pit stop estimate, in seconds (`pit_estimate.total`). */
 export function pitTimeSeconds(env: Env | null): number | null {
@@ -39,7 +42,7 @@ export function fuelToAdd(plan: RacePlan, car: Car | null, stint: number, burnt 
   const target = plan.stints[stint]?.fuel
   if (target === undefined || car?.fuel_l == null) return null
   const arrival = Math.max(0, car.fuel_l - burnt)
-  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - arrival)
+  const room = Math.max(0, (fromGameValue(car.fuel_capacity_l) ?? plan.race.tank_l) - arrival)
   const wanted = target === 'FULL' ? room : target - arrival
   return Math.min(room, Math.max(0, wanted))
 }
@@ -65,18 +68,43 @@ function currentStint(s: LiveState): number {
   return last?.pit_lap ? s.stints.length : s.stints.length - 1
 }
 
-const pitTime = (s: LiveState, plan: RacePlan) => pitTimeSeconds(s.env) ?? plan.race.pit_time_s
+
+export interface EffectiveRaceSettings {
+  values: RaceSettings
+  fromGame: Set<keyof RaceSettings>
+}
+
+/** The plan's manual race settings, each replaced by the game's value when the game sends one. */
+export function raceSettings(s: LiveState, plan: RacePlan): EffectiveRaceSettings {
+  const end = fromGameValue(s.field?.session.end_s)
+  const game: Partial<RaceSettings> = {
+    duration_h: end === null ? undefined : end / 3600,
+    tank_l: fromGameValue(s.car?.fuel_capacity_l) ?? undefined,
+    fuel_per_lap: fromGameValue(s.env?.expected_fuel_per_lap) ?? undefined,
+    ve_per_lap: fromGameValue(s.env?.expected_ve_per_lap) ?? undefined,
+    pit_time_s: fromGameValue(pitTimeSeconds(s.env)) ?? undefined,
+  }
+  const values = { ...plan.race }
+  const fromGame = new Set<keyof RaceSettings>()
+  for (const [k, v] of Object.entries(game) as [keyof RaceSettings, number | undefined][]) {
+    if (v === undefined) continue
+    values[k] = v
+    fromGame.add(k)
+  }
+  return { values, fromGame }
+}
 
 /** Class of the player's car in the game, '' when it is not in the field (spectating, no game). */
 export const playerClass = (s: LiveState): string => (s.field && me(s.field)?.class) || ''
 
 /** Without game data, a manual energy per lap above 0 means the car uses virtual energy. */
 const usesVE = (s: LiveState, plan: RacePlan) =>
-  isHybridCategory(playerClass(s)) || (s.averages.ve_per_lap ?? 0) > 0 || plan.race.ve_per_lap > 0
+  isHybridCategory(playerClass(s)) || (s.averages.ve_per_lap ?? 0) > 0 || raceSettings(s, plan).values.ve_per_lap > 0
 
 export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): StrategyInput | null {
   const { car, field } = s
   if (!car || !field) return null
+  const race = raceSettings(s, plan).values
   const mine = me(field)
   const leader = field.vehicles.find((v) => v.position === 1)
   const lastVe = s.laps[s.laps.length - 1]?.ve_used ?? null
@@ -84,11 +112,11 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     currentLap: mine?.laps ?? car.lap ?? 0,
     carCategory: playerClass(s),
     fuelCurrent: car.fuel_l ?? 0,
-    fuelMax: car.fuel_capacity_l ?? plan.race.tank_l,
+    fuelMax: race.tank_l,
     fuelAvgCons: s.averages.fuel_per_lap ?? 0,
     veAvgCons: vePercent(s.averages.ve_per_lap) ?? 0,
     veLastLapCons: vePercent(lastVe) ?? 0,
-    strategyEstPitTime: pitTime(s, plan),
+    strategyEstPitTime: race.pit_time_s,
     currentStint: currentStint(s),
     raceTimeRemaining: field.session.remaining_s ?? 0,
     avgLapTimeSeconds: s.averages.lap_time ?? 0,
@@ -99,9 +127,9 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     drivers: driversOf(s, plan, team),
     stintConfig: plan.stints,
     stintNotes: plan.notes,
-    fuelCons: plan.race.fuel_per_lap,
-    veCons: plan.race.ve_per_lap,
-    tankCapacity: plan.race.tank_l,
+    fuelCons: race.fuel_per_lap,
+    veCons: race.ve_per_lap,
+    tankCapacity: race.tank_l,
     isHypercar: /hyper/i.test(playerClass(s)),
     isLMGT3: /gt3/i.test(playerClass(s)),
     allVehicles: field.vehicles,
@@ -113,19 +141,20 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
 export function cautionInputs(s: LiveState, plan: RacePlan): CautionPitParams | null {
   const { car, field } = s
   if (!car || !field) return null
+  const race = raceSettings(s, plan).values
   const lapTime = s.averages.lap_time ?? 0
   const remaining = field.session.remaining_s ?? 0
   return {
     yellowFlagState: field.session.yellow_flag_state,
     onLeadLap: (me(field)?.laps_behind_leader ?? 0) === 0,
-    pitLoss: pitLossSeconds(pitTime(s, plan)),
+    pitLoss: pitLossSeconds(race.pit_time_s),
     lapsLeft: lapTime > 0 ? Math.ceil(remaining / lapTime) : 0,
     fuelCurrent: car.fuel_l ?? 0,
-    tankCapacity: car.fuel_capacity_l ?? plan.race.tank_l,
-    fuelCons: s.averages.fuel_per_lap ?? plan.race.fuel_per_lap,
+    tankCapacity: race.tank_l,
+    fuelCons: s.averages.fuel_per_lap ?? race.fuel_per_lap,
     useVE: usesVE(s, plan),
     veCurrent: vePercent(car.ve_fraction) ?? 0,
-    veCons: vePercent(s.averages.ve_per_lap) ?? plan.race.ve_per_lap,
+    veCons: vePercent(s.averages.ve_per_lap) ?? race.ve_per_lap,
   }
 }
 
@@ -177,6 +206,6 @@ export function nextStopFuel(
   const configured = fuelToAdd(plan, car, next.id, burnt)
   if (configured !== null || car?.fuel_l == null) return configured
   const arrival = Math.max(0, car.fuel_l - burnt)
-  const room = Math.max(0, (car.fuel_capacity_l ?? plan.race.tank_l) - arrival)
+  const room = Math.max(0, (fromGameValue(car.fuel_capacity_l) ?? plan.race.tank_l) - arrival)
   return Math.min(room, Math.max(0, next.lapsCount * fuelPerLap - arrival))
 }

@@ -1,5 +1,6 @@
 // Fuel to the flag: what the remaining time needs, and what fits in the tank now.
 import { liters, WAITING } from '../../format'
+import { raceSettings } from '../../engine/inputs'
 import { stopsFor } from '../../engine/strategyEngine'
 import type { LiveState } from '../../live/store'
 import type { RacePlan } from '../../strategy/plan'
@@ -10,8 +11,9 @@ export function FuelCalculator({ state, plan }: { state: LiveState; plan: RacePl
   const remaining = state.field?.session.remaining_s ?? null
   const lapTime = state.averages.lap_time
   const fuel = state.car?.fuel_l ?? null
-  const tank = state.car?.fuel_capacity_l ?? plan.race.tank_l
-  const cons = state.averages.fuel_per_lap ?? plan.race.fuel_per_lap
+  const race = raceSettings(state, plan).values
+  const tank = race.tank_l
+  const cons = state.averages.fuel_per_lap ?? race.fuel_per_lap
   const ready = remaining !== null && lapTime !== null && lapTime > 0 && fuel !== null
   const laps = ready ? Math.ceil(remaining / lapTime) : null
   const need = laps !== null ? laps * cons : null
