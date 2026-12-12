@@ -4,4 +4,8 @@ export type LapCompleted = { session_id: string, lap: number, lap_time: number |
 /**
  * `null` when refuelled during the lap.
  */
-fuel_used: number | null, ve_used: number | null, invalidated: boolean, pit_lap: boolean, };
+fuel_used: number | null, ve_used: number | null, invalidated: boolean, pit_lap: boolean, 
+/**
+ * Split sector times; `None` without a lap time.
+ */
+sectors_s: [number | null, number | null, number | null], };

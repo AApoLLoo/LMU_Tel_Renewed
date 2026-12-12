@@ -58,7 +58,7 @@ fn session(id: &str) -> BridgeMessage {
 }
 
 fn lap(n: u32) -> BridgeMessage {
-    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false })
+    BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1000".into(), lap: n, lap_time: Some(210.0 + n as f64), fuel_used: Some(3.0), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3] })
 }
 
 #[tokio::test(flavor = "multi_thread")]

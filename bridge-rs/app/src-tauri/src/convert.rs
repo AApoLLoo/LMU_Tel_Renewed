@@ -98,6 +98,7 @@ pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
             compound: [front.clone(), front, rear.clone(), rear],
             flat: wheels(&w, |x| x.mFlat),
             detached: wheels(&w, |x| x.mDetached),
+            optimal_c: [None; 4],
         },
         brakes: Brakes {
             temp_c: wheels(&w, |x| celsius(x.mBrakeTemp)),
@@ -127,6 +128,9 @@ pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
             motor_torque_nm: finite(t.mElectricBoostMotorTorque),
             motor_temp_c: finite(t.mElectricBoostMotorTemperature),
             motor_state: Some(t.mElectricBoostMotorState as u8),
+            regen_kw: None,
+            soc: None,
+            lift_and_coast: None,
         },
         damage: Damage {
             dents: { t.mDentSeverity }.map(|d| d as u8),
@@ -138,6 +142,7 @@ pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
         lap_invalidated: t.mLapInvalidated,
         gap_car_ahead_s: finite(t.mTimeGapCarAhead as f64),
         gap_car_behind_s: finite(t.mTimeGapCarBehind as f64),
+        track_limits_steps: None,
     })
 }
 
@@ -175,6 +180,7 @@ pub fn field(snap: &Snapshot) -> Field {
                 fuel_fraction: Some(v.mFuelFraction as f64 / 255.0),
                 x: finite(x),
                 z: finite(z),
+                last_sectors_s: [None; 3],
             }
         })
         .collect();
@@ -212,6 +218,8 @@ pub fn field(snap: &Snapshot) -> Field {
             wetness_min: finite(info.mMinPathWetness),
             wetness_max: finite(info.mMaxPathWetness),
             wind: (wx.is_finite() && wy.is_finite() && wz.is_finite()).then_some(Vec3 { x: wx, y: wy, z: wz }),
+            track_limits_steps_per_point: None,
+            track_limits_steps_per_penalty: None,
         },
         vehicles,
     }
@@ -240,6 +248,8 @@ pub fn env(rest: &RestData) -> Env {
         pit_estimate: rest.pit_stop_estimate.clone(),
         stint_usage: rest.stint_usage.clone(),
         forecast: rest.forecast.as_ref().map(forecast),
+        pit_stop_times: None,
+        tyres_available: None,
     }
 }
 #[cfg(test)]

@@ -8,4 +8,8 @@ surface_c: [number | null, number | null, number | null, number | null], carcass
 /**
  * Tread left, 0–1 (1 = new).
  */
-wear: [number | null, number | null, number | null, number | null], compound: [string | null, string | null, string | null, string | null], flat: [boolean, boolean, boolean, boolean], detached: [boolean, boolean, boolean, boolean], };
+wear: [number | null, number | null, number | null, number | null], compound: [string | null, string | null, string | null, string | null], flat: [boolean, boolean, boolean, boolean], detached: [boolean, boolean, boolean, boolean], 
+/**
+ * Temperature the tyre works best at, °C.
+ */
+optimal_c: [number | null, number | null, number | null, number | null], };

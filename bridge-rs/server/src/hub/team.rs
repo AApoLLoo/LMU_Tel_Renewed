@@ -313,6 +313,7 @@ impl TeamTask {
                     ve_used: r.get("ve_used"),
                     invalidated: r.get("invalidated"),
                     pit_lap: r.get("pit_lap"),
+                    sectors_s: [None; 3],
                 })
                 .collect();
         }

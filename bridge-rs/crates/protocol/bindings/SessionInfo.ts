@@ -14,4 +14,8 @@ raining: number | null,
 /**
  * 0–1
  */
-cloud_coverage: number | null, wetness_avg: number | null, wetness_min: number | null, wetness_max: number | null, wind: Vec3 | null, };
+cloud_coverage: number | null, wetness_avg: number | null, wetness_min: number | null, wetness_max: number | null, wind: Vec3 | null, 
+/**
+ * Track-limit steps per point and per penalty; `None` when the session has none.
+ */
+track_limits_steps_per_point: number | null, track_limits_steps_per_penalty: number | null, };

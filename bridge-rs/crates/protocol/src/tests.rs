@@ -35,6 +35,7 @@ fn bridge_messages() -> Vec<BridgeMessage> {
         BridgeMessage::LapCompleted(LapCompleted {
             session_id: "s".into(),
             lap: 12,
+            sectors_s: [Some(70.1), Some(71.2), None],
             lap_time: Some(211.442),
             fuel_used: None,
             ve_used: Some(0.081),
@@ -148,6 +149,7 @@ fn site_events() -> Vec<SiteEvent> {
     let lap = LapRecord {
         session_id: "fbt_RACE_1".into(),
         lap: 4,
+        sectors_s: [Some(70.1), Some(71.2), Some(70.1)],
         driver: "max".into(),
         lap_time: Some(211.4),
         fuel_used: None,
@@ -231,4 +233,12 @@ fn no_bigint_in_bindings() {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("bigint"), "{path:?} has a bigint field: add #[ts(type = \"number\")]");
     }
+}
+
+/// A bridge older than the sector fields still sends laps the server can read.
+#[test]
+fn old_lap_completed_without_sectors_still_parses() {
+    let old = r#"{"t":"lap_completed","session_id":"fbt_RACE_1","lap":3,"lap_time":101.5,"fuel_used":2.1,"ve_used":null,"invalidated":false,"pit_lap":false}"#;
+    let BridgeMessage::LapCompleted(l) = serde_json::from_str::<BridgeMessage>(old).unwrap() else { panic!("not a lap") };
+    assert_eq!(l.sectors_s, [None, None, None]);
 }

@@ -4,4 +4,8 @@ export type FieldVehicle = { id: number, is_player: boolean, driver: string, veh
 /**
  * Laps since the car last left the pits (tracked by the bridge).
  */
-stint_laps: number | null, finish_status: number, fuel_fraction: number | null, x: number | null, z: number | null, };
+stint_laps: number | null, finish_status: number, fuel_fraction: number | null, x: number | null, z: number | null, 
+/**
+ * Sector times of the last lap, split (not cumulative).
+ */
+last_sectors_s: [number | null, number | null, number | null], };

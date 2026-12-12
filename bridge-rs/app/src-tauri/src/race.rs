@@ -144,6 +144,7 @@ impl RaceTracker {
                         ve_used: used(l.start_ve, ve),
                         invalidated: l.invalid,
                         pit_lap,
+                        sectors_s: [None; 3],
                     };
                     let counted = scoring_laps.is_some_and(|n| n > l.scoring_laps);
                     if counted {

@@ -181,7 +181,7 @@ async fn laps_completed_while_offline_sent_after_first_presence() {
     let url = format!("ws://127.0.0.1:{port}/ws/bridge");
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
     let started = SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None };
-    let lap = LapCompleted { session_id: "fbt_RACE_1".into(), lap: 3, lap_time: Some(211.4), fuel_used: Some(3.1), ve_used: None, invalidated: false, pit_lap: false };
+    let lap = LapCompleted { session_id: "fbt_RACE_1".into(), lap: 3, lap_time: Some(211.4), fuel_used: Some(3.1), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3] };
     link.tx.try_send(BridgeMessage::SessionStarted(started)).unwrap();
     link.tx.try_send(BridgeMessage::LapCompleted(lap.clone())).unwrap();
     link.tx.try_send(car()).unwrap();

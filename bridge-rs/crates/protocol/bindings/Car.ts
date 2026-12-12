@@ -14,4 +14,8 @@ export type Car = { lap: number | null, lap_distance_m: number | null, gear: num
 /**
  * Virtual energy left, 0–1.
  */
-ve_fraction: number | null, oil_temp_c: number | null, water_temp_c: number | null, turbo_kpa: number | null, engine_torque_nm: number | null, steering_torque_nm: number | null, local_velocity: Vec3 | null, local_acceleration: Vec3 | null, tyres: Tyres, brakes: Brakes, electronics: Electronics, hybrid: Hybrid, damage: Damage, delta_best_s: number | null, lap_invalidated: boolean, gap_car_ahead_s: number | null, gap_car_behind_s: number | null, };
+ve_fraction: number | null, oil_temp_c: number | null, water_temp_c: number | null, turbo_kpa: number | null, engine_torque_nm: number | null, steering_torque_nm: number | null, local_velocity: Vec3 | null, local_acceleration: Vec3 | null, tyres: Tyres, brakes: Brakes, electronics: Electronics, hybrid: Hybrid, damage: Damage, delta_best_s: number | null, lap_invalidated: boolean, gap_car_ahead_s: number | null, gap_car_behind_s: number | null, 
+/**
+ * Track-limit steps collected (LMU's `mTrackLimitsSteps`): points × steps per point.
+ */
+track_limits_steps: number | null, };

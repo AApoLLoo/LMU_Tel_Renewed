@@ -213,6 +213,7 @@ impl RaceState {
             ve_used: l.ve_used,
             invalidated: l.invalidated,
             pit_lap: l.pit_lap,
+            sectors_s: [None; 3],
         };
         self.laps.insert(at, record.clone());
         vec![Change::Lap(record)]
@@ -274,7 +275,7 @@ mod tests {
     }
 
     fn lap(n: u32, time: f64, fuel: Option<f64>) -> LapCompleted {
-        LapCompleted { session_id: SID.into(), lap: n, lap_time: Some(time), fuel_used: fuel, ve_used: Some(0.1), invalidated: false, pit_lap: false }
+        LapCompleted { session_id: SID.into(), lap: n, lap_time: Some(time), fuel_used: fuel, ve_used: Some(0.1), invalidated: false, pit_lap: false, sectors_s: [None; 3] }
     }
 
     /// `max` driving, session SID started.

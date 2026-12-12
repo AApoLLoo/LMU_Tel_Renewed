@@ -17,7 +17,7 @@ class FakeSocket implements WebSocketLike {
 }
 
 const lap = (n: number): LapRecord => ({
-  session_id: 's1', lap: n, driver: 'max', lap_time: 100, fuel_used: 3, ve_used: null, invalidated: false, pit_lap: false,
+  session_id: 's1', lap: n, driver: 'max', lap_time: 100, fuel_used: 3, ve_used: null, invalidated: false, pit_lap: false, sectors_s: [null, null, null],
 })
 const snapshot = (laps: number): SiteEvent => ({
   t: 'snapshot', session: null, laps: Array.from({ length: laps }, (_, i) => lap(i + 1)), stints: [],
