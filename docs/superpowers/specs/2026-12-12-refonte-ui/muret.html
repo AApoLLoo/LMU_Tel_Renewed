@@ -1,0 +1,283 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  .pw { --deep:#07080d; --bg:#0b0d14; --card:#11141c; --raised:#1a1e28; --line:rgba(238,240,245,.08);
+        --t1:#eef0f5; --t2:#a3a9b8; --t3:#7a8296;
+        --fbt:#3b7bf6; --flag:#f2c94c; --neg:#e5484d; --pos:#4cc38a; --purple:#b48cf2;
+        --lucas:#5b8def; --hugo:#e39b4c; --theo:#3fb89a;
+        --hy:#d9434b; --p2:#3d7fe0; --gt:#2fa66a;
+        font-family:"IBM Plex Sans","Segoe UI",sans-serif; font-size:13px; line-height:20px; color:var(--t1);
+        background:var(--bg); border-radius:16px; overflow:hidden; border:1px solid var(--line); min-width:1200px; position:relative }
+  .pw .m { font-family:"IBM Plex Mono",Consolas,monospace; font-variant-numeric:tabular-nums }
+  .pw .t2 { color:var(--t2) } .pw .t3 { color:var(--t3) }
+  .pw .lab { font-size:12px; line-height:16px; color:var(--t3) }
+  .pw .cd { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; position:relative }
+  .pw .btn { height:36px; padding:0 16px; border-radius:8px; border:0; font:inherit; font-weight:500; cursor:pointer; white-space:nowrap }
+  .pw .btn.pri { background:#111; color:var(--flag); box-shadow:inset 0 0 0 1px rgba(0,0,0,.4) }
+  .pw .btn.ghost { background:transparent; color:#2a2410; box-shadow:inset 0 0 0 1px rgba(42,36,16,.35) }
+  .pw .chip { display:inline-flex; align-items:center; gap:6px; height:20px; padding:0 6px; border-radius:4px; font-size:11px; font-weight:600; color:#fff }
+  .pw .kc { display:inline-block; min-width:18px; padding:0 4px; height:18px; line-height:16px; text-align:center; border-radius:4px; border:1px solid rgba(238,240,245,.16); border-bottom-width:2px; font-size:11px; color:var(--t2) }
+  /* annotation badges: not part of the UI */
+  .an { position:absolute; width:22px; height:22px; border-radius:50%; background:#ff3d9a; color:#fff; font:600 12px/22px "IBM Plex Sans",sans-serif; text-align:center; z-index:5; box-shadow:0 0 0 3px rgba(255,61,154,.25) }
+
+  .pw .bar { height:56px; display:flex; align-items:center; gap:24px; padding:0 24px; background:var(--deep); border-bottom:1px solid var(--line); position:relative }
+  .pw .brand { display:flex; align-items:center; gap:8px; font-weight:600; font-size:16px }
+  .pw .tri { display:flex; gap:2px } .pw .tri i { width:4px; height:16px; border-radius:1px; display:block }
+  .pw .nav { display:flex; gap:4px; margin-left:8px }
+  .pw .nav span { padding:6px 12px; border-radius:8px; color:var(--t2); display:flex; gap:6px; align-items:center }
+  .pw .nav .on { background:var(--raised); color:var(--t1); box-shadow:inset 0 1px 0 rgba(255,255,255,.06) }
+  .pw .nav em { font-style:normal; font-size:11px; color:var(--t3) }
+  .pw .live { display:flex; align-items:center; gap:8px; color:var(--t2) }
+  .pw .dot { width:8px; height:8px; border-radius:50%; background:var(--pos) }
+
+  .pw .wrap { padding:24px; display:flex; flex-direction:column; gap:16px }
+
+  /* 1. decision banner */
+  .pw .decide { display:grid; grid-template-columns:auto 1fr auto auto; align-items:center; gap:20px; padding:16px 20px; border-radius:14px;
+                background:var(--flag); color:#1d1906; position:relative }
+  .pw .decide .big { font-size:20px; line-height:24px; font-weight:600 }
+  .pw .decide .cmp { display:flex; gap:24px }
+  .pw .decide .cmp div { padding-left:12px; box-shadow:inset 2px 0 0 rgba(29,25,6,.25) }
+  .pw .decide .cmp b { display:block; font-size:18px; line-height:24px; font-weight:600 }
+
+  .pw .row2 { display:grid; grid-template-columns: 300px 1fr 360px; gap:16px }
+  .pw .clock { font-size:44px; line-height:48px; font-weight:500; letter-spacing:-.02em }
+  .pw h2 { margin:4px 0 0; font-size:26px; line-height:32px; font-weight:500 }
+  .pw .laps { display:flex; gap:4px; margin:16px 0 4px }
+  .pw .laps i { flex:1; height:8px; border-radius:2px; background:var(--raised) }
+  .pw .laps i.d { background:var(--lucas) }
+  .pw .kv { display:grid; grid-template-columns:repeat(4,1fr); gap:12px 16px; margin-top:16px; padding-top:16px; border-top:1px solid var(--line) }
+  .pw .kv b { display:block; font-weight:500; font-size:17px; line-height:24px; margin-top:2px }
+  .pw .gauge { position:relative; height:12px; border-radius:3px; background:var(--raised); overflow:hidden; margin:12px 0 8px }
+  .pw .gauge i { position:absolute; top:0; bottom:0 }
+
+  /* strip */
+  .pw .strip { position:relative; height:200px; margin-top:8px }
+  .pw .sky { position:absolute; left:0; right:0; top:16px; height:96px; border-radius:8px;
+    background:linear-gradient(90deg,
+      rgba(110,150,210,.16) 0%, rgba(110,150,210,.16) 19%,
+      rgba(236,140,72,.38) 24.3%, rgba(150,70,110,.30) 26.5%, rgba(34,44,110,.55) 29%,
+      rgba(22,28,80,.65) 40%, rgba(34,44,110,.55) 54%,
+      rgba(226,120,120,.34) 57.6%, rgba(240,170,90,.30) 59.5%, rgba(110,150,210,.16) 64%, rgba(110,150,210,.16) 100%) }
+  .pw .sky .tag { position:absolute; top:6px; font-size:11px; line-height:16px; color:rgba(238,240,245,.65) }
+  .pw .lane { position:absolute; top:44px; height:40px; left:0; right:0 }
+  .pw .st { position:absolute; top:0; height:40px; border-radius:6px; display:flex; align-items:center; padding-left:8px; font-size:12px; font-weight:500; overflow:hidden; color:#0b0d14 }
+  .pw .st.done { opacity:.4 }
+  .pw .st.cur { box-shadow:0 0 0 2px var(--t1) }
+  .pw .now { position:absolute; top:4px; height:116px; width:2px; background:var(--t1) }
+  .pw .now span { position:absolute; top:-4px; left:6px; font-size:12px; line-height:16px; font-weight:500 }
+  .pw .win { position:absolute; top:92px; height:16px; border:1.5px solid var(--t1); border-top:0; border-radius:0 0 4px 4px }
+  .pw .win span { position:absolute; top:16px; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:11px; color:var(--t2) }
+  .pw .rain { position:absolute; top:28px; height:10px; border-radius:2px; background:repeating-linear-gradient(135deg,#8fb0ff 0 3px,transparent 3px 6px) }
+  .pw .sc { position:absolute; top:28px; height:10px; min-width:6px; border-radius:2px; background:var(--flag) }
+  .pw .hours { position:absolute; bottom:0; left:0; right:0; height:16px }
+  .pw .hours span { position:absolute; transform:translateX(-50%); font-size:12px; line-height:16px; color:var(--t3) }
+  .pw .tip { position:absolute; top:112px; left:46%; width:240px; background:#252a37; border:1px solid rgba(238,240,245,.14); border-radius:10px; padding:10px 12px; font-size:12px; line-height:18px; z-index:4; box-shadow:0 8px 24px rgba(0,0,0,.4) }
+
+  .pw .bottom { display:grid; grid-template-columns: 1.35fr 1fr; gap:16px }
+  .pw table { width:100%; border-collapse:collapse }
+  .pw th { text-align:left; font-weight:400; font-size:12px; color:var(--t3); padding:0 8px 8px; font-family:"IBM Plex Sans",sans-serif }
+  .pw td { padding:0 8px; height:40px; border-top:1px solid var(--line) }
+  .pw .r { text-align:right }
+  .pw tr.sel td { background:rgba(59,123,246,.12) }
+  .pw tr.sel td:first-child { box-shadow:inset 2px 0 0 var(--fbt) }
+  .pw .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:8px }
+  .pw .step { display:inline-flex; align-items:center; gap:4px }
+  .pw .step b { display:inline-block; width:22px; height:22px; line-height:20px; text-align:center; border-radius:6px; background:var(--raised); border:1px solid var(--line); font-weight:400; color:var(--t2) }
+  .pw .dt { position:relative; width:72px; height:6px; border-radius:2px; background:var(--raised); display:inline-block; vertical-align:middle; margin-left:8px }
+  .pw .dt i { position:absolute; left:0; top:0; bottom:0; border-radius:2px }
+  .pw .purple { color:var(--purple) } .pw .green { color:var(--pos) } .pw .yellow { color:var(--flag) }
+
+  .notes { columns:2; column-gap:40px; margin-top:24px; max-width:78rem; font-size:.92rem; line-height:1.5 }
+  .notes div { break-inside:avoid; margin-bottom:14px; display:grid; grid-template-columns:28px 1fr }
+  .notes b.n { width:22px; height:22px; border-radius:50%; background:#ff3d9a; color:#fff; font-size:12px; line-height:22px; text-align:center }
+  .states { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:8px; min-width:1200px }
+  .states .pw { min-width:0 }
+</style>
+
+<h2>Pit wall v3 : couleur qui a du sens et vraie passe d'ergonomie</h2>
+<p class="subtitle">Les pastilles roses numérotées ne font pas partie de l'interface : elles renvoient aux explications en dessous.</p>
+
+<div style="overflow-x:auto">
+<div class="pw">
+  <div class="bar">
+    <div class="brand"><span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>FBT #24</div>
+    <div class="nav">
+      <span class="on">Muret</span>
+      <span>Relais <em class="m">8</em></span>
+      <span>Classement</span>
+      <span>Analyse</span>
+      <span>Carte</span>
+    </div>
+    <div class="live" style="margin-left:auto"><span class="dot"></span>Bridge de Lucas · données de il y a <span class="m">0.4 s</span></div>
+    <span class="an" style="right:8px;top:-6px">8</span>
+  </div>
+
+  <div class="wrap">
+    <!-- 1 decision -->
+    <div class="decide">
+      <span class="an" style="left:-10px;top:-10px">1</span>
+      <svg width="28" height="28" viewBox="0 0 28 28"><rect x="5" y="3" width="2" height="22" fill="#1d1906"/><rect x="7" y="4" width="16" height="11" fill="#1d1906" opacity=".85"/></svg>
+      <div>
+        <div class="big">Safety car : on rentre ce tour ?</div>
+        <div>L'entrée des stands est dans <b class="m">1:12</b>. Après la ligne, l'occasion est passée.</div>
+      </div>
+      <div class="cmp">
+        <div><span style="font-size:12px">Rentrer ce tour</span><b class="m">−22 s</b></div>
+        <div><span style="font-size:12px">Garder le tour 187</span><b class="m">± 0 s</b></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn pri">Rentrer ce tour <span class="kc" style="color:var(--flag);border-color:rgba(242,201,76,.4)">R</span></button>
+        <button class="btn ghost">Garder le plan</button>
+      </div>
+    </div>
+
+    <div class="row2">
+      <!-- clock -->
+      <div class="cd">
+        <span class="an" style="left:-10px;top:-10px">2</span>
+        <div class="lab">Reste · 24 Heures du Mans</div>
+        <div class="clock m">14:32:10</div>
+        <div style="display:flex;gap:24px;margin-top:12px">
+          <div><div class="lab">Heure piste</div><div class="m">01:28</div></div>
+          <div><div class="lab">Tour</div><div class="m">181</div></div>
+          <div><div class="lab">Arrivée</div><div class="m">dim. 16:00</div></div>
+        </div>
+        <div style="margin-top:16px;display:flex;align-items:center;gap:8px"><span class="chip" style="background:var(--hy)">HY</span><span style="font-size:18px;font-weight:500">P3</span><span class="t2">· 2ᵉ de la classe</span></div>
+      </div>
+
+      <!-- next stop -->
+      <div class="cd">
+        <span class="an" style="left:-10px;top:-10px">3</span>
+        <div style="display:flex;justify-content:space-between"><span class="lab">Prochain arrêt prévu</span><span class="lab">fenêtre carburant : tours 184 à 190</span></div>
+        <h2>Tour 187 <span class="t2" style="font-size:18px">· dans 6 tours, vers 01:49</span></h2>
+        <div class="laps"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="lab">Relais de Lucas : 12 tours faits sur 18</div>
+        <div class="kv">
+          <div><span class="lab">Monte</span><b><span class="sw" style="background:var(--hugo)"></span>Hugo</b></div>
+          <div><span class="lab">Carburant</span><b class="m">+68 L</b></div>
+          <div><span class="lab">Pneus</span><b>4 · medium</b></div>
+          <div><span class="lab">Arrêt + voie</span><b class="m">34 + 37 s</b></div>
+        </div>
+      </div>
+
+      <!-- fuel + gap -->
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="cd" style="padding:16px 20px">
+          <span class="an" style="left:-10px;top:-10px">4</span>
+          <div style="display:flex;justify-content:space-between"><span class="lab">Carburant</span><span class="m" style="font-weight:500">42.3 L · 9.2 tours</span></div>
+          <div class="gauge">
+            <i style="left:0;width:27.6%;background:var(--lucas)"></i>
+            <i style="left:27.6%;width:14.7%;background:var(--pos)"></i>
+          </div>
+          <div style="display:flex;justify-content:space-between" class="lab"><span>27.6 L jusqu'au 187</span><span style="color:var(--pos)">marge 3.2 tours</span></div>
+        </div>
+        <div class="cd" style="padding:16px 20px">
+          <span class="an" style="left:-10px;top:-10px">5</span>
+          <div style="display:flex;justify-content:space-between"><span class="lab">Devant : <span class="chip" style="background:var(--hy);height:16px">HY</span> #8</span><span class="m" style="font-weight:500">+4.2 s</span></div>
+          <div class="t2" style="margin-top:4px">On reprend <b class="m" style="color:var(--pos);font-weight:500">0.3 s</b> par tour : contact dans ~14 tours, après l'arrêt.</div>
+          <div class="lab" style="margin-top:8px">Derrière : #50 à <span class="m">11.8 s</span>, stable</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- race strip -->
+    <div class="cd" style="padding-top:16px">
+      <span class="an" style="left:-10px;top:-10px">6</span>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-weight:500">La course</span>
+        <span class="lab" style="display:flex;gap:16px;align-items:center">
+          <span><span class="sw" style="background:var(--lucas)"></span>Lucas</span><span><span class="sw" style="background:var(--hugo)"></span>Hugo</span><span><span class="sw" style="background:var(--theo)"></span>Théo</span>
+          <span><span class="sw" style="background:var(--flag)"></span>safety car</span><span><span class="sw" style="background:repeating-linear-gradient(135deg,#8fb0ff 0 2px,transparent 2px 4px)"></span>pluie prévue</span>
+        </span>
+      </div>
+      <div class="strip">
+        <div class="sky"><span class="tag m" style="left:22.4%">coucher 21:50</span><span class="tag m" style="left:55.6%">lever 05:50</span></div>
+        <div class="sc" style="left:15.28%;width:1.4%"></div>
+        <div class="sc" style="left:38.89%;width:0.6%"></div>
+        <div class="rain" style="left:40.83%;width:5%"></div>
+        <div class="lane">
+          <div class="st done" style="left:0;width:calc(6.46% - 3px);background:var(--lucas)">L</div>
+          <div class="st done" style="left:6.46%;width:calc(6.46% - 3px);background:var(--hugo)">H</div>
+          <div class="st done" style="left:12.92%;width:calc(6.46% - 3px);background:var(--theo)">T</div>
+          <div class="st done" style="left:19.38%;width:calc(6.45% - 3px);background:var(--lucas)">L</div>
+          <div class="st done" style="left:25.83%;width:calc(6.46% - 3px);background:var(--hugo)">H</div>
+          <div class="st done" style="left:32.29%;width:calc(6.46% - 3px);background:var(--theo)">T</div>
+          <div class="st cur" style="left:38.75%;width:calc(2.15% - 3px);background:var(--lucas)"></div>
+          <div class="st" style="left:40.90%;width:calc(7.43% - 3px);background:var(--hugo);box-shadow:0 0 0 2px #fff">Hugo</div>
+          <div class="st" style="left:48.33%;width:calc(7.43% - 3px);background:var(--theo)">Théo</div>
+          <div class="st" style="left:55.76%;width:calc(7.43% - 3px);background:var(--lucas)">Lucas</div>
+          <div class="st" style="left:63.19%;width:calc(7.44% - 3px);background:var(--hugo)">Hugo</div>
+          <div class="st" style="left:70.63%;width:calc(7.43% - 3px);background:var(--theo)">Théo</div>
+          <div class="st" style="left:78.06%;width:calc(7.43% - 3px);background:var(--lucas)">Lucas</div>
+          <div class="st" style="left:85.49%;width:calc(7.43% - 3px);background:var(--hugo)">Hugo</div>
+          <div class="st" style="left:92.92%;width:7.08%;background:var(--theo)">Théo</div>
+        </div>
+        <div class="win" style="left:40.2%;width:1.5%"><span style="left:auto;right:-8px;transform:translateX(100%);top:2px">fenêtre 184–190</span></div>
+        <div class="now m" style="left:39.44%"><span>maintenant</span></div>
+        <div class="tip"><b>Relais 8 · Hugo</b> <span class="t3">(survolé)</span><br><span class="m">01:49 → 03:36 · tours 187–214</span><br>+68 L · 4 pneus medium<br><span style="color:#8fb0ff">Pluie probable dans les 10 premiers tours</span></div>
+        <div class="hours m">
+          <span style="left:8.33%">18:00</span><span style="left:16.67%">20:00</span><span style="left:25%">22:00</span><span style="left:33.33%">00:00</span><span style="left:41.67%">02:00</span><span style="left:50%">04:00</span><span style="left:58.33%">06:00</span><span style="left:66.67%">08:00</span><span style="left:75%">10:00</span><span style="left:83.33%">12:00</span><span style="left:91.67%">14:00</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <div class="cd">
+        <span class="an" style="left:-10px;top:-10px">7</span>
+        <div style="display:flex;justify-content:space-between;margin-bottom:12px;align-items:center">
+          <span style="font-weight:500">Relais à venir</span>
+          <span class="lab" style="display:flex;gap:12px;align-items:center">Relais 8 sélectionné : <span><span class="kc">↑</span> <span class="kc">↓</span> tours</span><span><span class="kc">Ctrl</span> <span class="kc">Z</span> annuler</span></span>
+        </div>
+        <table>
+          <tr><th>Relais</th><th>Pilote</th><th class="r">Tours</th><th class="r">Carburant</th><th>Pneus</th><th>Temps de volant (max 14:00)</th></tr>
+          <tr><td class="m">7</td><td><span class="sw" style="background:var(--lucas)"></span>Lucas <span class="t3">en piste</span></td><td class="r m">169–186</td><td class="r m t3">—</td><td class="t3">—</td><td class="m">5:12<span class="dt"><i style="width:37%;background:var(--lucas)"></i></span></td></tr>
+          <tr class="sel"><td class="m">8</td><td><span class="sw" style="background:var(--hugo)"></span>Hugo</td><td class="r m"><span class="step"><b>−</b>28<b>+</b></span></td><td class="r m">+68 L</td><td>4 · medium</td><td class="m">6:41<span class="dt"><i style="width:48%;background:var(--hugo)"></i></span></td></tr>
+          <tr><td class="m">9</td><td><span class="sw" style="background:var(--theo)"></span>Théo</td><td class="r m">215–242</td><td class="r m">+70 L</td><td class="t3">garder</td><td class="m">6:39<span class="dt"><i style="width:48%;background:var(--theo)"></i></span></td></tr>
+          <tr><td class="m">10</td><td><span class="sw" style="background:var(--lucas)"></span>Lucas</td><td class="r m">243–270</td><td class="r m">+70 L</td><td>4 · medium</td><td class="m">6:59<span class="dt"><i style="width:50%;background:var(--lucas)"></i></span></td></tr>
+        </table>
+        <div class="lab" style="margin-top:12px">Pneus : 18 utilisés sur 24 à l'arrivée si le plan tient</div>
+      </div>
+      <div class="cd">
+        <div style="display:flex;justify-content:space-between;margin-bottom:12px"><span style="font-weight:500">Autour de nous</span><span class="lab">dernier tour · <span class="purple">meilleur</span> · <span class="green">record perso</span> · <span class="yellow">plus lent</span></span></div>
+        <table class="m">
+          <tr><th>Pos</th><th>Voiture</th><th class="r">Écart</th><th class="r">S1</th><th class="r">S2</th><th class="r">S3</th></tr>
+          <tr><td>1</td><td><span class="chip" style="background:var(--hy)">HY</span> #7</td><td class="r">+38.1</td><td class="r green">37.6</td><td class="r">1:41.9</td><td class="r">1:09.2</td></tr>
+          <tr><td>2</td><td><span class="chip" style="background:var(--hy)">HY</span> #8</td><td class="r">+4.2</td><td class="r">38.1</td><td class="r yellow">1:42.8</td><td class="r">1:09.0</td></tr>
+          <tr class="sel"><td>3</td><td><span class="chip" style="background:var(--hy)">HY</span> <span style="color:var(--fbt);font-weight:500">#24</span></td><td class="r">—</td><td class="r">37.9</td><td class="r purple">1:41.6</td><td class="r green">1:08.9</td></tr>
+          <tr><td>4</td><td><span class="chip" style="background:var(--hy)">HY</span> #50</td><td class="r">−11.8</td><td class="r">38.0</td><td class="r">1:42.1</td><td class="r">1:09.4</td></tr>
+          <tr><td>11</td><td><span class="chip" style="background:var(--p2)">P2</span> #22 <span class="t3" style="font-family:'IBM Plex Sans'">à doubler dans 2 tours</span></td><td class="r t3">+1 T</td><td class="r">40.8</td><td class="r">1:47.0</td><td class="r">1:12.3</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3 style="margin-top:32px">Les autres états de l'écran</h3>
+<div class="states">
+  <div class="pw" style="padding:20px">
+    <div class="lab" style="margin-bottom:12px">Course calme : pas de bandeau, une ligne discrète à la place</div>
+    <div style="display:flex;align-items:center;gap:12px;height:44px;padding:0 16px;border-radius:10px;background:var(--card);border:1px solid var(--line)">
+      <span class="dot"></span><span class="t2">Rien à décider. Dernier appel à 00:52 : limites de piste 3 sur 5.</span><span class="lab" style="margin-left:auto">historique</span>
+    </div>
+  </div>
+  <div class="pw" style="padding:20px">
+    <div class="lab" style="margin-bottom:12px">Bridge perdu : on le voit tout de suite, les chiffres figés sont grisés</div>
+    <div style="display:flex;align-items:center;gap:12px;height:44px;padding:0 16px;border-radius:10px;background:rgba(229,72,77,.14);border:1px solid rgba(229,72,77,.35)">
+      <span class="dot" style="background:var(--neg)"></span><span>Plus de données de Lucas depuis <b class="m" style="font-weight:500">18 s</b>. Les valeurs affichées datent de 01:27:40.</span>
+    </div>
+    <div style="display:flex;gap:24px;margin-top:12px;opacity:.45"><span class="m" style="font-size:22px">42.3 L</span><span class="m" style="font-size:22px">+4.2 s</span><span class="m" style="font-size:22px">P3</span></div>
+  </div>
+</div>
+</div>
+
+<div class="notes">
+  <div><b class="n">1</b><span><b>Une décision, pas une alerte.</b> Le safety car devient une question fermée posée en haut de l'écran, avec les deux choix chiffrés, le temps qu'il reste pour trancher et un raccourci clavier. La couleur jaune est celle du vrai drapeau. Le bandeau disparaît une fois la décision prise.</span></div>
+  <div><b class="n">2</b><span><b>Où en est la course,</b> en un bloc : temps restant (le plus gros chiffre de l'écran), heure piste, tour, position avec la pastille de classe.</span></div>
+  <div><b class="n">3</b><span><b>Le prochain arrêt se lit comme un compte à rebours</b> : une case par tour du relais, la fenêtre carburant possible, et la feuille d'arrêt (qui monte, combien, quels pneus, combien de temps) en une ligne pour la lire au mécano.</span></div>
+  <div><b class="n">4</b><span><b>Le carburant répond à « on tient ? »</b> : ce qu'il faut jusqu'à l'arrêt, en couleur du pilote, et la marge en vert (orange puis rouge quand elle fond).</span></div>
+  <div><b class="n">5</b><span><b>L'écart dit ce qu'il va se passer</b> : on reprend 0.3 s par tour, donc contact dans ~14 tours, après l'arrêt. Inutile de pousser maintenant.</span></div>
+  <div><b class="n">6</b><span><b>La frise de 24 h porte la couleur</b> : le ciel réel du Mans (coucher, nuit, lever), un relais par pilote dans sa couleur, le safety car, la pluie prévue, la fenêtre d'arrêt. Au survol d'un relais, son détail s'affiche ; un clic le sélectionne dans le tableau.</span></div>
+  <div><b class="n">7</b><span><b>On modifie le plan là où on le lit</b> : le relais sélectionné a des boutons − / + et les raccourcis sont rappelés en touches. Le temps de volant de chaque pilote est une barre, donc un dépassement se voit avant d'arriver.</span></div>
+  <div><b class="n">8</b><span><b>La fraîcheur des données est toujours visible</b>, et l'écran change franchement quand le bridge décroche (voir les états en bas). Un ingénieur ne doit jamais décider sur un chiffre figé sans le savoir.</span></div>
+</div>
