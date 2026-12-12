@@ -11,7 +11,7 @@ const Demo = lazy(() => import('./pages/Demo').then((m) => ({ default: m.Demo })
 const TeamAdmin = lazy(() => import('./pages/TeamAdmin').then((m) => ({ default: m.TeamAdmin })))
 const Teams = lazy(() => import('./pages/Teams').then((m) => ({ default: m.Teams })))
 
-const loading = <div className="p-6 text-slate-300">Chargement…</div>
+const loading = <div className="p-6 text-fg-2">Chargement…</div>
 
 function SignedIn({ children }: { children: ReactNode }) {
   const { user, ready } = useAuth()
