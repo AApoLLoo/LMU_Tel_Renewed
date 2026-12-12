@@ -54,7 +54,7 @@ function Row({ v, bestOverall, classBest }: { v: FieldVehicle; bestOverall: numb
   )
 }
 
-export default function LiveView() {
+export default function StandingsView() {
   const { store } = useDashboard()
   const field = useLive(store, (s) => s.field)
   const [prefs, setPrefs] = usePrefs()

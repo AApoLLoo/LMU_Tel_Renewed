@@ -4,9 +4,12 @@ import { DEMO_MEMBERS, demoSnapshot } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { Snapshot } from '../../protocol'
 import type { RacePlan } from '../../strategy/plan'
-import StrategyView from '../StrategyView'
+import type { ComponentType } from 'react'
+import AnalysisView from '../AnalysisView'
+import StintsView from '../StintsView'
+import WallView from '../WallView'
 
-function setup(t = 4500, over: Partial<Snapshot> = {}) {
+function setup(t = 4500, over: Partial<Snapshot> = {}, View: ComponentType = StintsView) {
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(t), ...over }, 0)
   // Accepted at once, as the server would echo it.
@@ -14,8 +17,12 @@ function setup(t = 4500, over: Partial<Snapshot> = {}) {
   const value: DashboardValue = {
     store, team: { id: 'demo', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy,
   }
-  render(<DashboardContext.Provider value={value}><StrategyView /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={value}><View /></DashboardContext.Provider>)
   return { store, editStrategy }
+}
+
+function StintsAndAnalysis() {
+  return <><StintsView /><AnalysisView /></>
 }
 
 const lastPlan = (fn: ReturnType<typeof setup>['editStrategy']) => fn.mock.calls[fn.mock.calls.length - 1]![1]
@@ -31,14 +38,6 @@ test('stint_edit_sends_strategy_edit', () => {
   expect(lastPlan(editStrategy).stints['5']).toEqual({ laps: before + 1 })
   fireEvent.change(within(row).getByLabelText('Pilote du relais 6'), { target: { value: 'demo-moreau' } })
   expect(lastPlan(editStrategy).stints['5']).toEqual({ laps: before + 1, driver: 'demo-moreau' })
-})
-
-test('alerts_column_scrolls_cards_keep_height', () => {
-  setup()
-  const column = screen.getByTestId('alerts')
-  expect(column.className).toContain('overflow-y-auto')
-  expect(column.children.length).toBeGreaterThan(2)
-  for (const card of Array.from(column.children)) expect(card.className).toContain('shrink-0')
 })
 
 test('row_controls_only_on_selected_row', () => {
@@ -71,7 +70,7 @@ test('settings_write_shared_plan', () => {
 
 test('pit_time_shown_in_seconds', () => {
   const env = { ...demoSnapshot(4500).env!, pit_estimate: { penalties: 10.0, total: 42.5 } }
-  setup(4500, { env })
+  setup(4500, { env }, WallView)
   expect(within(screen.getByTestId('next-stop')).getByText('42.5 s')).toBeTruthy()
 })
 
@@ -105,7 +104,7 @@ test('waiting_first_lap_text', () => {
 
 test('waiting_without_bridge', () => {
   setup(4500, { car: null, field: null })
-  expect(screen.getByText(/en attente des données du bridge/)).toBeTruthy()
+  expect(screen.getByText(/en attente des données du bridge/i)).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
 })
 
@@ -122,11 +121,11 @@ test('tyre_counter_turns_red_over_the_allocation', () => {
   const stints = screen.getAllByRole('row', { name: /^Relais / }).length
   const counter = screen.getByTestId('tyre-count')
   expect(counter.textContent).toBe(`Pneus : ${4 * (stints - 1)} / 4`)
-  expect(counter.className).toContain('text-red-300')
+  expect(counter.className).toContain('text-neg')
 })
 
 test('next_stop_shows_the_calculated_time', () => {
-  setup()
+  setup(4500, {}, WallView)
   expect(within(screen.getByTestId('next-stop')).getByText('Temps calculé')).toBeTruthy()
 })
 
@@ -134,12 +133,12 @@ test('track_limits_card_shows_points', () => {
   const snap = demoSnapshot(4500)
   const car = { ...snap.car!, track_limits_steps: 6 }
   const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 2, track_limits_steps_per_penalty: 8 } }
-  setup(4500, { car, field })
+  setup(4500, { car, field }, WallView)
   expect(within(screen.getByTestId('track-limits')).getByText('3 / 4')).toBeTruthy()
 })
 
 test('sectors_card_lists_drivers', () => {
-  setup()
+  setup(4500, {}, AnalysisView)
   const card = screen.getByTestId('sectors')
   expect(within(card).getAllByRole('row').length).toBeGreaterThan(1)
 })
@@ -164,19 +163,20 @@ test('track_limits_card_says_when_the_penalty_is_reached', () => {
   const snap = demoSnapshot(4500)
   const car = { ...snap.car!, track_limits_steps: 8 }
   const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 2, track_limits_steps_per_penalty: 8 } }
-  setup(4500, { car, field })
+  setup(4500, { car, field }, WallView)
   expect(within(screen.getByTestId('track-limits')).getByText(/pénalité atteinte/i)).toBeTruthy()
 })
 
 test('driver_pace_card_lists_each_driver', () => {
-  setup()
+  setup(4500, {}, AnalysisView)
   const card = screen.getByTestId('driver-pace')
   expect(within(card).getAllByRole('row').length).toBeGreaterThan(1)
   expect(within(card).getByText('Régularité')).toBeTruthy()
 })
 
 test('tyre_wear_card_warns_when_the_plan_keeps_the_set_too_long', () => {
-  setup()
+  // The plan is edited on Relais, the warning shows on Analyse.
+  setup(4500, {}, StintsAndAnalysis)
   expect(within(screen.getByTestId('tyre-wear')).queryByText(/il manque/)).toBeNull()
   // Every planned stint keeps its tyres: the current set cannot last that long.
   for (const sel of screen.getAllByLabelText(/^Pneus du relais/)) fireEvent.change(sel, { target: { value: '0' } })

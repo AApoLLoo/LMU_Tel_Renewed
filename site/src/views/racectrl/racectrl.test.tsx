@@ -3,7 +3,7 @@ import { DashboardContext, type DashboardValue } from '../../dashboard/context'
 import { demoSnapshot } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { Env, Field, ForecastNode, Snapshot } from '../../protocol'
-import RaceControlView from '../RaceControlView'
+import RaceControlView from '../ControlView'
 
 function setup(over: Partial<Snapshot> = {}) {
   const store = createLiveStore()

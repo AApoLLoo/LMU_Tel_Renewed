@@ -1,27 +1,26 @@
-// The dashboard frame, shared by a team's live data and the demo: header, tabs, driver column.
+// The dashboard frame, shared by a team's live data and the demo: top bar with the tabs, then the view.
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
-import { Button } from '../ui/Button'
-import { Tabs } from '../ui/Tabs'
 import { DashboardContext, type DashboardValue } from './context'
-import { DriverColumn } from './DriverColumn'
 import { Header } from './Header'
 
 // Each view's code loads when its tab is first opened.
 const VIEWS: Record<TabId, ReturnType<typeof lazy>> = {
-  strategy: lazy(() => import('../views/StrategyView')),
-  telemetry: lazy(() => import('../views/TelemetryView')),
-  live: lazy(() => import('../views/LiveView')),
-  race: lazy(() => import('../views/RaceControlView')),
+  wall: lazy(() => import('../views/WallView')),
+  stints: lazy(() => import('../views/StintsView')),
+  standings: lazy(() => import('../views/StandingsView')),
+  analysis: lazy(() => import('../views/AnalysisView')),
+  control: lazy(() => import('../views/ControlView')),
   map: lazy(() => import('../views/MapView')),
 }
 
 const TABS: { id: TabId; label: string }[] = [
-  { id: 'strategy', label: 'Stratégie' },
-  { id: 'telemetry', label: 'Télémétrie' },
-  { id: 'live', label: 'Live' },
-  { id: 'race', label: 'Race Ctrl' },
+  { id: 'wall', label: 'Muret' },
+  { id: 'stints', label: 'Relais' },
+  { id: 'standings', label: 'Classement' },
+  { id: 'analysis', label: 'Analyse' },
+  { id: 'control', label: 'Direction de course' },
   { id: 'map', label: 'Carte' },
 ]
 
@@ -37,9 +36,9 @@ function Notice({ value }: { value: DashboardValue }) {
   }, [notice])
   if (!notice || notice.at === dismissed) return null
   return (
-    <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(36rem,92vw)] -translate-x-1/2 items-start gap-3 rounded-xl border border-amber-500/50 bg-amber-950/95 p-4 text-amber-100 shadow-xl">
-      <span className="flex-1 text-sm font-bold">{notice.text}</span>
-      <button type="button" className="text-amber-200" aria-label="Fermer" onClick={() => setDismissed(notice.at)}>✕</button>
+    <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(36rem,92vw)] -translate-x-1/2 items-start gap-3 rounded-xl border border-flag/40 bg-ink-raised p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
+      <span className="flex-1">{notice.text}</span>
+      <button type="button" className="text-fg-2 hover:text-fg-1" aria-label="Fermer" onClick={() => setDismissed(notice.at)}>✕</button>
     </div>
   )
 }
@@ -49,29 +48,13 @@ export function DashboardShell({ value, actions }: { value: DashboardValue; acti
   const View = VIEWS[prefs.tab]
   return (
     <DashboardContext.Provider value={value}>
-      <div className="flex min-h-screen flex-col text-slate-200">
-        <Header
-          actions={
-            <>
-              <Button variant="ghost" className="hidden lg:inline-flex" onClick={() => setPrefs({ wideDriverColumn: !prefs.wideDriverColumn })}>
-                Colonne pilote : {prefs.wideDriverColumn ? 'large' : 'étroite'}
-              </Button>
-              {actions}
-            </>
-          }
-        />
-        {/* Small screens: the page scrolls and the tabs come first; large: driver column on the left. */}
-        <div className="flex flex-1 flex-col gap-4 p-3 lg:flex-row lg:p-6">
-          <main className="flex min-w-0 flex-1 flex-col gap-3">
-            <Tabs tabs={TABS} current={prefs.tab} onChange={(tab) => setPrefs({ tab })} />
-            <Suspense fallback={<div className="p-4 text-slate-300">Chargement…</div>}>
-              <View />
-            </Suspense>
-          </main>
-          <aside data-testid="driver-column" className={`shrink-0 lg:order-first ${prefs.wideDriverColumn ? 'lg:w-96' : 'lg:w-72'}`}>
-            <DriverColumn />
-          </aside>
-        </div>
+      <div className="flex min-h-screen flex-col">
+        <Header tabs={TABS} tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} actions={actions} />
+        <main className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-4 p-4 lg:p-6">
+          <Suspense fallback={<div className="p-4 text-fg-2">Chargement…</div>}>
+            <View />
+          </Suspense>
+        </main>
       </div>
       <Notice value={value} />
     </DashboardContext.Provider>

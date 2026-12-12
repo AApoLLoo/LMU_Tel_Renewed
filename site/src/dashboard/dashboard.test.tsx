@@ -43,19 +43,16 @@ test('dashboard_waiting_states', async () => {
     store.setStatus('live')
     store.apply(emptySnapshot, 0)
   })
-  await screen.findByRole('tab', { name: 'Stratégie' })
+  await screen.findByRole('tab', { name: 'Muret' })
+  await screen.findByText(/en attente des données du bridge/i)
   const text = document.body.textContent ?? ''
   expect(text).not.toMatch(/NaN|undefined|Infinity/)
-  expect(text).toContain('en attente')
   expect(text).toContain('Connecté · aucun bridge')
 })
 
-test('mobile_tabs_first', async () => {
-  window.innerWidth = 390
+test('six_tabs_in_order', async () => {
   renderShell()
-  const tabs = await screen.findByRole('tablist')
-  const driverColumn = screen.getByTestId('driver-column')
-  // Small screens: tabs come first in the page flow; the driver column moves to the left on large ones.
-  expect(tabs.compareDocumentPosition(driverColumn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(driverColumn.className).toContain('lg:order-first')
+  await screen.findByRole('tablist')
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Muret', 'Relais', 'Classement', 'Analyse', 'Direction de course', 'Carte'])
+  expect(screen.queryByTestId('driver-column')).toBeNull()
 })

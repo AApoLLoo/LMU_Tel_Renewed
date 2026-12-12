@@ -4,7 +4,7 @@ import { DashboardContext, type DashboardValue } from '../../dashboard/context'
 import { demoSnapshot } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { Field } from '../../protocol'
-import LiveView from '../LiveView'
+import LiveView from '../StandingsView'
 
 function setup(field: Field = demoSnapshot(4500).field!) {
   const store = createLiveStore()

@@ -1,10 +1,10 @@
 // Telemetry of the car in the team's hands: redrawn on car packets only.
-import { useDashboard } from '../dashboard/context'
-import { celsius, fraction, kmh, kpa, liters, percent, WAITING } from '../format'
-import { useLive } from '../live/useLive'
-import type { Car } from '../protocol'
-import { Card } from '../ui/Card'
-import { Stat } from '../ui/Stat'
+import { useDashboard } from '../../dashboard/context'
+import { celsius, fraction, kmh, kpa, liters, percent, WAITING } from '../../format'
+import { useLive } from '../../live/useLive'
+import type { Car } from '../../protocol'
+import { Card } from '../../ui/Card'
+import { Stat } from '../../ui/Stat'
 
 const WHEELS = ['AVG', 'AVD', 'ARG', 'ARD']
 const MOTOR_STATE = ['indisponible', 'inactif', 'propulsion', 'régénération']
@@ -53,7 +53,7 @@ function Pedal({ label, value, color }: { label: string; value: number | null; c
 
 const num = (v: number | null, suffix = '') => (v === null ? WAITING : `${v}${suffix}`)
 
-export default function TelemetryView() {
+export default function CarTelemetry() {
   const { store } = useDashboard()
   const car = useLive(store, (s) => s.car)
   if (!car) return <Card title="Télémétrie"><p className="text-sm text-slate-300">en attente des données de la voiture : elles arrivent quand le pilote actif roule avec le bridge.</p></Card>

@@ -28,7 +28,7 @@ const SKY = ['Dégagé', 'Peu nuageux', 'Partiellement nuageux', 'Très nuageux'
 const forecastOf = (kind: SessionKind, f: { practice: ForecastNode[]; qualify: ForecastNode[]; race: ForecastNode[] }) =>
   kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
 
-export default function RaceControlView() {
+export default function ControlView() {
   const { store, members } = useDashboard()
   const state = useSampled(store)
   const session = state.field?.session ?? null

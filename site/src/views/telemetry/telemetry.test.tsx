@@ -4,7 +4,7 @@ import { DashboardContext, type DashboardValue } from '../../dashboard/context'
 import { demoSnapshot } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { Snapshot } from '../../protocol'
-import TelemetryView from '../TelemetryView'
+import TelemetryView from '../analysis/CarTelemetry'
 
 function setup(over: Partial<Snapshot> = {}) {
   const store = createLiveStore()
