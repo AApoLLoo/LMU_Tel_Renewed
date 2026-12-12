@@ -1,5 +1,7 @@
 // Telemetry of the car in the team's hands: redrawn on car packets only.
 import { useDashboard } from '../../dashboard/context'
+import { playerClass } from '../../engine/inputs'
+import { isHybridCategory } from '../../engine/strategyEngine'
 import { celsius, fraction, kmh, kpa, liters, percent, WAITING } from '../../format'
 import { useLive } from '../../live/useLive'
 import type { Car } from '../../protocol'
@@ -56,6 +58,7 @@ const num = (v: number | null, suffix = '') => (v === null ? WAITING : `${v}${su
 export default function CarTelemetry() {
   const { store } = useDashboard()
   const car = useLive(store, (s) => s.car)
+  const cls = useLive(store, playerClass)
   if (!car) return <Card title="Télémétrie"><p className="text-sm text-slate-300">en attente des données de la voiture : elles arrivent quand le pilote actif roule avec le bridge.</p></Card>
 
   const rpmPct = car.rpm !== null && car.max_rpm ? Math.min(100, (car.rpm / car.max_rpm) * 100) : 0
@@ -63,6 +66,9 @@ export default function CarTelemetry() {
   const e = car.electronics
   const gear = car.gear === null ? WAITING : car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : String(car.gear)
   const dents = car.damage.dents.filter((d) => d > 0).length
+  // Only what the car has: an electric motor reports a state other than unavailable; energy goes with the class.
+  const hasHybrid = (car.hybrid.motor_state ?? 0) > 0
+  const usesEnergy = isHybridCategory(cls) || (car.ve_fraction ?? 0) > 0
 
   return (
     <div className="grid gap-3 lg:grid-cols-12">
@@ -105,13 +111,13 @@ export default function CarTelemetry() {
       </div>
 
       <div className="flex flex-col gap-3 lg:col-span-3">
-        <Card title="Carburant et énergie">
+        <Card title={usesEnergy ? 'Carburant et énergie' : 'Carburant'}>
           <div className="grid grid-cols-2 gap-2">
             <Stat label="Carburant" value={liters(car.fuel_l)} tone="text-sky-300" />
-            <Stat label="Énergie" value={fraction(car.ve_fraction)} tone="text-cyan-300" />
+            {usesEnergy && <Stat label="Énergie" value={fraction(car.ve_fraction)} tone="text-cyan-300" />}
           </div>
         </Card>
-        <Card title="Hybride">
+        {hasHybrid && <Card title="Hybride">
           <div className="grid grid-cols-2 gap-2">
             <Stat label="Batterie" value={fraction(car.hybrid.battery_fraction)} />
             <Stat label="Moteur" value={car.hybrid.motor_state === null ? WAITING : (MOTOR_STATE[car.hybrid.motor_state] ?? String(car.hybrid.motor_state))} />
@@ -121,7 +127,7 @@ export default function CarTelemetry() {
             <Stat label="Charge (SoC)" value={fraction(car.hybrid.soc)} />
             <Stat label="Lift and coast" value={percent(car.hybrid.lift_and_coast)} />
           </div>
-        </Card>
+        </Card>}
         <Card title="Moteur">
           <div className="grid grid-cols-2 gap-2">
             <Stat label="Huile" value={celsius(car.oil_temp_c)} />
