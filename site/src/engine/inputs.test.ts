@@ -184,3 +184,10 @@ test('caution_uses_the_next_stop_time_and_the_measured_pit_lane', () => {
   expect(next.stopS).toBeGreaterThan(0)
   expect(cautionInputs(s, plan, team)!.pitLoss).toBeCloseTo(pitLossSeconds(next.stopS!, lane), 6)
 })
+
+test('driver_palette_cycles_and_plan_color_wins', () => {
+  const members = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']
+  const plan = { ...DEFAULT_PLAN, drivers: { m3: { color: '#123456' } } }
+  const drivers = driveInputs(stateAt(4500), plan, { members }).drivers
+  expect(drivers.map((d) => d.color)).toEqual(['#5b8def', '#e39b4c', '#123456', '#c678dd', '#e06c75', '#d7ba7d', '#5b8def'])
+})

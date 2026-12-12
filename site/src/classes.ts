@@ -11,4 +11,4 @@ export function classKey(raw: string): ClassKey {
 }
 
 export const CLASS_LABEL: Record<ClassKey, string> = { hypercar: 'HY', lmp2: 'P2', lmp3: 'P3', gt3: 'GT3', other: '?' }
-export const CLASS_COLOR: Record<ClassKey, string> = { hypercar: '#ef4444', lmp2: '#3b82f6', lmp3: '#a855f7', gt3: '#f97316', other: '#94a3b8' }
+export const CLASS_COLOR: Record<ClassKey, string> = { hypercar: '#d9434b', lmp2: '#3d7fe0', lmp3: '#a855f7', gt3: '#2fa66a', other: '#94a3b8' }

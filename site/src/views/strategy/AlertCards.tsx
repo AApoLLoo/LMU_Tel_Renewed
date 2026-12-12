@@ -40,7 +40,7 @@ const TRAFFIC: Record<PitPrediction['trafficLevel'], { label: string; cls: strin
 export function PitExitCard({ p }: { p: PitPrediction }) {
   const traffic = TRAFFIC[p.trafficLevel]
   return (
-    <Card className={card} variant="info" title="Pit Exit">
+    <Card className={card} title="Pit Exit">
       <div className="flex items-start justify-between">
         <div>
           <div className="text-4xl font-bold text-white">P{p.predictedClassPosition}<span className="ml-1 text-xs text-slate-400">classe</span></div>
@@ -98,7 +98,7 @@ export function RainCallCard({ call }: { call: RainCall }) {
             text: 'text-sky-300',
           }
   return (
-    <Card className={card} variant={call.action === 'RAIN_SOON' ? 'info' : 'alert'} title="Pneus et météo">
+    <Card className={card} variant={call.action === 'RAIN_SOON' ? 'default' : 'alert'} title="Pneus et météo">
       <div className={`text-2xl font-bold italic ${view.text}`}>{view.title}</div>
       <div className="text-sm text-slate-300">{view.detail}</div>
     </Card>

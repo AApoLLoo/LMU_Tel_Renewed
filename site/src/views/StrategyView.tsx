@@ -109,7 +109,7 @@ export default function StrategyView() {
   return (
     <div className="flex flex-col gap-3">
       {/* Race timeline: one segment per stint, in its driver's colour. */}
-      <div className="fbt-panel rounded-xl p-3">
+      <div className="rounded-[14px] border border-line bg-ink-card p-3">
         <div className="flex h-2 overflow-hidden rounded-full bg-slate-800">
           {data.stints.filter((s) => !s.isDone).map((s) => (
             <div key={s.id} style={{ width: `${(s.lapsCount / Math.max(1, data.totalLaps - input.currentLap)) * 100}%`, backgroundColor: s.driver.color }} className={`h-full border-r border-black/50 ${s.isCurrent ? 'brightness-125' : 'opacity-80'}`} />

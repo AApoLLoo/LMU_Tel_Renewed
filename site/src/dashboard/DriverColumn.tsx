@@ -26,7 +26,7 @@ export function DriverColumn() {
 
   return (
     <div className="flex flex-col gap-3">
-      <Card title="Pilote actuel" variant="info">
+      <Card title="Pilote actuel">
         <div className="truncate text-2xl font-bold uppercase italic text-white">{state.activeDriver ?? 'en attente du bridge'}</div>
         {presence && <div className="text-sm text-slate-300">{presence.in_game_name}</div>}
         <div className="mt-3 grid grid-cols-3 gap-2">

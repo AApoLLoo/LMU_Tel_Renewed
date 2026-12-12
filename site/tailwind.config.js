@@ -1,24 +1,25 @@
 /** @type {import('tailwindcss').Config} */
+// Tokens: docs/superpowers/specs/2026-12-12-refonte-ui-design.md §5 (same names in the bridge's theme.css).
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        fbt: {
-          bg: '#04070f',
-          surface: 'rgba(9, 14, 26, 0.82)',
-          border: 'rgba(148, 163, 184, 0.22)',
-          text: '#e2e8f0',
-          blue: '#2563eb',
-          white: '#f8fafc',
-          red: '#dc2626',
-          amber: '#f59e0b',
-        },
+        ink: { deep: '#07080d', bg: '#0b0d14', card: '#11141c', raised: '#1a1e28' },
+        line: 'rgba(238,240,245,0.08)',
+        fg: { 1: '#eef0f5', 2: '#a3a9b8', 3: '#7a8296' },
+        fbt: '#3b7bf6',
+        flag: '#f2c94c',
+        pos: '#4cc38a',
+        neg: '#e5484d',
+        best: '#b48cf2',
+        rain: '#8fb0ff',
       },
       fontFamily: {
-        sans: ['"Chakra Petch"', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
+        sans: ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'Consolas', 'monospace'],
       },
+      opacity: { 45: '0.45', 55: '0.55' },
     },
   },
   plugins: [],

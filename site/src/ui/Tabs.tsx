@@ -2,7 +2,7 @@ export interface TabItem<T extends string> { id: T; label: string }
 
 export function Tabs<T extends string>({ tabs, current, onChange }: { tabs: TabItem<T>[]; current: T; onChange: (id: T) => void }) {
   return (
-    <div role="tablist" className="flex gap-1 overflow-x-auto rounded-xl border border-white/10 bg-black/30 p-1">
+    <div role="tablist" className="flex gap-1 overflow-x-auto">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -10,8 +10,8 @@ export function Tabs<T extends string>({ tabs, current, onChange }: { tabs: TabI
           type="button"
           aria-selected={t.id === current}
           onClick={() => onChange(t.id)}
-          className={`min-h-10 shrink-0 rounded-lg px-4 text-sm font-bold uppercase italic tracking-wide transition ${
-            t.id === current ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-white/10'
+          className={`h-8 shrink-0 rounded-lg px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fbt ${
+            t.id === current ? 'bg-ink-raised text-fg-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]' : 'text-fg-2 hover:text-fg-1'
           }`}
         >
           {t.label}

@@ -16,8 +16,7 @@ export function Header({ actions }: { actions?: ReactNode }) {
   const track = session?.track ?? sessionSummary?.track
   const kind = session?.kind ?? sessionSummary?.kind
   return (
-    <header className="fbt-panel sticky top-0 z-40 border-b border-white/10">
-      <div className="fbt-band" />
+    <header className="sticky top-0 z-40 border-b border-line bg-ink-deep">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 lg:px-6">
         <div className="min-w-0">
           <h1 className="truncate text-lg font-bold uppercase italic tracking-tight text-white lg:text-xl">{team.id}</h1>

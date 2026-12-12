@@ -17,7 +17,7 @@ export interface TeamInfo {
 }
 
 /** Driver colours when the plan has none. */
-const PALETTE = ['#3b82f6', '#ec4899', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6']
+const PALETTE = ['#5b8def', '#e39b4c', '#3fb89a', '#c678dd', '#e06c75', '#d7ba7d']
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
