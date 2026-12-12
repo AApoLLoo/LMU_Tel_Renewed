@@ -2,6 +2,7 @@
 
 use crate::convert::{cstr, finite, scoring_for, session_kind};
 use lmu_reader::Snapshot;
+use lmu_reader::bindings::VehicleScoringInfoV01;
 use protocol::{DriverState, Field, LapCompleted, SessionKind, SessionStarted};
 use std::collections::HashMap;
 
@@ -47,6 +48,13 @@ pub struct RaceTracker {
     pending: Option<PendingLap>,
     /// Session clock (`mCurrentET`) of the previous frame.
     last_et: Option<f64>,
+}
+
+/// A lap scoring has counted. LMU deletes the time of a lap over track limits (-1),
+/// and telemetry's mLapInvalidated never says so.
+fn scored(lap: LapCompleted, scor: Option<&VehicleScoringInfoV01>) -> LapCompleted {
+    let lap_time = scor.map(|s| s.mLastLapTime).filter(|t| *t > 0.0);
+    LapCompleted { invalidated: lap.invalidated || (lap_time.is_none() && !lap.pit_lap), lap_time, ..lap }
 }
 
 fn kind_tag(k: SessionKind) -> &'static str {
@@ -105,8 +113,7 @@ impl RaceTracker {
         let mut lap_completed = None;
         if let Some(p) = self.pending.take() {
             if scoring_laps.is_some_and(|n| n > p.scoring_laps) {
-                let time = scor.map(|s| s.mLastLapTime).filter(|t| *t > 0.0);
-                lap_completed = Some(LapCompleted { lap_time: time, ..p.lap });
+                lap_completed = Some(scored(p.lap, scor.as_ref()));
             } else if now_unix >= p.deadline {
                 lap_completed = Some(p.lap);
             } else {
@@ -140,7 +147,7 @@ impl RaceTracker {
                     };
                     let counted = scoring_laps.is_some_and(|n| n > l.scoring_laps);
                     if counted {
-                        lap_completed = Some(LapCompleted { lap_time: scor.map(|s| s.mLastLapTime).filter(|t| *t > 0.0), ..done });
+                        lap_completed = Some(scored(done, scor.as_ref()));
                     } else {
                         // At most one lap waits: a lap takes far longer than SCORING_WAIT_S.
                         self.pending = Some(PendingLap { lap: done, scoring_laps: l.scoring_laps, deadline: now_unix + SCORING_WAIT_S });
@@ -282,6 +289,40 @@ mod tests {
         });
         let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
         assert_eq!((lap.lap, lap.lap_time, lap.fuel_used), (3, Some(211.442), Some(3.0)));
+    }
+
+    #[test]
+    fn lap_counted_without_time_is_invalidated() {
+        // LMU deletes the time of a lap over track limits (mLastLapTime -1); telemetry's flag stays false.
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).fuel(50.0);
+        t.update(&b.snapshot(), 1);
+        b.lap(4).fuel(47.0).set_scoring(0, |v| {
+            v.mTotalLaps = 4;
+            v.mLastLapTime = -1.0;
+        });
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert_eq!((lap.lap_time, lap.invalidated, lap.fuel_used), (None, true, Some(3.0)));
+        // Same once a lap waited for scoring.
+        b.lap(5).fuel(44.0).set_scoring(0, |v| v.mTotalLaps = 4);
+        assert!(t.update(&b.snapshot(), 3).lap_completed.is_none());
+        b.set_scoring(0, |v| v.mTotalLaps = 5);
+        assert!(t.update(&b.snapshot(), 3).lap_completed.unwrap().invalidated);
+    }
+
+    #[test]
+    fn pit_lap_without_time_is_not_invalidated() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).in_pits(true);
+        t.update(&b.snapshot(), 1);
+        b.in_pits(false).lap(4).set_scoring(0, |v| {
+            v.mTotalLaps = 4;
+            v.mLastLapTime = -1.0;
+        });
+        let lap = t.update(&b.snapshot(), 2).lap_completed.unwrap();
+        assert_eq!((lap.pit_lap, lap.invalidated), (true, false));
     }
 
     #[test]
