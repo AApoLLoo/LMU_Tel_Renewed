@@ -1,51 +1,96 @@
-// Muret: what the race engineer reads during the race. The calls column comes with the next task.
-import { useDashboard } from '../dashboard/context'
-import { calculateCautionPit } from '../engine/cautionPit'
-import { cautionInputs, rainInputs } from '../engine/inputs'
-import { calculateRainCall } from '../engine/rainCall'
-import { trackLimits } from '../engine/trackLimits'
+// Muret: what the race engineer reads during the race.
+import { useState } from 'react'
+import { duration, seconds } from '../format'
+import { useStintShortcuts } from '../strategy/useStintShortcuts'
 import { Card } from '../ui/Card'
-import { CautionPitCard, OneStopLessCard, PitExitCard, RainCallCard, TrackLimitsCard } from './strategy/AlertCards'
+import { CautionPitCard, RainCallCard } from './strategy/AlertCards'
+import { Calls, type Call } from './wall/Calls'
 import { FuelCard } from './wall/FuelCard'
 import { GapsCard } from './wall/GapsCard'
 import { NextStop } from './wall/NextStop'
 import { RaceBlock } from './wall/RaceBlock'
-import { useWall } from './wall/useWall'
+import { StaleBanner } from './wall/StaleBanner'
+import { UpcomingStints } from './wall/UpcomingStints'
+import { useWall, type WallData } from './wall/useWall'
+
+const TRAFFIC = { CLEAR: 'piste libre', BUSY: 'trafic modéré', TRAFFIC: 'dans le trafic' } as const
+
+function callsOf(w: WallData): Omit<Call, 'at'>[] {
+  const out: Omit<Call, 'at'>[] = []
+  const tl = w.trackLimits
+  if (tl && tl.points > 0) {
+    out.push({
+      flag: tl.level === 'penalty' || tl.level === 'urgent' ? 'red' : 'yellow',
+      title: `Limites de piste, ${tl.points} sur ${tl.threshold}`,
+      text: tl.level === 'penalty' ? 'Pénalité atteinte' : tl.level === 'urgent' ? 'Encore une sortie et c’est la pénalité' : 'Rester dans les limites',
+    })
+  }
+  const rain = w.rainCall
+  if (rain?.action === 'RAIN_SOON') {
+    out.push({
+      flag: 'rain',
+      title: rain.etaLaps !== undefined ? `Pluie dans ~${rain.etaLaps} tours` : `Pluie dans ~${duration(rain.etaSeconds ?? 0)}`,
+      text: `${Math.round((rain.rainChance ?? 0) * 100)} % de chances`,
+    })
+  }
+  if (w.tyreShortfall !== null && w.tyreShortfall > 0) {
+    out.push({ flag: 'yellow', title: `Pneus : il en manque ${w.tyreShortfall} tours`, text: 'Le plan garde ces pneus plus longtemps qu’ils ne tiennent' })
+  }
+  const firstLap = w.state.averages.lap_time !== null
+  const s = w.data.fuelSaving
+  if (firstLap && s) {
+    out.push({ flag: 'white', title: 'Un arrêt en moins possible', text: `Économiser ${s.savePct.toFixed(1)} % pour gagner ${seconds(s.timeGain, 0)}` })
+  }
+  const p = w.data.pitPrediction
+  if (firstLap && w.input.sessionMode === 'RACE' && p) {
+    out.push({ flag: 'white', title: `Sortie des stands prévue en P${p.predictedPosition}`, text: `${p.predictedClassPosition}ᵉ de la classe, ${TRAFFIC[p.trafficLevel]}` })
+  }
+  return out
+}
+
+const stampKey = (c: Omit<Call, 'at'>) => c.title.replace(/[\d.,~]+/g, '#')
+
+/** Each call keeps the time it first came up; numbers in its title may change without resetting it. */
+function useStamped(items: Omit<Call, 'at'>[], now: number): Call[] {
+  const [seen, setSeen] = useState({ sig: '', at: {} as Record<string, string> })
+  const keys = items.map(stampKey)
+  const sig = keys.join('|')
+  let at = seen.at
+  if (seen.sig !== sig) {
+    const time = new Date(now).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    at = Object.fromEntries(keys.map((k) => [k, seen.at[k] ?? time]))
+    setSeen({ sig, at })
+  }
+  return items.map((c, i) => ({ ...c, at: at[keys[i]!]! }))
+}
 
 export default function WallView() {
-  const { members } = useDashboard()
   const wall = useWall()
+  const [selected, setSelected] = useState<number | null>(null)
+  useStintShortcuts({ stints: wall?.data.stints, selected, edit: wall?.edit ?? (() => {}), undo: wall?.undo ?? (() => {}) })
+  const calls = useStamped(wall ? callsOf(wall) : [], wall?.now ?? 0)
   if (!wall) {
     return <Card title="Muret"><p className="text-fg-2">En attente des données du bridge : le plan se calcule dès qu'une voiture roule.</p></Card>
   }
 
-  const { state, plan, data, input } = wall
-  const teamInfo = { members }
-  const firstLap = state.averages.lap_time !== null
-  const race = input.sessionMode === 'RACE'
-  const caution = cautionInputs(state, plan, teamInfo)
-  const cautionCall = caution ? calculateCautionPit(caution) : undefined
-  const rain = rainInputs(state)
-  const rainCall = rain ? calculateRainCall(rain) : undefined
-  const session = state.field?.session
-  const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
-
+  const { state, cautionCall, rainCall } = wall
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
-        <RaceBlock wall={wall} />
-        <NextStop wall={wall} />
-        <div className="flex flex-col gap-4">
-          <FuelCard wall={wall} />
-          <GapsCard wall={wall} />
+      {cautionCall && <CautionPitCard call={cautionCall} />}
+      {rainCall && rainCall.action !== 'RAIN_SOON' && <RainCallCard call={rainCall} />}
+      {wall.stale && state.lastDataAt !== null
+        ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
+        : <Calls items={calls} />}
+      <div className={`flex flex-col gap-4 ${wall.stale ? 'opacity-45' : ''}`}>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
+          <RaceBlock wall={wall} />
+          <NextStop wall={wall} />
+          <div className="flex flex-col gap-4">
+            <FuelCard wall={wall} />
+            <GapsCard wall={wall} />
+          </div>
         </div>
-      </div>
-      <div data-testid="alerts" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {cautionCall && <CautionPitCard call={cautionCall} />}
-        <TrackLimitsCard tl={tl} />
-        {firstLap && race && data.pitPrediction && <PitExitCard p={data.pitPrediction} />}
-        {firstLap && data.fuelSaving && <OneStopLessCard s={data.fuelSaving} />}
-        {rainCall && <RainCallCard call={rainCall} />}
+        <UpcomingStints wall={wall} selected={selected} onSelect={setSelected} />
       </div>
     </div>
   )

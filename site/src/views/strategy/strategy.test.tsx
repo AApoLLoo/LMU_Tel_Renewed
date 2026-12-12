@@ -135,7 +135,7 @@ test('track_limits_card_shows_points', () => {
   const car = { ...snap.car!, track_limits_steps: 6 }
   const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 2, track_limits_steps_per_penalty: 8 } }
   setup(4500, { car, field }, WallView)
-  expect(within(screen.getByTestId('track-limits')).getByText('3 / 4')).toBeTruthy()
+  expect(screen.getByText('Limites de piste, 3 sur 4')).toBeTruthy()
 })
 
 test('sectors_card_lists_drivers', () => {
@@ -165,7 +165,7 @@ test('track_limits_card_says_when_the_penalty_is_reached', () => {
   const car = { ...snap.car!, track_limits_steps: 8 }
   const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 2, track_limits_steps_per_penalty: 8 } }
   setup(4500, { car, field }, WallView)
-  expect(within(screen.getByTestId('track-limits')).getByText(/pénalité atteinte/i)).toBeTruthy()
+  expect(screen.getByText(/pénalité atteinte/i)).toBeTruthy()
 })
 
 test('driver_pace_card_lists_each_driver', () => {

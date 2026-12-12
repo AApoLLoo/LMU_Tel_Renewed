@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { DashboardContext, type DashboardValue } from '../../dashboard/context'
 import { strategyInputs } from '../../engine/inputs'
 import { calculateStrategy } from '../../engine/strategyEngine'
@@ -13,9 +13,10 @@ const members = DEMO_MEMBERS.map((m) => m.username)
 function setup(t = 4500, over: Partial<Snapshot> = {}) {
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(t), ...over }, 0)
-  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members, editStrategy: vi.fn() }
+  const editStrategy = vi.fn()
+  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members, editStrategy }
   render(<DashboardContext.Provider value={value}><WallView /></DashboardContext.Provider>)
-  return store
+  return Object.assign(store, { editStrategy })
 }
 
 test('next_stop_shows_lap_driver_and_fuel', () => {
@@ -37,4 +38,58 @@ test('no_trend_before_three_laps', () => {
   setup()
   expect(screen.queryByText(/contact dans/)).toBeNull()
   expect(within(screen.getByTestId('gaps')).getByText(/^Devant/)).toBeTruthy()
+})
+
+test('stale_banner_after_five_seconds', () => {
+  vi.useFakeTimers()
+  try {
+    const store = setup()
+    act(() => store.apply({ t: 'field', ...store.getState().field! }, Date.now()))
+    act(() => { vi.advanceTimersByTime(4000) })
+    expect(screen.queryByText(/Plus de données de/)).toBeNull()
+    act(() => { vi.advanceTimersByTime(1600) })
+    expect(screen.getByText(/Plus de données de/)).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('no_stale_banner_before_first_data', () => {
+  setup(4500, { car: null, field: null, env: null })
+  expect(screen.queryByText(/Plus de données de/)).toBeNull()
+  expect(screen.getByText(/En attente des données du bridge/)).toBeTruthy()
+})
+
+test('upcoming_plus_edits_plan', () => {
+  const { editStrategy } = setup()
+  const rows = within(screen.getByTestId('upcoming')).getAllByRole('row')
+  fireEvent.click(rows[1]!)
+  fireEvent.click(screen.getByRole('button', { name: 'Un tour de plus' }))
+  expect(editStrategy).toHaveBeenCalledTimes(1)
+})
+
+test('calm_line_when_no_call', () => {
+  const snap = demoSnapshot(4500)
+  // Before the first timed lap, with no rain forecast and no track-limit points: nothing to call.
+  setup(4500, {
+    averages: { ...snap.averages, lap_time: null },
+    env: { ...snap.env!, forecast: { practice: [], qualify: [], race: [] } },
+  })
+  expect(screen.getByText('Rien à décider')).toBeTruthy()
+})
+
+test('call_keeps_the_time_it_came_up', () => {
+  vi.useFakeTimers({ now: new Date(2026, 5, 13, 10, 0) })
+  try {
+    const snap = demoSnapshot(4500)
+    const field = { ...snap.field!, session: { ...snap.field!.session, track_limits_steps_per_point: 1, track_limits_steps_per_penalty: 8 } }
+    const store = setup(4500, { car: { ...snap.car!, track_limits_steps: 1 }, field })
+    expect(screen.getByText('Limites de piste, 1 sur 8').parentElement!.textContent).toContain('10:00')
+    act(() => { vi.advanceTimersByTime(120_000) })
+    act(() => { store.apply({ t: 'car', ...store.getState().car!, track_limits_steps: 2 }, Date.now()) })
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(screen.getByText('Limites de piste, 2 sur 8').parentElement!.textContent).toContain('10:00')
+  } finally {
+    vi.useRealTimers()
+  }
 })

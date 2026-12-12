@@ -1,8 +1,10 @@
 import { seconds, WAITING } from '../format'
 import type { LiveState } from '../live/store'
 
-/** Older live data than this means the bridge went quiet. */
-const FRESH_MS = 3000
+/** Older live data than this means the bridge went quiet: the pit wall greys its figures. */
+export const STALE_MS = 5000
+
+export const isStale = (lastDataAt: number | null, now: number): boolean => lastDataAt !== null && now - lastDataAt > STALE_MS
 
 export type Tone = 'live' | 'idle' | 'warn' | 'error'
 
@@ -21,8 +23,8 @@ export function indicatorText(
       return { tone: 'error', text: 'Accès refusé' }
   }
   const age = s.lastDataAt === null ? null : now - s.lastDataAt
-  if (age !== null && age <= FRESH_MS) {
-    return { tone: 'live', text: `En direct · ${s.activeDriver ?? WAITING} · il y a ${seconds(Math.max(0, age) / 1000)}` }
+  if (age !== null && age <= STALE_MS) {
+    return { tone: 'live', text: `${s.activeDriver ?? WAITING} · données de il y a ${seconds(Math.max(0, age) / 1000)}` }
   }
   if (s.presence.length === 0) return { tone: 'idle', text: 'Connecté · aucun bridge' }
   if (age === null) return { tone: 'warn', text: 'Bridge connecté · en attente de données' }
