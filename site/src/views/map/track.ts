@@ -1,26 +1,44 @@
-// Track geometry for the map: outline from a recorded lap, live trace, projection to the SVG.
+// Track geometry for the map: the circuit built from positions along the lap (recorded laps and every car on track), projection to the SVG.
 import type { Api } from '../../api/client'
 
 export interface Point { x: number; z: number }
 export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
-const far = (a: Point, b: Point, step: number) => Math.hypot(a.x - b.x, a.z - b.z) >= step
+/** A position on the track with its distance along the lap, in metres. */
+export interface TrackPoint extends Point { d: number }
+/** The circuit as it is known so far: one position per `STEP` metres of the lap, keyed by that slice. */
+export type Outline = Map<number, Point>
 
-/** A lap's positions thinned to one point every `stepM`, closed (last point = first). */
-export function trackFromSamples(samples: Point[], stepM = 10): Point[] {
-  const out: Point[] = []
-  for (const s of samples) {
-    const p = { x: s.x, z: s.z }
-    if (!out.length || far(out[out.length - 1]!, p, stepM)) out.push(p)
+const STEP = 10
+/** Slices missing in a row before the drawing leaves a hole rather than a straight line across. */
+const GAP = 3
+
+/** The outline with the points of slices it did not have yet, or the same map when nothing is new. */
+export function outlineAdd(o: Outline, points: TrackPoint[]): Outline {
+  let out = o
+  for (const p of points) {
+    const k = Math.floor(p.d / STEP)
+    if (p.d < 0 || out.has(k)) continue
+    if (out === o) out = new Map(o)
+    out.set(k, { x: p.x, z: p.z })
   }
-  if (out.length) out.push(out[0]!)
   return out
 }
 
-/** The live trace with `point` added, or the same array when it is closer than `minStepM` to the last one. */
-export function traceAppend(track: Point[], point: Point, minStepM = 5): Point[] {
-  const last = track[track.length - 1]
-  return last && !far(last, point, minStepM) ? track : [...track, point]
+/** The known pieces of the circuit in lap order, and whether they make the whole lap. Pieces across the line are joined. */
+export function outlineRuns(o: Outline, trackLengthM: number | null): { runs: Point[][]; closed: boolean } {
+  const keys = [...o.keys()].sort((a, b) => a - b)
+  const runs: number[][] = []
+  for (const k of keys) {
+    const run = runs[runs.length - 1]
+    if (run && k - run[run.length - 1]! <= GAP) run.push(k)
+    else runs.push([k])
+  }
+  const lastKey = trackLengthM ? Math.floor(trackLengthM / STEP) : null
+  const wraps = lastKey !== null && runs.length > 0 && runs[0]![0]! <= GAP && lastKey - runs[runs.length - 1]!.at(-1)! <= GAP
+  const closed = wraps && runs.length === 1
+  if (wraps && runs.length > 1) runs[0] = [...runs.pop()!, ...runs[0]!]
+  return { runs: runs.map((r) => r.map((k) => o.get(k)!)), closed }
 }
 
 export function bounds(points: Point[]): Bounds {
@@ -39,12 +57,11 @@ export function project(p: Point, b: Bounds, size: number, padding = size * 0.05
   return { x: offX + (p.x - b.minX) * scale, y: offY + (b.maxZ - p.z) * scale }
 }
 
-/** The outline of the session's last recorded lap with positions, or null when there is none. */
-export async function loadSessionTrack(client: Api, sessionId: string): Promise<Point[] | null> {
-  const laps = await client.sessionLaps(sessionId)
-  const last = [...laps].reverse().find((l) => l.has_samples)
+/** The positions of the session's last clean recorded lap (or any lap with positions), or null when there is none. */
+export async function loadSessionTrack(client: Api, sessionId: string): Promise<TrackPoint[] | null> {
+  const laps = [...(await client.sessionLaps(sessionId))].reverse().filter((l) => l.has_samples)
+  const last = laps.find((l) => !l.invalidated && l.lap_time) ?? laps[0]
   if (!last) return null
   const lap = await client.lap(sessionId, last.lap)
-  const track = trackFromSamples(lap.samples)
-  return track.length >= 3 ? track : null
+  return lap.samples.length >= 3 ? lap.samples.map((s) => ({ x: s.x, z: s.z, d: s.distance_m })) : null
 }

@@ -6,30 +6,51 @@ import { createLiveStore } from '../../live/store'
 import type { Field } from '../../protocol'
 import { mockFetch } from '../../test/fetch'
 import MapView from '../MapView'
-import { bounds, loadSessionTrack, project, trackFromSamples, traceAppend, type Point } from './track'
+import { bounds, loadSessionTrack, outlineAdd, outlineRuns, project, type Outline, type Point } from './track'
 
 afterEach(() => vi.unstubAllGlobals())
 
 const circle = (n: number, r: number): Point[] =>
   Array.from({ length: n }, (_, i) => ({ x: r * Math.cos((i / n) * 2 * Math.PI), z: r * Math.sin((i / n) * 2 * Math.PI) }))
 
-test('track_from_samples_closed_and_simplified', () => {
-  const samples = circle(2000, 500) // ~1.6 m apart
-  const track = trackFromSamples(samples)
-  expect(track.length).toBeLessThan(samples.length / 3)
-  expect(track.length).toBeGreaterThan(50)
-  expect(track[track.length - 1]).toEqual(track[0])
-  expect(trackFromSamples([])).toEqual([])
+// A circle of radius r as a lap: one point per metre of the lap, with its distance along it.
+const lapOf = (r: number) => {
+  const length = Math.round(2 * Math.PI * r)
+  return { length, at: (d: number) => ({ x: r * Math.cos((d / length) * 2 * Math.PI), z: r * Math.sin((d / length) * 2 * Math.PI), d }) }
+}
+
+test('outline_keeps_one_point_per_step_of_the_lap', () => {
+  const lap = lapOf(500)
+  const o = outlineAdd(new Map(), Array.from({ length: lap.length }, (_, d) => lap.at(d)))
+  expect(o.size).toBe(Math.ceil(lap.length / 10))
+  expect(outlineAdd(o, [lap.at(3)])).toBe(o)
+  const { runs, closed } = outlineRuns(o, lap.length)
+  expect(runs).toHaveLength(1)
+  expect(closed).toBe(true)
 })
 
-test('trace_skips_points_closer_than_step', () => {
-  const t0 = traceAppend([], { x: 0, z: 0 })
-  expect(t0).toEqual([{ x: 0, z: 0 }])
-  const t1 = traceAppend(t0, { x: 3, z: 0 })
-  expect(t1).toBe(t0)
-  const t2 = traceAppend(t0, { x: 6, z: 0 })
-  expect(t2).toEqual([{ x: 0, z: 0 }, { x: 6, z: 0 }])
-  expect(traceAppend(t2, { x: 8, z: 0 }, 1)).toHaveLength(3)
+test('outline_from_cars_spread_around_without_any_lap', () => {
+  const lap = lapOf(500)
+  let o: Outline = new Map()
+  // 20 cars spread around the lap, 30 s of positions at 2 Hz, 60 m apart each update.
+  for (let k = 0; k < 60; k++) o = outlineAdd(o, Array.from({ length: 20 }, (_, c) => lap.at(((c * lap.length) / 20 + k * 10) % lap.length)))
+  expect(outlineRuns(o, lap.length).closed).toBe(true)
+})
+
+test('outline_gap_is_left_open_not_bridged', () => {
+  const lap = lapOf(500)
+  const known = Array.from({ length: lap.length }, (_, d) => lap.at(d)).filter((p) => p.d < 1000 || p.d > 1500)
+  const { runs, closed } = outlineRuns(outlineAdd(new Map(), known), lap.length)
+  expect(closed).toBe(false)
+  // The two pieces either side of the hole, the one across the line joined into one.
+  expect(runs).toHaveLength(1)
+  expect(runs[0]![0]!.x).toBeCloseTo(lap.at(1500).x, -1)
+})
+
+test('outline_without_track_length_stays_open', () => {
+  const lap = lapOf(500)
+  const o = outlineAdd(new Map(), Array.from({ length: lap.length }, (_, d) => lap.at(d)))
+  expect(outlineRuns(o, null).closed).toBe(false)
 })
 
 test('project_keeps_aspect_ratio', () => {
@@ -46,12 +67,13 @@ test('loads_outline_from_last_recorded_lap', async () => {
   const samples = circle(400, 300).map((p, i) => ({ ...p, distance_m: i }))
   const calls = mockFetch((_m, path) =>
     path === '/api/sessions/s1/laps'
-      ? [200, [{ lap: 3, has_samples: true }, { lap: 4, has_samples: true }, { lap: 5, has_samples: false }]]
+      ? [200, [{ lap: 3, has_samples: true, invalidated: false, lap_time: 100 }, { lap: 4, has_samples: true, invalidated: false, lap_time: 99 }, { lap: 5, has_samples: true, invalidated: true, lap_time: 98 }, { lap: 6, has_samples: false }]]
       : path === '/api/sessions/s1/laps/4' ? [200, { lap: 4, samples }] : [404, { error: 'introuvable' }],
   )
   const track = await loadSessionTrack(api({ base: 'http://server.test', token: 'jwt' }), 's1')
   expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/sessions/s1/laps', '/api/sessions/s1/laps/4'])
-  expect(track!.length).toBeGreaterThan(10)
+  expect(track!.length).toBe(400)
+  expect(track![7]).toMatchObject({ d: 7 })
   mockFetch(() => [200, [{ lap: 2, has_samples: false }]])
   expect(await loadSessionTrack(api({ base: 'http://server.test', token: 'jwt' }), 's1')).toBeNull()
 })
@@ -69,13 +91,21 @@ test('outline_drawn_from_loaded_track', async () => {
   await waitFor(() => expect(screen.getByTestId('track').getAttribute('d')).toMatch(/Z$/))
 })
 
-test('falls_back_to_live_trace_without_laps', async () => {
+test('outline_drawn_from_the_field_without_any_lap', async () => {
   const store = setup(() => Promise.resolve(null))
-  await waitFor(() => expect(screen.getByText(/tracé en cours/)).toBeTruthy())
-  for (let t = 4501; t < 4520; t++) act(() => store.apply({ t: 'field', ...demoSnapshot(t).field! }, t))
-  const d = screen.getByTestId('track').getAttribute('d')!
-  expect(d.split('L').length).toBeGreaterThan(5)
-  expect(d).not.toMatch(/Z$/)
+  await waitFor(() => expect(screen.getByText(/se dessine/)).toBeTruthy())
+  // The demo cars spread around the lap draw the whole circuit within a minute.
+  for (let t = 4501; t < 4560; t++) act(() => store.apply({ t: 'field', ...demoSnapshot(t).field! }, t))
+  expect(screen.getByTestId('track').getAttribute('d')).toMatch(/Z$/)
+  expect(screen.queryByText(/se dessine/)).toBeNull()
+})
+
+test('class_legend_and_cars_in_pits_hollow', () => {
+  const field = demoSnapshot(4500).field!
+  const rival = field.vehicles.find((v) => !v.is_player)!
+  setup(() => Promise.resolve(demoTrack()), { ...field, vehicles: field.vehicles.map((v) => (v.id === rival.id ? { ...v, in_pits: true } : v)) })
+  expect(screen.getByText('HY')).toBeTruthy()
+  expect(screen.getByRole('button', { name: `${rival.driver} (aux stands)` }).querySelector('circle')!.getAttribute('fill')).toBe('none')
 })
 
 test('labels_only_player_and_selected', () => {
