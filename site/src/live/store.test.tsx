@@ -102,3 +102,14 @@ test('last_data_at_on_live_data_only', () => {
   store.apply(env as unknown as SiteEvent, 12)
   expect(store.getState().lastDataAt).toBe(12)
 })
+
+test('store_records_wear_each_lap', () => {
+  const store = createLiveStore()
+  const carAt = (lap: number, wear: number) => ({ t: 'car', lap, tyres: { wear: [wear, wear, wear, wear] } }) as unknown as SiteEvent
+  store.apply(carAt(3, 1), 1)
+  store.apply(carAt(3, 0.99), 2)
+  store.apply(carAt(4, 0.98), 3)
+  expect(store.getState().wearHistory).toEqual([{ lap: 3, wear: [1, 1, 1, 1] }, { lap: 4, wear: [0.98, 0.98, 0.98, 0.98] }])
+  store.apply({ t: 'session', session_id: 's2', kind: 'race', track: 'Spa', started_at_ms: 5 } as SiteEvent, 4)
+  expect(store.getState().wearHistory).toEqual([])
+})
