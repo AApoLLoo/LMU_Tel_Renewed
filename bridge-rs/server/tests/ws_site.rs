@@ -199,3 +199,28 @@ async fn removed_member_loses_live_access() {
     bridge.closed_reason().await;
     drop(keep);
 }
+
+fn rival_field(at: f64, laps: u32, in_pits: bool, pit_stops: u32) -> BridgeMessage {
+    let rival = FieldVehicle { id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "Hypercar".into(), laps: Some(laps), in_pits, pit_stops, last_lap_s: Some(101.0), ..FieldVehicle::default() };
+    BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(at), ..SessionInfo::default() }, vehicles: vec![rival] })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn snapshot_carries_field_history() {
+    let r = setup().await;
+    let mut b = driver(&r).await;
+    let (mut watching, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    b.send(rival_field(100.0, 1, false, 0)).await;
+    b.send(rival_field(200.0, 2, false, 0)).await;
+    b.send(rival_field(210.0, 2, true, 1)).await;
+    b.send(rival_field(240.0, 2, false, 1)).await;
+    b.send(rival_field(300.0, 3, false, 1)).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::FieldStop(s) if s.pit_in_s == Some(210.0))).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::FieldLap(l) if l.lap == 3 && l.pit)).await;
+
+    let (_, snap) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    assert_eq!(snap.field_history.laps.iter().map(|l| l.lap).collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(snap.field_history.stops.len(), 1);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM field_laps WHERE session_id = 'fbt_RACE_1000'").fetch_one(&r.app.db).await.unwrap();
+    assert_eq!(rows, 2);
+}

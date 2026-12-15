@@ -4,6 +4,7 @@ import type { Car } from "./Car";
 import type { ChatLine } from "./ChatLine";
 import type { Env } from "./Env";
 import type { Field } from "./Field";
+import type { FieldHistory } from "./FieldHistory";
 import type { LapRecord } from "./LapRecord";
 import type { PresenceEntry } from "./PresenceEntry";
 import type { SessionSummary } from "./SessionSummary";
@@ -13,4 +14,4 @@ import type { StrategyDoc } from "./StrategyDoc";
 /**
  * Everything a site needs when it (re)connects.
  */
-export type Snapshot = { session: SessionSummary | null, laps: Array<LapRecord>, stints: Array<Stint>, averages: Averages, presence: Array<PresenceEntry>, active_driver: string | null, strategy: StrategyDoc, chat: Array<ChatLine>, car: Car | null, field: Field | null, env: Env | null, };
+export type Snapshot = { session: SessionSummary | null, laps: Array<LapRecord>, stints: Array<Stint>, averages: Averages, presence: Array<PresenceEntry>, active_driver: string | null, strategy: StrategyDoc, chat: Array<ChatLine>, car: Car | null, field: Field | null, env: Env | null, field_history: FieldHistory, };

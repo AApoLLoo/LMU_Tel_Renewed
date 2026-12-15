@@ -1,6 +1,7 @@
 //! One task per team: owns its [`RaceState`], its connections, strategy and chat; persists
 //! sessions, laps, strategy and chat before broadcasting them.
 
+use super::field_history::{FieldEvent, FieldTracker};
 use super::state::{Change, RaceState};
 use crate::session_id::{kind_str, parse_kind};
 use protocol::*;
@@ -175,6 +176,7 @@ fn empty_snapshot() -> Snapshot {
         car: None,
         field: None,
         env: None,
+        field_history: Default::default(),
     }
 }
 
@@ -212,6 +214,8 @@ struct TeamTask {
     car: Option<Car>,
     field: Option<Field>,
     env: Option<Env>,
+    tracker: FieldTracker,
+    field_history: FieldHistory,
 }
 
 impl TeamTask {
@@ -232,6 +236,8 @@ impl TeamTask {
             car: None,
             field: None,
             env: None,
+            tracker: FieldTracker::default(),
+            field_history: FieldHistory::default(),
         }
     }
 
@@ -318,6 +324,9 @@ impl TeamTask {
                     stationary_s: r.get("stationary_s"),
                 })
                 .collect();
+        }
+        if let Some(s) = &session {
+            self.field_history = load_field_history(&self.db, &s.session_id).await?;
         }
         let ttl = self.timings.presence_ttl.as_millis() as u64;
         self.state = RaceState::restore(&self.team_id, session, laps).with_ttl(ttl);
@@ -408,6 +417,7 @@ impl TeamTask {
             car: self.car.clone(),
             field: self.field.clone(),
             env: self.env.clone(),
+            field_history: self.field_history.clone(),
         }
     }
 
@@ -431,6 +441,7 @@ impl TeamTask {
                         self.car = Some(c);
                     }
                     BridgeMessage::Field(f) => {
+                        self.record_field(&f).await;
                         self.sites.values().for_each(|s| {
                             s.out.field.send_replace(Some(f.clone()));
                         });
@@ -474,6 +485,8 @@ impl TeamTask {
                         tracing::error!(team = %self.team_id, session = %s.session_id, "saving session failed: {e}");
                         continue;
                     }
+                    self.tracker = FieldTracker::default();
+                    self.field_history = FieldHistory::default();
                     self.broadcast(&[SiteEvent::Session(s), SiteEvent::Stints { stints: Vec::new() }, SiteEvent::Averages(self.state.averages())]);
                 }
                 Change::Lap(l) => {
@@ -501,6 +514,52 @@ impl TeamTask {
         .execute(&self.db)
         .await
         .map(drop)
+    }
+
+    /// Every car's new laps and stops in this field: kept, stored, sent to the sites.
+    async fn record_field(&mut self, f: &Field) {
+        let Some(session) = self.state.session().map(|s| s.session_id.clone()) else { return };
+        let events = self.tracker.observe(f);
+        for e in events {
+            let saved = match &e {
+                FieldEvent::Lap(l) => sqlx::query(
+                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
+                )
+                .bind(&session)
+                .bind(l.vehicle_id)
+                .bind(&l.vehicle)
+                .bind(l.lap as i32)
+                .bind(&l.driver)
+                .bind(&l.class)
+                .bind(l.lap_time)
+                .bind(l.pit)
+                .execute(&self.db)
+                .await,
+                FieldEvent::Stop(st) => sqlx::query("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
+                    .bind(&session)
+                    .bind(st.vehicle_id)
+                    .bind(&st.vehicle)
+                    .bind(st.lap as i32)
+                    .bind(st.pit_in_s)
+                    .bind(st.pit_out_s)
+                    .execute(&self.db)
+                    .await,
+            };
+            if let Err(err) = saved {
+                tracing::error!(team = %self.team_id, %session, "saving field history failed: {err}");
+            }
+            let event = match e {
+                FieldEvent::Lap(l) => {
+                    self.field_history.laps.push(l.clone());
+                    SiteEvent::FieldLap(l)
+                }
+                FieldEvent::Stop(st) => {
+                    self.field_history.stops.push(st.clone());
+                    SiteEvent::FieldStop(st)
+                }
+            };
+            self.broadcast(&[event]);
+        }
     }
 
     async fn save_lap(&self, l: &LapRecord) -> sqlx::Result<()> {
@@ -598,4 +657,36 @@ impl TeamTask {
         self.broadcast(&[SiteEvent::Chat(line)]);
         Ok(())
     }
+}
+
+async fn load_field_history(db: &PgPool, session: &str) -> sqlx::Result<FieldHistory> {
+    let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
+        .bind(session)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|r| FieldLap {
+            vehicle_id: r.get("vehicle_id"),
+            vehicle: r.get("vehicle"),
+            lap: r.get::<i32, _>("lap") as u32,
+            driver: r.get("driver"),
+            class: r.get("class"),
+            lap_time: r.get("lap_time"),
+            pit: r.get("pit"),
+        })
+        .collect();
+    let stops = sqlx::query("SELECT vehicle_id, vehicle, lap, pit_in_s, pit_out_s FROM field_stops WHERE session_id = $1 ORDER BY id")
+        .bind(session)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|r| FieldStop {
+            vehicle_id: r.get("vehicle_id"),
+            vehicle: r.get("vehicle"),
+            lap: r.get::<i32, _>("lap") as u32,
+            pit_in_s: r.get("pit_in_s"),
+            pit_out_s: r.get("pit_out_s"),
+        })
+        .collect();
+    Ok(FieldHistory { laps, stops })
 }

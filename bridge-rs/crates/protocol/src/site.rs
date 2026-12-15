@@ -42,6 +42,8 @@ pub enum SiteEvent {
     Strategy(StrategyDoc),
     StrategyConflict { current: StrategyDoc },
     Chat(ChatLine),
+    FieldLap(FieldLap),
+    FieldStop(FieldStop),
     Error { message: String },
 }
 
@@ -146,6 +148,37 @@ pub struct ChatLine {
     pub at_ms: u64,
 }
 
+/// A lap completed by any car of the session, seen in the field the active bridge sends.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct FieldLap {
+    pub vehicle_id: i32,
+    /// The car's name: with `vehicle_id`, tells a reused id from the same car.
+    pub vehicle: String,
+    pub driver: String,
+    pub class: String,
+    pub lap: u32,
+    pub lap_time: Option<f64>,
+    /// The car was seen in the pits during this lap.
+    pub pit: bool,
+}
+
+/// A pit stop of any car; times in session seconds, `None` when the stop was only counted (not seen).
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct FieldStop {
+    pub vehicle_id: i32,
+    pub vehicle: String,
+    pub lap: u32,
+    pub pit_in_s: Option<f64>,
+    pub pit_out_s: Option<f64>,
+}
+
+/// Every car's laps and stops in the current session.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct FieldHistory {
+    pub laps: Vec<FieldLap>,
+    pub stops: Vec<FieldStop>,
+}
+
 /// Everything a site needs when it (re)connects.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct Snapshot {
@@ -160,4 +193,6 @@ pub struct Snapshot {
     pub car: Option<Car>,
     pub field: Option<Field>,
     pub env: Option<Env>,
+    #[serde(default)]
+    pub field_history: FieldHistory,
 }
