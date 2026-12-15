@@ -7,9 +7,9 @@ import type { Snapshot } from '../../protocol'
 import { RaceStrip } from './RaceStrip'
 import { useWall } from './useWall'
 
-function setup(over: Partial<Snapshot> = {}) {
+function setup(over: Partial<Snapshot> = {}, t = 4500) {
   const store = createLiveStore()
-  store.apply({ t: 'snapshot', ...demoSnapshot(4500), ...over }, 0)
+  store.apply({ t: 'snapshot', ...demoSnapshot(t), ...over }, 0)
   const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy: vi.fn() }
   const wrapper = ({ children }: { children: ReactNode }) => <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>
   const wall = renderHook(() => useWall(), { wrapper }).result.current!
@@ -52,4 +52,11 @@ test('rain_window_drawn_from_forecast', () => {
   const race = [{ start_fraction: 0, sky: 1, temp_c: 22, rain_chance: 5 }, { start_fraction: 0.5, sky: 4, temp_c: 18, rain_chance: 80 }]
   setup({ env: { ...snap.env!, forecast: { practice: [], qualify: [], race } } })
   expect(screen.getAllByTestId('rain').length).toBe(1)
+})
+
+test('strip_shows_rival_stops', () => {
+  setup({}, 10800)
+  const marks = screen.getAllByTestId('rival-stop')
+  expect(marks.length).toBeGreaterThan(0)
+  expect(marks.some((m) => /confiance haute/.test(m.getAttribute('aria-label')!))).toBe(true)
 })

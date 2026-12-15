@@ -19,14 +19,14 @@ function setup(t = 4500, over: Partial<Snapshot> = {}) {
   return Object.assign(store, { editStrategy })
 }
 
-test('next_stop_shows_lap_driver_and_fuel', () => {
+test('what_if_header_shows_next_stop_lap_driver_and_fuel', () => {
   const store = setup()
   const s = store.getState()
   const next = calculateStrategy(strategyInputs(s, parsePlan(s.strategy.plan), { members })!).stints.find((x) => x.isNext)!
-  const card = within(screen.getByTestId('next-stop'))
+  const card = within(screen.getByTestId('what-if'))
   expect(card.getByText(/^Tour \d+/).textContent).toContain(`Tour ${next.startLap}`)
   expect(card.getAllByText(next.driverId).length).toBeGreaterThan(0)
-  expect(card.getByText(/\+\d+(,\d)? L/)).toBeTruthy()
+  expect(card.getAllByText(/\+\d+(,\d)? L/).length).toBeGreaterThan(0)
 })
 
 test('fuel_margin_has_text_not_only_colour', () => {
@@ -107,4 +107,46 @@ test('upcoming_stints_show_change_times', () => {
   const table = within(screen.getByTestId('upcoming'))
   expect(table.getByRole('columnheader', { name: 'Relève' })).toBeTruthy()
   expect(table.getAllByText(/^\d\d:\d\d$/)).toHaveLength(4)
+})
+
+const RACE_3H = 10800
+
+test('what_if_shows_three_options_with_positions', () => {
+  setup(RACE_3H)
+  const options = within(screen.getByTestId('what-if')).getAllByTestId('what-if-option')
+  expect(options).toHaveLength(3)
+  for (const o of options) {
+    expect(o.textContent).toMatch(/P\d+/)
+    expect(o.textContent).toMatch(/\d+ᵉ de la classe/)
+    expect(o.textContent).toMatch(/\+\d+(,\d)? L/)
+  }
+})
+
+test('threats_list_class_rivals_with_confidence', () => {
+  setup(RACE_3H)
+  const rows = within(screen.getByTestId('threats')).getAllByRole('row').slice(1)
+  expect(rows.length).toBeGreaterThan(0)
+  expect(rows.some((r) => /confiance (haute|moyenne|basse)/.test(r.textContent!))).toBe(true)
+  for (const r of rows) expect(r.textContent).toMatch(/undercut possible|risque d’undercut|overcut|hors de portée/)
+})
+
+test('fuel_bars_eight_laps', () => {
+  setup(RACE_3H)
+  expect(within(screen.getByTestId('fuel')).getAllByTestId('fuel-bar')).toHaveLength(8)
+})
+
+test('tyres_card_four_wheels', () => {
+  setup(RACE_3H)
+  const wheels = within(screen.getByTestId('tyres')).getAllByTestId('wheel')
+  expect(wheels.map((w) => w.getAttribute('aria-label'))).toEqual(['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit'])
+  expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
+})
+
+test('trends_draw_gap_and_pace', () => {
+  const store = setup(RACE_3H)
+  // The gap curve needs a few laps seen by this page.
+  for (let k = 1; k <= 3; k++) act(() => store.apply({ t: 'field', ...demoSnapshot(RACE_3H + k * 220).field! }, 0))
+  const trends = within(screen.getByTestId('trends'))
+  expect(trends.getByLabelText('Écart avec la voiture devant')).toBeTruthy()
+  expect(trends.getByLabelText('Rythme corrigé du carburant')).toBeTruthy()
 })

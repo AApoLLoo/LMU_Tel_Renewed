@@ -73,7 +73,7 @@ test('pit_time_falls_back_to_the_estimate', () => {
   // Without the crew's timings the stop is the game's estimate, next to the pit lane.
   const env = { ...demoSnapshot(4500).env!, pit_stop_times: null, pit_estimate: { penalties: 10.0, total: 42 } }
   setup(4500, { env }, WallView)
-  expect(within(screen.getByTestId('next-stop')).getByText(/^42 \+ \d+ s$/)).toBeTruthy()
+  expect(within(screen.getByTestId('what-if')).getByText(/^42 \+ \d+ s$/)).toBeTruthy()
 })
 
 test('fuel_add_capped_by_tank', () => {
@@ -129,7 +129,7 @@ test('tyre_counter_turns_red_over_the_allocation', () => {
 
 test('next_stop_shows_the_calculated_time', () => {
   setup(4500, {}, WallView)
-  expect(within(screen.getByTestId('next-stop')).getByText('Arrêt + voie')).toBeTruthy()
+  expect(within(screen.getByTestId('what-if')).getByText('Arrêt + voie')).toBeTruthy()
 })
 
 test('track_limits_card_shows_points', () => {

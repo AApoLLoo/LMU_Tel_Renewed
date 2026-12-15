@@ -1,10 +1,12 @@
-// The next stop as a countdown: one box per lap of the stint, then the stop sheet in one line.
+// "What if we stop?": the planned stop as a countdown and its sheet, then where we come out stopping this lap, the next or the one after.
 import type { ReactNode } from 'react'
 import { PIT_LANE_LOSS } from '../../engine/constants'
 import { nextStopFuel, pitTimeSeconds } from '../../engine/inputs'
 import { pitLaneLoss } from '../../engine/pitLane'
 import { tyreChange } from '../../engine/pitStop'
 import { lastPossibleLap } from '../../engine/stopWindow'
+import { carClass } from '../../classes'
+import type { WhatIf as Option } from '../../engine/pitWhatIf'
 import { liters, trackTime, WAITING } from '../../format'
 import type { WallData } from './useWall'
 
@@ -12,7 +14,33 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   return <div><div className="text-xs text-fg-3">{label}</div><div className="font-medium">{children}</div></div>
 }
 
-export function NextStop({ wall }: { wall: WallData }) {
+const WHEN = ['Ce tour', 'Au prochain', 'Dans 2 tours']
+const signed = (g: number) => `${g > 0 ? '+' : '−'}${Math.abs(g).toFixed(0)} s`
+
+function OptionColumn({ title, option, fuel }: { title: string; option: Option | null; fuel: number | null }) {
+  return (
+    <div data-testid="what-if-option" className="rounded-lg bg-ink-raised px-3 py-2">
+      <div className="text-xs text-fg-3">{title}</div>
+      {option ? (
+        <>
+          <div className="font-mono text-lg font-bold">P{option.position}</div>
+          <div className="text-xs text-fg-2">{option.classPosition}ᵉ de la classe</div>
+          <ul className="mt-1 space-y-0.5 text-xs">
+            {option.around.map((c) => (
+              <li key={c.name} className="flex justify-between gap-2">
+                <span className="min-w-0 truncate" title={c.name}><span className="mr-1 inline-block size-1.5 rounded-full" style={{ backgroundColor: carClass(c.cls).color }} />{c.name}</span>
+                <span className="whitespace-nowrap font-mono text-fg-2">{signed(c.gapS)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : <div className="text-fg-2">{WAITING}</div>}
+      <div className="mt-1 font-mono text-xs text-fg-3">{fuel === null ? WAITING : `+${liters(fuel, 0)}`}</div>
+    </div>
+  )
+}
+
+export function WhatIf({ wall }: { wall: WallData }) {
   const { state, plan, data, input, current, next } = wall
   const lap = input.currentLap
   const last = lastPossibleLap({ currentLap: lap, fuelL: state.car?.fuel_l ?? null, fuelPerLap: data.activeFuelCons, veFraction: state.car?.ve_fraction ?? null, vePerLapPct: data.activeVECons })
@@ -25,9 +53,9 @@ export function NextStop({ wall }: { wall: WallData }) {
   const tyres = next ? tyreChange(next.tyres) : 0
   const tod = state.field?.session.time_of_day_s
   return (
-    <section data-testid="next-stop" className="fbt-panel rounded-xl p-5">
+    <section data-testid="what-if" className="fbt-panel rounded-xl p-5">
       <div className="flex justify-between text-xs text-fg-3">
-        <span>Prochain arrêt prévu</span>
+        <span>Et si on rentre ? · prochain arrêt prévu</span>
         {last !== null && <span>dernier tour possible : {last}</span>}
       </div>
       {next ? (
@@ -55,6 +83,14 @@ export function NextStop({ wall }: { wall: WallData }) {
         </div>
       )}
       {data.activeVECons > 0 && next?.virtualEnergy && <div className="mt-2 text-xs text-fg-3">Énergie du relais : {next.virtualEnergy}</div>}
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        {wall.lap.whatIfs.map((o, k) => (
+          // Stopping earlier makes the next stint longer: the fuel to add is for the laps from there to the plan's next change.
+          <OptionColumn key={k} title={WHEN[k]!} option={o}
+            fuel={next ? nextStopFuel(plan, state.car, { id: next.id, startLap: lap + k, lapsCount: next.endLap - (lap + k) }, data.activeFuelCons, lap) : null} />
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-fg-3">Écarts à la sortie des stands. Un rival dont l’arrêt probable tombe avant compte avec son arrêt.</p>
     </section>
   )
 }

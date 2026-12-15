@@ -1,8 +1,10 @@
-// The whole race on one line: the sky, one block per stint in its driver's colour, cautions, rain, now and the stop window.
+// The whole race on one line: the sky, one block per stint in its driver's colour, cautions, rain, now, the stop window,
+// the class rivals' likely stops and where the driver in the car reaches his maximum drive time.
 import { useState } from 'react'
 import { rainWindows, raceStartTod, skyBands, type SkyKind } from '../../engine/sky'
 import { lastPossibleLap } from '../../engine/stopWindow'
 import { tyreChange } from '../../engine/pitStop'
+import { carClass } from '../../classes'
 import { trackTime } from '../../format'
 import type { WallData } from './useWall'
 
@@ -35,6 +37,9 @@ export function RaceStrip({ wall, selected, onSelect }: { wall: WallData; select
   const rain = rainWindows(state.env?.forecast?.race ?? [])
   const last = lastPossibleLap({ currentLap: lap, fuelL: state.car?.fuel_l ?? null, fuelPerLap: data.activeFuelCons, veFraction: state.car?.ve_fraction ?? null, vePerLapPct: data.activeVECons })
   const now = fromS(elapsed)
+  const rivalStops = wall.lap.rivals.filter((r) => r.stop && r.stop.lap > lap)
+  const driving = wall.drive.find((d) => d.isActive && d.toMax !== null)
+  const driveEnd = driving ? fromS(elapsed + driving.toMax!) : null
 
   // Hours on the axis: every 2 h of track time, aligned on even hours; laps every 10 % without an end time.
   const ticks: { at: number; label: string }[] = []
@@ -59,9 +64,11 @@ export function RaceStrip({ wall, selected, onSelect }: { wall: WallData; select
           {drivers.map(([user, color]) => <span key={user}><span className="mr-1 inline-block size-2 rounded-sm" style={{ backgroundColor: color }} />{user}</span>)}
           <span><span className="mr-1 inline-block size-2 rounded-sm bg-flag" />neutralisation</span>
           <span><span className="mr-1 inline-block size-2 rounded-sm" style={{ background: RAIN }} />pluie prévue</span>
+          {rivalStops.length > 0 && <span><span className="mr-1 inline-block size-2 rounded-full border border-fg-1 bg-fg-1" />arrêt probable d’un rival (creux : peu sûr)</span>}
+          {driving && <span><span className="mr-1 inline-block h-2 border-l-2 border-dashed border-neg" />fin de conduite de {driving.user}</span>}
         </span>
       </div>
-      <div className="relative h-20 overflow-visible rounded-lg bg-ink-raised" style={gradient ? { background: gradient } : undefined}>
+      <div className="relative h-24 overflow-visible rounded-lg bg-ink-raised" style={gradient ? { background: gradient } : undefined}>
         {sky?.filter((b) => b.kind === 'dusk' || b.kind === 'dawn').map((b) => (
           <span key={`${b.kind}${b.from}`} className="absolute top-1 font-mono text-[11px] text-fg-3" style={{ left: pct(b.from) }}>
             {b.kind === 'dusk' ? 'coucher' : 'lever'} {todAt(b.from)}
@@ -90,6 +97,19 @@ export function RaceStrip({ wall, selected, onSelect }: { wall: WallData; select
         </div>
         {last !== null && (
           <span className="absolute top-[68px] h-1.5 border-x border-b border-fg-2" style={{ left: pct(now), width: width(now, fromLap(last)) }} title={`Dernier tour possible : ${last}`} />
+        )}
+        {rivalStops.map((r) => {
+          const label = `${r.v.driver || r.v.vehicle} · arrêt probable tour ${r.stop!.lap} · confiance ${r.stop!.confidence === 'high' ? 'haute' : r.stop!.confidence === 'medium' ? 'moyenne' : 'basse'}`
+          const color = carClass(r.v.class).color
+          return (
+            <i key={r.v.id} data-testid="rival-stop" aria-label={label} title={label}
+              className="absolute top-[80px] size-2.5 -translate-x-1/2 rounded-full border-2"
+              style={{ left: pct(fromLap(r.stop!.lap)), borderColor: color, backgroundColor: r.stop!.confidence === 'high' ? color : 'transparent' }} />
+          )
+        })}
+        {driveEnd !== null && driveEnd < 1 && (
+          <i className="absolute top-7 h-10 border-l-2 border-dashed border-neg" style={{ left: pct(driveEnd) }}
+            title={`Fin du temps de conduite de ${driving!.user}`} aria-label={`Fin du temps de conduite de ${driving!.user}`} />
         )}
         <i className="absolute inset-y-0 w-px bg-fg-1" style={{ left: pct(now) }} aria-hidden />
         {hovered && (

@@ -7,12 +7,15 @@ import { Calls, type Call } from './wall/Calls'
 import { DecisionBanner } from './wall/DecisionBanner'
 import { FuelCard } from './wall/FuelCard'
 import { GapsCard } from './wall/GapsCard'
-import { NextStop } from './wall/NextStop'
 import { RaceBlock } from './wall/RaceBlock'
 import { RaceStrip } from './wall/RaceStrip'
 import { StaleBanner } from './wall/StaleBanner'
+import { Threats } from './wall/Threats'
+import { Trends } from './wall/Trends'
+import { TyresCard } from './wall/TyresCard'
 import { UpcomingStints } from './wall/UpcomingStints'
 import { useWall, type WallData } from './wall/useWall'
+import { WhatIf } from './wall/WhatIf'
 
 const TRAFFIC = { CLEAR: 'piste libre', BUSY: 'trafic modéré', TRAFFIC: 'dans le trafic' } as const
 
@@ -86,13 +89,18 @@ export default function WallView() {
       <div className={`flex flex-col gap-4 ${wall.stale ? 'opacity-45' : ''}`}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
           <RaceBlock wall={wall} />
-          <NextStop wall={wall} />
-          <div className="flex flex-col gap-4">
-            <FuelCard wall={wall} />
-            <GapsCard wall={wall} />
-          </div>
+          <WhatIf wall={wall} />
+          <FuelCard wall={wall} />
         </div>
         <RaceStrip wall={wall} selected={selected} onSelect={setSelected} />
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Threats wall={wall} />
+          <div className="flex flex-col gap-4">
+            <GapsCard wall={wall} />
+            <Trends wall={wall} />
+          </div>
+          <TyresCard wall={wall} />
+        </div>
         <UpcomingStints wall={wall} selected={selected} onSelect={setSelected} />
       </div>
     </div>
