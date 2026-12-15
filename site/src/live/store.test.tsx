@@ -26,6 +26,7 @@ const snapshot = (over: Partial<Snapshot> = {}): SiteEvent => ({
   car: null,
   field: null,
   env: null,
+  field_history: { laps: [], stops: [] },
   ...over,
 })
 
@@ -101,4 +102,22 @@ test('last_data_at_on_live_data_only', () => {
   expect(store.getState().lastDataAt).toBe(9)
   store.apply(env as unknown as SiteEvent, 12)
   expect(store.getState().lastDataAt).toBe(12)
+})
+
+test('snapshot_replaces_field_history_and_events_append_once', () => {
+  const store = createLiveStore()
+  const fl = (vehicle_id: number, lap: number) => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false })
+  store.apply({ ...(snapshot() as Snapshot & { t: 'snapshot' }), field_history: { laps: [fl(1, 1)], stops: [] } }, 0)
+  expect(store.getState().fieldHistory.laps).toHaveLength(1)
+  store.apply({ t: 'field_lap', ...fl(1, 2) }, 1)
+  store.apply({ t: 'field_lap', ...fl(1, 2) }, 2)
+  store.apply({ t: 'field_lap', ...fl(2, 2) }, 3)
+  const stop = { vehicle_id: 1, vehicle: 'Car 1', lap: 2, pit_in_s: 10, pit_out_s: 40 }
+  store.apply({ t: 'field_stop', ...stop }, 4)
+  store.apply({ t: 'field_stop', ...stop }, 5)
+  const h = store.getState().fieldHistory
+  expect(h.laps.map((l) => `${l.vehicle_id}:${l.lap}`)).toEqual(['1:1', '1:2', '2:2'])
+  expect(h.stops).toHaveLength(1)
+  store.apply(snapshot(), 6)
+  expect(store.getState().fieldHistory).toEqual({ laps: [], stops: [] })
 })

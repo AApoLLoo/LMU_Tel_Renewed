@@ -22,7 +22,7 @@ const lap = (n: number): LapRecord => ({
 const snapshot = (laps: number): SiteEvent => ({
   t: 'snapshot', session: null, laps: Array.from({ length: laps }, (_, i) => lap(i + 1)), stints: [],
   averages: { fuel_per_lap: null, ve_per_lap: null, lap_time: null, laps_used: 0 }, presence: [], active_driver: null,
-  strategy: { version: 1, plan: null, edited_by: null }, chat: [], car: null, field: null, env: null,
+  strategy: { version: 1, plan: null, edited_by: null }, chat: [], car: null, field: null, env: null, field_history: { laps: [], stops: [] },
 })
 
 function setup() {

@@ -68,3 +68,21 @@ test('demo_edit_bumps_version', () => {
   expect(store.getState()).toBe(after)
   vi.useRealTimers()
 })
+
+test('demo_rivals_stop_and_history_matches_field', () => {
+  const s = demoSnapshot(3 * 3600)
+  for (const v of s.field!.vehicles) {
+    const stops = s.field_history.stops.filter((st) => st.vehicle_id === v.id)
+    if (!v.is_player) expect(stops.length).toBeGreaterThanOrEqual(2)
+    expect(stops.length).toBe(v.pit_stops)
+    expect(s.field_history.laps.filter((l) => l.vehicle_id === v.id)).toHaveLength(v.laps!)
+  }
+  // Rivals do not all stop on the same laps.
+  const firstStops = new Set(s.field_history.stops.filter((st) => st.pit_in_s !== null).map((st) => `${st.lap}`))
+  expect(firstStops.size).toBeGreaterThan(3)
+  // The events between two times add exactly what the later snapshot has more.
+  const later = demoSnapshot(3 * 3600 + 600)
+  const ev = demoEvents(3 * 3600, 3 * 3600 + 600)
+  expect(ev.filter((e) => e.t === 'field_lap')).toHaveLength(later.field_history.laps.length - s.field_history.laps.length)
+  expect(ev.filter((e) => e.t === 'field_stop')).toHaveLength(later.field_history.stops.length - s.field_history.stops.length)
+})

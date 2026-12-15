@@ -1,6 +1,7 @@
 // The live race state of one team, fed by server events. Each slice is replaced, never mutated,
 // so a selector reading an untouched slice sees the same object and its component skips a render.
 import type {
+  FieldHistory,
   Averages, Car, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
 } from '../protocol'
 
@@ -19,6 +20,8 @@ export interface LiveState {
   car: Car | null
   field: Field | null
   env: Env | null
+  /** Every car's laps and stops this session, kept by the server. */
+  fieldHistory: FieldHistory
   /** When the last car, field or env arrived: tells live data from a stale screen. */
   lastDataAt: number | null
   notice: { text: string; at: number } | null
@@ -45,6 +48,7 @@ const initial: LiveState = {
   car: null,
   field: null,
   env: null,
+  fieldHistory: { laps: [], stops: [] },
   lastDataAt: null,
   notice: null,
 }
@@ -62,9 +66,9 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'welcome':
       return { ...s, role: e.role }
     case 'snapshot': {
-      const { t: _t, chat: _chat, active_driver, ...rest } = e
+      const { t: _t, chat: _chat, active_driver, field_history, ...rest } = e
       // Connection state (status, role) and the local notice are not server state.
-      return { ...rest, activeDriver: active_driver, status: s.status, role: s.role, notice: s.notice, lastDataAt: null }
+      return { ...rest, activeDriver: active_driver, fieldHistory: field_history ?? { laps: [], stops: [] }, status: s.status, role: s.role, notice: s.notice, lastDataAt: null }
     }
     case 'car': {
       const { t: _t, ...car } = e
@@ -96,6 +100,19 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'session': {
       const { t: _t, ...session } = e
       return { ...s, session }
+    }
+    case 'field_lap': {
+      const { t: _t, ...l } = e
+      const h = s.fieldHistory
+      if (h.laps.some((x) => x.vehicle_id === l.vehicle_id && x.vehicle === l.vehicle && x.lap === l.lap)) return s
+      return { ...s, fieldHistory: { ...h, laps: [...h.laps, l] } }
+    }
+    case 'field_stop': {
+      const { t: _t, ...st } = e
+      const h = s.fieldHistory
+      const same = (x: typeof st) => x.vehicle_id === st.vehicle_id && x.vehicle === st.vehicle && x.lap === st.lap && x.pit_in_s === st.pit_in_s
+      if (h.stops.some(same)) return s
+      return { ...s, fieldHistory: { ...h, stops: [...h.stops, st] } }
     }
     case 'strategy': {
       const { t: _t, ...strategy } = e

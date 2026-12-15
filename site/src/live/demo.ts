@@ -2,6 +2,7 @@
 // server: every screen works without the game, the bridge or an account. Ported from the old
 // site's demoRace.ts. Strategy edits stay local to the browser.
 import type {
+  FieldHistory, FieldLap, FieldStop,
   Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, PresenceEntry, SiteEvent, Snapshot, Stint,
 } from '../protocol'
 import type { Lineup, Member } from '../api/client'
@@ -72,8 +73,12 @@ const noise = (seed: number) => Math.sin(seed * 12.9898) * 0.3
 const rainAt = (t: number) =>
   t < RAIN_START || t > RAIN_END ? 0 : Math.sin(((t - RAIN_START) / (RAIN_END - RAIN_START)) * Math.PI) * 0.7
 
+// Rivals run their own stint lengths: by class, plus a per-car offset, so they do not all stop together.
+const CLASS_STINT: Record<string, number> = { Hypercar: 12, LMP2: 14, LMGT3: 15 }
+const stintOf = (car: number) => (car === PLAYER ? STINT_LAPS : (CLASS_STINT[CARS[car]![1]] ?? STINT_LAPS) + (car % 3))
+
 const lapTimeOf = (car: number, lap: number, t: number) =>
-  CARS[car]![2] * (1 + rainAt(t) * 0.12) + noise(car * 1000 + lap) + TYRE_DEG * ((lap - 1) % STINT_LAPS)
+  CARS[car]![2] * (1 + rainAt(t) * 0.12) + noise(car * 1000 + lap) + TYRE_DEG * ((lap - 1) % stintOf(car))
 
 // Full-course yellow every 25 min, through LMU's phases: pending, pits closed, pits open, resume.
 const yellowPhaseAt = (t: number) => {
@@ -83,6 +88,8 @@ const yellowPhaseAt = (t: number) => {
 
 // Distance covered at mean pace; cars start a few metres apart on the grid.
 const distOf = (car: number, t: number) => Math.max(0, (t * TRACK_LENGTH) / CARS[car]![2] - car * 15)
+/** Race time when a car has covered `d` metres (inverse of distOf). */
+const timeAtDist = (car: number, d: number) => ((d + car * 15) * CARS[car]![2]) / TRACK_LENGTH
 const myLaps = (t: number) => Math.floor(distOf(PLAYER, t) / TRACK_LENGTH)
 const driverOf = (lap: number) => DRIVERS[Math.floor((lap - 1) / STINT_LAPS) % DRIVERS.length]!
 const activeAt = (t: number) => driverOf(myLaps(t) + 1)
@@ -160,7 +167,8 @@ function fieldAt(t: number): Field {
     const frac = d / TRACK_LENGTH - laps
     const ahead = rank > 0 ? order[rank - 1]!.d : d
     const pace = TRACK_LENGTH / meanLap // m/s
-    const inPits = laps % STINT_LAPS === STINT_LAPS - 1 && frac > 0.95
+    const stint = stintOf(i)
+    const inPits = laps % stint === stint - 1 && frac > 0.95
     return {
       id: i,
       is_player: i === PLAYER,
@@ -183,9 +191,9 @@ function fieldAt(t: number): Field {
       in_pits: inPits,
       in_garage: false,
       pit_state: inPits ? 3 : 0,
-      pit_stops: Math.floor(laps / STINT_LAPS),
+      pit_stops: Math.floor(laps / stint),
       penalties: 0,
-      stint_laps: laps % STINT_LAPS,
+      stint_laps: laps % stint,
       finish_status: 0,
       fuel_fraction: null,
       ...trackXZ(frac),
@@ -309,6 +317,23 @@ function envAt(t: number): Env {
   }
 }
 
+/** Every car's laps and stops up to `t`, as the server would have recorded them from the field. */
+function fieldHistoryAt(t: number): FieldHistory {
+  const laps: FieldLap[] = []
+  const stops: FieldStop[] = []
+  CARS.forEach(([driver, cls], i) => {
+    const done = Math.floor(distOf(i, t) / TRACK_LENGTH)
+    const stint = stintOf(i)
+    for (let n = 1; n <= done; n++) {
+      const at = timeAtDist(i, n * TRACK_LENGTH)
+      laps.push({ vehicle_id: i, vehicle: driver, driver, class: cls, lap: n, lap_time: lapTimeOf(i, n, at), pit: n % stint === 0 })
+      // The car is in the pits from 95 % of the lap before; the stop is known once it leaves, at the line.
+      if (n % stint === 0) stops.push({ vehicle_id: i, vehicle: driver, lap: n, pit_in_s: timeAtDist(i, (n - 0.05) * TRACK_LENGTH), pit_out_s: at })
+    }
+  })
+  return { laps, stops }
+}
+
 export function demoSnapshot(raceSeconds: number): Snapshot {
   const t = raceSeconds
   const laps = lapsUntil(t)
@@ -324,6 +349,7 @@ export function demoSnapshot(raceSeconds: number): Snapshot {
     car: carAt(t),
     field: fieldAt(t),
     env: envAt(t),
+    field_history: fieldHistoryAt(t),
   }
 }
 
@@ -338,6 +364,13 @@ export function demoEvents(fromS: number, toS: number): SiteEvent[] {
   }
   if (activeAt(fromS) !== activeAt(toS)) events.push({ t: 'active_driver', name: activeAt(toS).user })
   events.push({ t: 'presence', drivers: presenceAt(toS) })
+  const before = fieldHistoryAt(fromS)
+  const after = fieldHistoryAt(toS)
+  const key = (x: { vehicle_id: number; lap: number }) => `${x.vehicle_id}:${x.lap}`
+  const known = new Set(before.laps.map(key))
+  const knownStops = new Set(before.stops.map(key))
+  for (const l of after.laps) if (!known.has(key(l))) events.push({ t: 'field_lap', ...l })
+  for (const st of after.stops) if (!knownStops.has(key(st))) events.push({ t: 'field_stop', ...st })
   events.push({ t: 'car', ...carAt(toS) }, { t: 'field', ...fieldAt(toS) }, { t: 'env', ...envAt(toS) })
   return events
 }

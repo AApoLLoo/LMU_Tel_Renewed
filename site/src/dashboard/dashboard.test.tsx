@@ -10,7 +10,7 @@ const emptySnapshot: SiteEvent = {
   t: 'snapshot', session: null, laps: [], stints: [],
   averages: { fuel_per_lap: null, ve_per_lap: null, lap_time: null, laps_used: 0 },
   presence: [], active_driver: null, strategy: { version: 0, plan: {}, edited_by: null },
-  chat: [], car: null, field: null, env: null,
+  chat: [], car: null, field: null, env: null, field_history: { laps: [], stops: [] },
 }
 
 function renderShell() {
