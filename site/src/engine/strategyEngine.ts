@@ -5,6 +5,7 @@ import type { StintConfig } from '../strategy/plan'
 import { DEFAULT_LAP_TIME, DEFAULT_STATIONARY_TIME, MAX_STINTS_LOOKAHEAD, PIT_LANE_LOSS } from './constants'
 import { stopSeconds, tyreChange } from './pitStop'
 import type { Driver } from './types'
+import { exitGaps } from './pitWhatIf'
 
 export type StrategySessionMode = 'RACE' | 'QUALIFY' | 'PRACTICE' | 'UNKNOWN'
 
@@ -346,20 +347,8 @@ function calculatePitPrediction(
   myLapTime: number,
 ): PitPrediction | undefined {
 
-  const me = allVehicles.find((v) => v.is_player)
-  if (!me) return undefined
-
-  // Seconds a car is ahead of me in the race (negative = behind). Race distance (laps + lap distance)
-  // is exact, lapped cars included; the gap to the leader is only a fallback without lap distance.
-  const useDistance = trackLength > 0 && myLapTime > 0 && me.lap_distance_m !== null
-  const secondsAhead = (v: FieldVehicle) => useDistance
-    ? (((v.laps ?? 0) - (me.laps ?? 0)) * trackLength + (v.lap_distance_m ?? 0) - (me.lap_distance_m ?? 0)) / trackLength * myLapTime
-    : (me.gap_leader_s ?? 0) - (v.gap_leader_s ?? 0)
-
-  // While I stop, every other car gains the whole pit loss on me.
-  const rivals = allVehicles
-    .filter((v) => v !== me)
-    .map((v) => ({ v, gap: secondsAhead(v) + totalPitLoss, sameClass: v.class === me.class }))
+  const rivals = exitGaps({ vehicles: allVehicles, trackLength, myLapTime, pitLossS: totalPitLoss, lapsFromNow: 0, paceOf: () => null, rivalStopLoss: () => 0 })
+  if (!rivals) return undefined
   const ahead = rivals.filter((r) => r.gap > 0)
   const behind = rivals.filter((r) => r.gap <= 0)
   // Nearest class rivals: the cars that matter for the result.
