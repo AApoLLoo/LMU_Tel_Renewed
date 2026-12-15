@@ -74,3 +74,16 @@ test('gap_series_restarts_when_the_car_ahead_changes', () => {
   expect(h.gapsAhead).toEqual([{ lap: 4, gap: 8 }])
   expect(h.gapsBehind).toEqual([{ lap: 4, gap: 9 }])
 })
+
+test('history_keeps_ten_tyre_samples', () => {
+  let s = base()
+  let h = recordHistory(EMPTY_HISTORY, s)
+  for (let lap = 50; lap < 65; lap++) {
+    s = at(s, { lap })
+    s = { ...s, car: { ...s.car!, tyres: { ...s.car!.tyres, pressure_kpa: [lap, lap, lap, lap] } } }
+    h = recordHistory(h, s)
+  }
+  expect(h.tyres).toHaveLength(10)
+  expect(h.tyres.map((t) => t.lap)).toEqual([55, 56, 57, 58, 59, 60, 61, 62, 63, 64])
+  expect(h.tyres[9]!.pressure).toEqual([64, 64, 64, 64])
+})
