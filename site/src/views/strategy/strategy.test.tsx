@@ -121,7 +121,7 @@ test('tyre_counter_turns_red_over_the_allocation', () => {
   const env = { ...demoSnapshot(4500).env!, tyres_available: 4 }
   setup(4500, { env })
   // Every stint after the first changes 4 tyres by default.
-  const stints = screen.getAllByRole('row', { name: /^Relais / }).length
+  const stints = screen.getAllByRole('row', { name: /^Relais \d+$/ }).length
   const counter = screen.getByTestId('tyre-count')
   expect(counter.textContent).toBe(`Pneus : ${4 * (stints - 1)} / 4`)
   expect(counter.className).toContain('text-neg')
@@ -193,4 +193,33 @@ test('stint_table_shows_driver_change_times', () => {
   for (const name of ['Relais 1', 'Relais 4', 'Relais 6']) {
     expect(within(screen.getByRole('row', { name })).getByText(/^\d\d:\d\d$/)).toBeTruthy()
   }
+})
+
+test('review_lists_each_stint_against_its_frozen_plan', () => {
+  const { store } = setup(10800)
+  const card = within(screen.getByTestId('stint-review'))
+  const rows = card.getAllByRole('row', { name: /^Relais \d+ : prévu contre réel/ })
+  expect(rows).toHaveLength(store.getState().stints.length)
+  expect(rows.filter((r) => r.textContent!.includes('en cours'))).toHaveLength(1)
+  // The demo plan is a touch optimistic: every finished stint shows what its pace cost.
+  expect(rows[0]!.textContent).toMatch(/[+−]\d+\.\d s\/tour/)
+  expect(rows[0]!.textContent).toMatch(/[+−]\d+ s$/)
+  expect(card.getByText(/^Bilan des relais finis/).textContent).toMatch(/[+−]\d+ s/)
+})
+
+test('review_row_unfolds_its_laps', () => {
+  setup(10800)
+  const card = within(screen.getByTestId('stint-review'))
+  expect(card.queryByRole('table', { name: 'Tours du relais 1' })).toBeNull()
+  fireEvent.click(card.getAllByRole('row', { name: /^Relais 1 : prévu contre réel/ })[0]!)
+  const laps = within(card.getByRole('table', { name: 'Tours du relais 1' }))
+  expect(laps.getAllByRole('row').length).toBeGreaterThan(5)
+})
+
+test('review_without_frozen_plan_says_so', () => {
+  const snap = demoSnapshot(10800)
+  setup(10800, { strategy: { version: 1, plan: { schema: 1 }, edited_by: null } })
+  const card = within(screen.getByTestId('stint-review'))
+  expect(card.getAllByText('pas de plan figé').length).toBe(snap.stints.length)
+  expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
 })

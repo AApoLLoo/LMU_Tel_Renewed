@@ -2,7 +2,8 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
-import { DashboardContext, type DashboardValue } from './context'
+import { useFreezePlan } from '../strategy/useFreezePlan'
+import { DashboardContext, useDashboard, type DashboardValue } from './context'
 import { Header } from './Header'
 
 // Each view's code loads when its tab is first opened.
@@ -43,6 +44,13 @@ function Notice({ value }: { value: DashboardValue }) {
   )
 }
 
+/** Freezes each stint's plan as it starts, whichever tab is open. */
+function PlanFreezer() {
+  const { store, members, editStrategy } = useDashboard()
+  useFreezePlan(store, editStrategy, members)
+  return null
+}
+
 export function DashboardShell({ value, actions }: { value: DashboardValue; actions?: ReactNode }) {
   const [prefs, setPrefs] = usePrefs()
   const View = VIEWS[prefs.tab]
@@ -57,6 +65,7 @@ export function DashboardShell({ value, actions }: { value: DashboardValue; acti
         </main>
       </div>
       <Notice value={value} />
+      <PlanFreezer />
     </DashboardContext.Provider>
   )
 }

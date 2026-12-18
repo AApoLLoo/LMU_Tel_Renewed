@@ -22,6 +22,18 @@ export interface RaceSettings {
   drive_max_s: number
 }
 
+/** What the plan expected of a stint when it started: the reference its actual run is judged against. */
+export interface FrozenStint {
+  driver: string
+  laps: number
+  lapTime: number
+  fuelPerLap: number
+  /** Virtual energy per lap, in %; 0 without it. */
+  vePerLap: number
+  /** The stop that ends the stint, as planned; null when its time was unknown. */
+  stopS: number | null
+}
+
 export interface RacePlan {
   schema: 1
   race: RaceSettings
@@ -30,6 +42,8 @@ export interface RacePlan {
   stints: Record<string, StintConfig>
   /** Keyed by stint index. */
   notes: Record<string, string>
+  /** Frozen stints of one session, keyed by stint index; another session starts over. */
+  frozen: { session: string; stints: Record<string, FrozenStint> }
 }
 
 export const DEFAULT_PLAN: RacePlan = {
@@ -38,6 +52,7 @@ export const DEFAULT_PLAN: RacePlan = {
   drivers: {},
   stints: {},
   notes: {},
+  frozen: { session: '', stints: {} },
 }
 
 type Obj = Record<string, unknown>
@@ -66,6 +81,12 @@ function parseStint(v: unknown): StintConfig | undefined {
   return s
 }
 
+function parseFrozen(v: unknown): FrozenStint | undefined {
+  if (!isObj(v) || typeof v.driver !== 'string' || !num(v.laps) || !num(v.lapTime) || !num(v.fuelPerLap) || !num(v.vePerLap)) return undefined
+  if (v.stopS !== null && !num(v.stopS)) return undefined
+  return { driver: v.driver, laps: v.laps, lapTime: v.lapTime, fuelPerLap: v.fuelPerLap, vePerLap: v.vePerLap, stopS: v.stopS }
+}
+
 export function parsePlan(raw: unknown): RacePlan {
   const p = isObj(raw) ? raw : {}
   const r = isObj(p.race) ? p.race : {}
@@ -80,6 +101,9 @@ export function parsePlan(raw: unknown): RacePlan {
     drivers: record(p.drivers, (v) => (isObj(v) && typeof v.color === 'string' ? { color: v.color } : undefined)),
     stints: record(p.stints, parseStint),
     notes: record(p.notes, (v) => (typeof v === 'string' ? v : undefined)),
+    frozen: isObj(p.frozen) && typeof p.frozen.session === 'string'
+      ? { session: p.frozen.session, stints: record(p.frozen.stints, parseFrozen) }
+      : { session: '', stints: {} },
   }
 }
 
@@ -93,6 +117,11 @@ export const setStint = (plan: RacePlan, index: number, patch: Partial<StintConf
 /** Ends the stint being driven on the current lap: the car boxes this lap. */
 export const boxThisLap = (plan: RacePlan, current: { id: number; startLap: number }, currentLap: number): RacePlan =>
   setStint(plan, current.id, { laps: currentLap - current.startLap + 1 })
+
+export const freezeStint = (plan: RacePlan, session: string, index: number, f: FrozenStint): RacePlan => ({
+  ...plan,
+  frozen: { session, stints: { ...(plan.frozen.session === session ? plan.frozen.stints : {}), [index]: f } },
+})
 
 export const setDriverColor = (plan: RacePlan, user: string, color: string): RacePlan => ({
   ...plan,

@@ -62,3 +62,14 @@ test('rapid_edits_queue_until_echo', () => {
   expect(send.mock.calls[1]![0]).toBe(4)
   expect(send.mock.calls[1]![1].race).toMatchObject({ tank_l: 100, pit_time_s: 70 })
 })
+
+test('apply_keeps_undo_and_skips_an_unchanged_plan', () => {
+  const { send, hook, echo } = setup()
+  act(() => hook.result.current.apply((p) => setRace(p, { tank_l: 100 })))
+  expect(send).toHaveBeenCalledTimes(1)
+  // Written for the team, not a gesture of this screen: nothing to undo.
+  expect(hook.result.current.canUndo).toBe(false)
+  echo(4, send.mock.calls[0]![1])
+  act(() => hook.result.current.apply((p) => p))
+  expect(send).toHaveBeenCalledTimes(1)
+})

@@ -5,6 +5,7 @@ import { calculateDriveTime } from '../engine/driveTime'
 import { driveInputs, raceSettings, strategyInputs } from '../engine/inputs'
 import { tyresUsed } from '../engine/pitStop'
 import { clockAtLap, hhmm, intoLapSeconds, stintBounds } from '../engine/stintTimes'
+import { reviewStints } from '../engine/stintReview'
 import { calculateStrategy, type Stint } from '../engine/strategyEngine'
 import { useSampled } from '../live/useLive'
 import { useStintShortcuts } from '../strategy/useStintShortcuts'
@@ -16,6 +17,7 @@ import { Kbd } from '../ui/Kbd'
 import { DriveTimeCard } from './strategy/AlertCards'
 import { FuelCalculator } from './strategy/FuelCalculator'
 import { RaceSettings } from './strategy/RaceSettings'
+import { StintReview } from './strategy/StintReview'
 import { StintTable } from './strategy/StintTable'
 
 export default function StintsView() {
@@ -84,6 +86,7 @@ export default function StintsView() {
           </p>
           <StintTable stints={data.stints} drivers={drivers} showEnergy={showEnergy} selected={selected} onSelect={setSelected} edit={edit} changeAt={changeAt} />
         </Card>
+        <StintReview reviews={reviewStints({ runs: state.stints, laps: state.laps, plan, session: state.session?.session_id ?? null, currentIndex: input.currentStint })} />
         <FuelCalculator state={state} plan={plan} />
       </div>
       <div className="flex flex-col gap-4 xl:w-80 xl:shrink-0">

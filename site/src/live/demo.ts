@@ -65,6 +65,14 @@ export const DEMO_PLAN: RacePlan = {
   drivers: Object.fromEntries(DRIVERS.map((d) => [d.user, { color: d.color }])),
   stints: {},
   notes: {},
+  // What the plan expected of each stint when it started: a touch optimistic, as plans are.
+  frozen: {
+    session: SESSION_ID,
+    stints: Object.fromEntries(Array.from({ length: Math.ceil(RACE_SECONDS / (CARS[PLAYER]![2] * STINT_LAPS)) }, (_, i) => [i, {
+      driver: DRIVERS[i % DRIVERS.length]!.user, laps: STINT_LAPS, lapTime: CARS[PLAYER]![2] - 0.2,
+      fuelPerLap: 3.0, vePerLap: 7.6, stopS: PIT_TIME - 2,
+    }])),
+  },
 }
 
 // Deterministic lap-to-lap variation, so a given time always gives the same events.

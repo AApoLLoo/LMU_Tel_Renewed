@@ -42,6 +42,8 @@ export function createStrategyEditor(store: LiveStore, send: (baseVersion: numbe
       return
     }
     const next = g.fn(view.plan)
+    // Nothing changed (a queued write someone already made): no new version.
+    if (stableJson(next) === stableJson(view.plan)) return
     if (g.record) undoStack = [...undoStack, view.plan].slice(-UNDO_DEPTH)
     inFlight = stableJson(next)
     changed()
@@ -79,6 +81,8 @@ export function createStrategyEditor(store: LiveStore, send: (baseVersion: numbe
       }
     },
     edit: (fn: (p: RacePlan) => RacePlan) => submit({ fn, record: true }),
+    /** A write for the team rather than a gesture of this screen: undo does not hold it. */
+    apply: (fn: (p: RacePlan) => RacePlan) => submit({ fn, record: false }),
     undo() {
       const previous = undoStack[undoStack.length - 1]
       if (!previous) return
@@ -92,5 +96,5 @@ export function createStrategyEditor(store: LiveStore, send: (baseVersion: numbe
 export function useStrategy(store: LiveStore, send: (baseVersion: number, plan: RacePlan) => void) {
   const editor = useMemo(() => createStrategyEditor(store, send), [store, send])
   const view = useSyncExternalStore(editor.subscribe, editor.getState)
-  return { ...view, edit: editor.edit, undo: editor.undo }
+  return { ...view, edit: editor.edit, undo: editor.undo, apply: editor.apply }
 }
