@@ -1,8 +1,19 @@
 import { createContext, useContext } from 'react'
+import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
-import type { TeamRole } from '../protocol'
+import type { LapUpload, TeamRole } from '../protocol'
 import type { RacePlan } from '../strategy/plan'
 import type { TrackPoint } from '../views/map/track'
+
+export interface TraceSession { id: string; kind: string; track: string; started_at_ms: number; laps: number }
+
+/** Where recorded lap traces come from: the server, or the demo's. */
+export interface TraceSource {
+  /** The team's sessions, newest first. */
+  sessions: () => Promise<TraceSession[]>
+  laps: (sessionId: string) => Promise<LapSummary[]>
+  lap: (sessionId: string, lap: number) => Promise<LapUpload>
+}
 
 export interface DashboardValue {
   store: LiveStore
@@ -13,6 +24,7 @@ export interface DashboardValue {
   editStrategy: (baseVersion: number, plan: RacePlan) => void
   /** The circuit outline for a session (a recorded lap, or the demo's); null when there is none yet. */
   loadTrack?: (sessionId: string) => Promise<TrackPoint[] | null>
+  traces?: TraceSource
 }
 
 export const DashboardContext = createContext<DashboardValue | null>(null)

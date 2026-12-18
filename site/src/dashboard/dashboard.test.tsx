@@ -50,9 +50,9 @@ test('dashboard_waiting_states', async () => {
   expect(text).toContain('Connecté · aucun bridge')
 })
 
-test('six_tabs_in_order', async () => {
+test('seven_tabs_in_order', async () => {
   renderShell()
   await screen.findByRole('tablist')
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Muret', 'Relais', 'Classement', 'Analyse', 'Direction de course', 'Carte'])
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Muret', 'Relais', 'Classement', 'Analyse', 'Traces', 'Direction de course', 'Carte'])
   expect(screen.queryByTestId('driver-column')).toBeNull()
 })

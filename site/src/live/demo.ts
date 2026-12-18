@@ -3,9 +3,10 @@
 // site's demoRace.ts. Strategy edits stay local to the browser.
 import type {
   FieldHistory, FieldLap, FieldStop,
-  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, PresenceEntry, SiteEvent, Snapshot, Stint,
+  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PresenceEntry, SiteEvent, Snapshot, Stint,
 } from '../protocol'
 import type { Lineup, Member } from '../api/client'
+import type { TraceSource } from '../dashboard/context'
 import type { LiveStore } from './store'
 import type { RacePlan } from '../strategy/plan'
 
@@ -409,4 +410,77 @@ export function startDemo(store: LiveStore, speed = 5): { stop(): void; editStra
 /** The demo circuit's positions along one lap, as the map would get from a recorded lap. */
 export function demoTrack(): { x: number; z: number; d: number }[] {
   return Array.from({ length: 540 }, (_, i) => ({ ...trackXZ(i / 540), d: (i / 540) * TRACK_LENGTH }))
+}
+
+// Recorded lap traces for the Traces tab: six corners, each driver with his own habits, and a touch of lap-to-lap noise.
+/** [where on the lap, 0–1; slowest speed in km/h] */
+const DEMO_CORNERS: [number, number][] = [[0.1, 95], [0.27, 160], [0.4, 70], [0.58, 125], [0.75, 185], [0.9, 105]]
+const TRACE_STEP_M = 5
+const TOP_SPEED_KMH = 300
+const BRAKE_MS2 = 28
+const ACCEL_MS2 = 7
+const APEX_M = 30
+
+/** Lap trace of the player's car: braking down to each corner, a short apex, then accelerating out, capped at top speed. */
+export function demoLapTrace(lap: number, driver: string): LapSample[] {
+  const who = Math.max(0, DRIVERS.findIndex((d) => d.user === driver))
+  // Each driver brakes a few metres earlier in some corners and carries less speed in others; each lap gets one corner wrong.
+  const slip = lap % DEMO_CORNERS.length
+  const corners = DEMO_CORNERS.map(([at, min], k) => ({
+    at: at * TRACK_LENGTH,
+    early: ((who + k) % 3) * 6 + Math.abs(noise(lap * 7 + k)) * 6 + (k === slip ? 20 : 0),
+    min: (min - ((who * 2 + k) % 4) * 1.5 + noise(lap * 3 + k) * 2 - (k === slip ? 7 : 0)) / 3.6,
+    late: k === slip ? 25 : 0,
+  }))
+  const top = TOP_SPEED_KMH / 3.6
+  const out: LapSample[] = []
+  for (let d = 0; d <= TRACK_LENGTH; d += TRACE_STEP_M) {
+    let v = top
+    let braking = false
+    let apex = false
+    for (const c of corners) {
+      const end = c.at - c.early
+      const before = end - d
+      const after = d - (c.at + APEX_M + c.late)
+      const w = before >= 0 ? Math.sqrt(c.min ** 2 + 2 * BRAKE_MS2 * before) : after >= 0 ? Math.sqrt(c.min ** 2 + 2 * ACCEL_MS2 * after) : c.min
+      if (w < v) {
+        v = w
+        braking = before >= 0
+        apex = before < 0 && after < 0
+      }
+    }
+    const kmh = v * 3.6
+    const near = corners.some((c) => Math.abs(d - c.at) < 120)
+    out.push({
+      distance_m: d, speed_kmh: kmh, ...trackXZ(d / TRACK_LENGTH),
+      throttle: braking ? 0 : apex ? 0.35 : 1, brake: braking && kmh < TOP_SPEED_KMH - 1 ? 1 : 0,
+      throttle_raw: 0, brake_raw: 0, clutch_raw: 0, steering: near ? 0.45 : 0.02,
+      gear: Math.min(7, Math.max(1, Math.ceil(kmh / 45))), rpm: 6000 + (kmh % 45) * 60,
+      fuel_l: 0, ve_fraction: null, tyre_wear: [1, 1, 1, 1], drag: 0, downforce_front: 0, downforce_rear: 0,
+      suspension_deflection: [0, 0, 0, 0], ride_height: [0, 0, 0, 0], suspension_force: [0, 0, 0, 0], brake_temp_c: [0, 0, 0, 0],
+      brake_pressure: [0, 0, 0, 0], lateral_force: [0, 0, 0, 0], longitudinal_force: [0, 0, 0, 0], tyre_load: [0, 0, 0, 0],
+      tyre_carcass_c: [0, 0, 0, 0], tyre_inner_layer_c: [0, 0, 0, 0],
+    })
+  }
+  return out
+}
+
+/** The demo's recorded laps, read from what the store holds now: every timed lap has its trace. */
+export function demoTraces(store: LiveStore): TraceSource {
+  const recorded = () => store.getState().laps.filter((l) => l.lap_time !== null && l.lap_time > 0)
+  return {
+    sessions: () => Promise.resolve([{ id: SESSION_ID, kind: 'race', track: TRACK_NAME, started_at_ms: 0, laps: recorded().length }]),
+    laps: () => Promise.resolve(recorded().map((l) => ({
+      lap: l.lap, driver_name: l.driver, lap_time: l.lap_time, invalidated: l.invalidated,
+      avg_speed_kmh: (TRACK_LENGTH / l.lap_time!) * 3.6, sample_count: TRACK_LENGTH / TRACE_STEP_M + 1, has_samples: true,
+    }))),
+    lap: (_session, n) => {
+      const l = recorded().find((x) => x.lap === n)
+      if (!l) return Promise.reject(new Error(`Tour ${n} inconnu`))
+      return Promise.resolve({
+        session_id: SESSION_ID, lap: n, driver_name: l.driver, lap_time: l.lap_time, invalidated: l.invalidated,
+        avg_speed_kmh: (TRACK_LENGTH / l.lap_time!) * 3.6, samples: demoLapTrace(n, l.driver),
+      })
+    },
+  }
 }

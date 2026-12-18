@@ -69,6 +69,7 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     setRole: (id: string, username: string, role: TeamRole) => call<{ ok: true }>('PATCH', member(id, username), { role }),
     removeMember: (id: string, username: string) => call<{ ok: true }>('DELETE', member(id, username)),
     deleteTeam: (id: string) => call<{ ok: true }>('DELETE', team(id)),
+    sessions: (teamId: string) => call<{ id: string; kind: string; track: string; started_at_ms: number; laps: number }[]>('GET', `${team(teamId)}/sessions`),
     sessionLaps: (sessionId: string) => call<LapSummary[]>('GET', `${session(sessionId)}/laps`),
     lap: (sessionId: string, lap: number) => call<LapUpload>('GET', `${session(sessionId)}/laps/${lap}`),
     /** The circuit's outline kept by the server for this session's track; empty when none is known yet. */
