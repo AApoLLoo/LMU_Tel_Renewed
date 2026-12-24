@@ -1,9 +1,16 @@
-import { api, ApiError } from './client'
+import { api, ApiError, serverUrl } from './client'
 import { mockFetch } from '../test/fetch'
 
 const base = 'http://server.test'
 
 afterEach(() => vi.unstubAllGlobals())
+
+test('server_address_of_each_build', () => {
+  const page = 'http://127.0.0.1:47800'
+  expect(serverUrl(undefined, page)).toBe('http://127.0.0.1:8080')
+  expect(serverUrl('https://api.exemple.fr/', page)).toBe('https://api.exemple.fr')
+  expect(serverUrl('same-origin', page)).toBe(page)
+})
 
 test('sends_bearer_and_parses', async () => {
   const calls = mockFetch(() => [200, [{ id: 'fbt', myRole: 'leader' }]])

@@ -14,6 +14,7 @@ Toutes passent par l'environnement, jamais par un fichier du dépôt. Modèle co
 | `FBT_DB` | oui | | fichier de la base SQLite, créé au premier démarrage |
 | `JWT_SECRET` | oui | | signe les jetons de connexion, 32 caractères minimum |
 | `SITE_ORIGIN` | oui | | origine exacte du site (CORS et contrôle de `/ws/site`) |
+| `FBT_SITE_DIR` | non | | dossier du site construit (`npm run build:app`), servi à la même adresse que l'API |
 | `LISTEN_ADDR` | non | `127.0.0.1:8080` | adresse d'écoute |
 | `PROXY_MODE` | non | `direct` | `direct`, `cloudflare-tunnel` ou `cloudflare-proxy` |
 | `CLOUDFLARE_IP_RANGES` | non | liste intégrée | plages Cloudflare, mode `cloudflare-proxy` seulement |

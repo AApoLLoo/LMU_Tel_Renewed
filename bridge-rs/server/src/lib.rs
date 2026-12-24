@@ -11,6 +11,7 @@ pub mod hub;
 pub mod retention;
 pub mod http;
 pub mod session_id;
+pub mod site_files;
 pub mod teams;
 pub mod ws;
 
@@ -52,7 +53,7 @@ pub fn router(state: AppState) -> Router {
         .allow_origin(AllowOrigin::list([origin]))
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
-    Router::new()
+    let api = Router::new()
         .route("/health", get(health))
         .merge(http::accounts::routes())
         .merge(http::teams::routes())
@@ -60,9 +61,12 @@ pub fn router(state: AppState) -> Router {
         .route("/ws/bridge", get(ws::bridge::handler))
         .route("/ws/site", get(ws::site::handler))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
-        .merge(http::laps::upload_routes())
-        .layer(cors)
-        .with_state(state)
+        .merge(http::laps::upload_routes());
+    let all = match &state.config.site_dir {
+        Some(dir) => site_files::with_site(api, dir, &state.config.site_origin),
+        None => api,
+    };
+    all.layer(cors).with_state(state)
 }
 
 /// Connects to the database, binds `listen_addr` and serves in a background task.

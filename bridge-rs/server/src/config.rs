@@ -23,6 +23,8 @@ pub struct Config {
     pub db_path: PathBuf,
     pub jwt_secret: Vec<u8>,
     pub site_origin: String,
+    /// The built site, served beside the API; `None` when the site is hosted elsewhere.
+    pub site_dir: Option<PathBuf>,
     pub listen_addr: SocketAddr,
     pub proxy_mode: ProxyMode,
     pub cloudflare_ranges: Vec<IpNet>,
@@ -85,6 +87,7 @@ impl Config {
             db_path: required("FBT_DB")?.into(),
             jwt_secret,
             site_origin: required("SITE_ORIGIN")?.trim_end_matches('/').to_string(),
+            site_dir: get("FBT_SITE_DIR").map(PathBuf::from),
             listen_addr,
             proxy_mode,
             cloudflare_ranges,

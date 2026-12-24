@@ -1,7 +1,12 @@
 // REST client for the team server (accounts, teams, recorded laps).
 import type { LapUpload, TeamRole } from '../protocol'
 
-export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL ?? 'http://127.0.0.1:8080').replace(/\/+$/, '')
+/** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
+export function serverUrl(setting: string | undefined, pageOrigin: string): string {
+  return setting === 'same-origin' ? pageOrigin : (setting ?? 'http://127.0.0.1:8080').replace(/\/+$/, '')
+}
+
+export const SERVER_URL = serverUrl(import.meta.env.VITE_SERVER_URL, window.location.origin)
 
 export class ApiError extends Error {
   constructor(
