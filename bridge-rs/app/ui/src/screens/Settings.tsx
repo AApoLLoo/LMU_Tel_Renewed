@@ -65,14 +65,14 @@ export default function Settings({ boot, update, onChanged, onInstall, onChangeT
       <div className="flex flex-1 flex-col gap-4 p-4">
         <section>
           <h3 className="mb-2 ml-1 text-xs text-fg-3">Données</h3>
-          <div className="divide-y divide-line rounded-xl border border-line bg-ink-card">
+          <div className="divide-y divide-line rounded-[14px] border border-line bg-ink-card">
             <Switch label="Enregistrer mes tours" help="Pour l'analyse du rythme et de l'usure sur le site" on={recordLaps} onToggle={toggleRecord} />
             <Switch label="Journal détaillé" help="À activer si on te le demande pour un bug" on={debug} onToggle={toggleDebug} />
           </div>
         </section>
         <section>
           <h3 className="mb-2 ml-1 text-xs text-fg-3">Équipe</h3>
-          <button onClick={onChangeTeam} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-xl border border-line bg-ink-card px-4 text-left hover:bg-ink-raised">
+          <button onClick={onChangeTeam} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-[14px] border border-line bg-ink-card px-4 text-left hover:bg-ink-raised">
             <span className="flex-1">{boot.team?.[1] ?? "Aucune"}</span>
             <span className="text-fg-2">Changer</span>
             <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
@@ -103,7 +103,7 @@ export default function Settings({ boot, update, onChanged, onInstall, onChangeT
           </div>
         </details>
         {error && (
-          <p role="alert" className="rounded-lg border border-neg/30 bg-neg/12 px-3 py-2 text-xs">
+          <p role="alert" className="rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs">
             {error}
           </p>
         )}

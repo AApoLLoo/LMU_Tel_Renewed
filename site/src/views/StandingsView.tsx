@@ -26,28 +26,28 @@ function Row({ v, bestOverall, classBest }: { v: FieldVehicle; bestOverall: numb
   return (
     <tr
       aria-current={v.is_player ? 'true' : undefined}
-      className={`border-b border-white/5 ${v.is_player ? 'border-l-4 border-l-blue-400 bg-blue-500/20 font-bold text-white' : 'text-slate-200'}`}
+      className={`border-b border-line ${v.is_player ? 'bg-us/15 font-bold text-fg-1' : 'text-fg-1'}`}
     >
       <td className="px-2 py-1.5 text-right">{v.position ?? WAITING}</td>
-      <td className="px-2 py-1.5 text-right text-slate-300">{v.class_position ?? WAITING}</td>
+      <td className="px-2 py-1.5 text-right text-fg-2">{v.class_position ?? WAITING}</td>
       <td className="px-2 py-1.5"><ClassTag k={k} /></td>
       <td className="max-w-48 truncate px-2 py-1.5 font-sans">
         {v.driver}
-        {v.vehicle !== v.driver && <span className="ml-2 text-xs text-slate-400">{v.vehicle}</span>}
-        {v.in_garage ? <span className="ml-2 rounded bg-slate-700 px-1 text-xs font-bold">GARAGE</span>
-          : v.in_pits && <span className="ml-2 rounded bg-amber-600 px-1 text-xs font-bold text-black">STAND</span>}
-        {FINISH[v.finish_status] && <span className="ml-2 text-xs text-slate-400">{FINISH[v.finish_status]}</span>}
+        {v.vehicle !== v.driver && <span className="ml-2 text-xs text-fg-3">{v.vehicle}</span>}
+        {v.in_garage ? <span className="ml-2 rounded bg-ink-raised px-1 text-xs font-bold">Garage</span>
+          : v.in_pits && <span className="ml-2 rounded bg-flag px-1 text-xs font-bold text-black">Stand</span>}
+        {FINISH[v.finish_status] && <span className="ml-2 text-xs text-fg-3">{FINISH[v.finish_status]}</span>}
       </td>
       <td className="px-2 py-1.5 text-right">{v.laps ?? WAITING}</td>
       <td className="px-2 py-1.5 text-right">{gapText(v.gap_leader_s, v.laps_behind_leader)}</td>
       <td className="px-2 py-1.5 text-right">{gapText(v.gap_next_s, v.laps_behind_next)}</td>
       <td className="px-2 py-1.5 text-right">{lapTime(v.last_lap_s)}</td>
       {(v.last_sectors_s ?? [null, null, null]).map((t, i) => (
-        <td key={i} className={`px-2 py-1.5 text-right ${t !== null && t === classBest[i] ? 'text-emerald-300' : ''}`}>{sectorTime(t)}</td>
+        <td key={i} className={`px-2 py-1.5 text-right ${t !== null && t === classBest[i] ? 'text-pos' : ''}`}>{sectorTime(t)}</td>
       ))}
-      <td className={`px-2 py-1.5 text-right ${best ? 'text-fuchsia-300' : ''}`}>{lapTime(v.best_lap_s)}</td>
+      <td className={`px-2 py-1.5 text-right ${best ? 'text-best' : ''}`}>{lapTime(v.best_lap_s)}</td>
       <td className="px-2 py-1.5 text-right">{v.pit_stops}</td>
-      <td className={`px-2 py-1.5 text-right ${v.penalties > 0 ? 'text-red-300' : ''}`}>{v.penalties}</td>
+      <td className={`px-2 py-1.5 text-right ${v.penalties > 0 ? 'text-neg' : ''}`}>{v.penalties}</td>
       {/* Fuel is only known for our own car. */}
       <td className="px-2 py-1.5 text-right">{v.is_player ? fraction(v.fuel_fraction) : ''}</td>
     </tr>
@@ -58,7 +58,7 @@ export default function StandingsView() {
   const { store } = useDashboard()
   const field = useLive(store, (s) => s.field)
   const [prefs, setPrefs] = usePrefs()
-  if (!field) return <Card title="Live"><p className="text-sm text-slate-300">en attente du classement : il arrive avec les données du bridge.</p></Card>
+  if (!field) return <Card title="Classement"><p className="text-sm text-fg-2">en attente du classement : il arrive avec les données du bridge.</p></Card>
 
   const classes = raceClasses(field.vehicles)
   const filter = prefs.classFilter.filter((c) => classes.some((k) => k.id === c))
@@ -75,11 +75,11 @@ export default function StandingsView() {
     classBest.set(carClass(v.class).id, best)
   }
   const toggle = (k: string) => setPrefs({ classFilter: filter.includes(k) ? filter.filter((c) => c !== k) : [...filter, k] })
-  const chip = (on: boolean) => `min-h-9 rounded-lg border px-3 text-sm font-bold ${on ? 'border-blue-400 bg-blue-600 text-white' : 'border-slate-600 text-slate-200 hover:bg-white/10'}`
+  const chip = (on: boolean) => `min-h-9 rounded-md px-3 text-sm transition-colors duration-150 ${on ? 'bg-ink-hover text-fg-1' : 'text-fg-2 hover:text-fg-1'}`
 
   return (
     <Card>
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div role="group" aria-label="Classes" className="mb-3 inline-flex flex-wrap gap-1 rounded-[10px] bg-ink-bg p-1">
         <button type="button" aria-pressed={!filter.length} className={chip(!filter.length)} onClick={() => setPrefs({ classFilter: [] })}>Toutes</button>
         {classes.map((k) => (
           <button key={k.id} type="button" aria-pressed={filter.includes(k.id)} className={chip(filter.includes(k.id))} onClick={() => toggle(k.id)}>{k.label}</button>
@@ -87,7 +87,7 @@ export default function StandingsView() {
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse font-mono text-sm tabular-nums">
-          <thead className="border-b border-white/10 text-xs text-slate-300">
+          <thead className="border-b border-line text-xs text-fg-2">
             <tr>
               <th className="px-2 py-1 text-right">Pos</th>
               <th className="px-2 py-1 text-right" title="Position dans la classe">Cl.</th>
@@ -109,7 +109,7 @@ export default function StandingsView() {
           <tbody>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} classBest={classBest.get(carClass(v.class).id)!} />)}</tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-slate-400">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement.</p>
+      <p className="mt-2 text-xs text-fg-3">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement.</p>
     </Card>
   )
 }

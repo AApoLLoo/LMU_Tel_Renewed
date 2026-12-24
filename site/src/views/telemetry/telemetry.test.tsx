@@ -71,8 +71,8 @@ test('tyre_temperature_green_near_optimal', () => {
   const car = { ...demoSnapshot(4500).car! }
   car.tyres = { ...car.tyres, surface_c: [70, 89, 86, 85], optimal_c: [75, 75, 75, 75] }
   setup({ car })
-  expect(within(screen.getByTestId('tyre-0')).getByText('70 °C').className).toContain('text-emerald-300')
-  expect(within(screen.getByTestId('tyre-1')).getByText('89 °C').className).toContain('text-red-400')
+  expect(within(screen.getByTestId('tyre-0')).getByText('70 °C').className).toContain('text-pos')
+  expect(within(screen.getByTestId('tyre-1')).getByText('89 °C').className).toContain('text-neg')
 })
 
 /** The demo car as a combustion-only car of `cls`: no electric motor, and no energy unless the class runs on it. */

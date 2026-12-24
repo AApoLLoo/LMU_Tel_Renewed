@@ -65,7 +65,7 @@ export function StintReview({ reviews }: { reviews: Review[] }) {
         {reviews.length ? (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-white/10 text-xs text-fg-3">
+              <thead className="border-b border-line text-xs text-fg-3">
                 <tr>
                   <th className="p-2 font-normal">#</th>
                   <th className="p-2 font-normal">Pilote</th>
@@ -86,11 +86,11 @@ export function StintReview({ reviews }: { reviews: Review[] }) {
                   return (
                     <Fragment key={r.index}>
                       <tr aria-label={`Relais ${n} : prévu contre réel`} aria-expanded={open === r.index} onClick={() => setOpen(open === r.index ? null : r.index)}
-                        className={`cursor-pointer border-b border-white/5 align-top hover:bg-white/5 ${r.running ? 'bg-blue-500/10' : ''}`}>
+                        className={`cursor-pointer border-b border-line align-top hover:bg-ink-raised ${r.running ? 'bg-us/10' : ''}`}>
                         <td className="p-2 font-mono font-bold">{n}</td>
                         <td className="p-2">
                           <div className="font-medium">{r.driver}</div>
-                          {r.running && <div className="text-[11px] text-blue-300">en cours</div>}
+                          {r.running && <div className="text-[11px] text-us">en cours</div>}
                           {!p && <div className="text-[11px] text-fg-3">pas de plan figé</div>}
                           {p && p.driver !== r.driver && <div className="text-[11px] text-flag">prévu {p.driver}</div>}
                         </td>
@@ -111,7 +111,7 @@ export function StintReview({ reviews }: { reviews: Review[] }) {
                         <td className={`p-2 text-right font-mono font-bold ${r.balanceS === null ? 'text-fg-3' : tone(r.balanceS)}`}>{r.balanceS === null ? WAITING : `${signed(r.balanceS, 0)} s`}</td>
                       </tr>
                       {open === r.index && (
-                        <tr className="border-b border-white/5 bg-ink-raised/40">
+                        <tr className="border-b border-line bg-ink-raised/40">
                           <td colSpan={columns} className="p-2"><Laps review={r} /></td>
                         </tr>
                       )}

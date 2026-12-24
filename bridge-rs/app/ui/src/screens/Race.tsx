@@ -20,7 +20,7 @@ const LINK_TEXT: Record<Link["tone"], string> = { ok: "text-pos", error: "text-n
 function Node({ code, label, us = false, dim = false }: { code: string; label: string; us?: boolean; dim?: boolean }) {
   return (
     <div className={`flex w-[76px] flex-col items-center gap-1 text-center text-xs text-fg-2 ${dim ? "opacity-50" : ""}`}>
-      <b className={`grid h-8 w-8 place-items-center rounded-lg border bg-ink-raised font-mono text-[11px] font-medium ${us ? "border-fbt text-fbt" : "border-line text-fg-1"}`}>{code}</b>
+      <b className={`grid h-8 w-8 place-items-center rounded-[9px] border bg-ink-raised font-mono text-[11px] font-medium ${us ? "border-fbt text-fbt" : "border-line text-fg-1"}`}>{code}</b>
       {label}
     </div>
   );
@@ -52,7 +52,7 @@ export default function Race({ state: s, onRelogin }: { state: UiState; onRelogi
   const klass = s.class_name ? `${s.class_name} P${s.class_position ?? "—"}` : null;
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">
-      <section className={`rounded-xl border p-4 ${PANEL[st.tone]}`}>
+      <section className={`rounded-[14px] border p-4 ${PANEL[st.tone]}`}>
         <div className="flex items-center gap-2">
           <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[st.tone]}`} aria-hidden />
           <h2 className="text-[17px] leading-6 font-medium">{st.title}</h2>
@@ -73,10 +73,10 @@ export default function Race({ state: s, onRelogin }: { state: UiState; onRelogi
       </section>
 
       {cut && s.laps_pending > 0 && (
-        <p className="rounded-xl border border-line bg-ink-card p-4 text-[15px] leading-6">{`${s.laps_pending} ${kept(s.laps_pending)}`}</p>
+        <p className="rounded-[14px] border border-line bg-ink-card p-4 text-[15px] leading-6">{`${s.laps_pending} ${kept(s.laps_pending)}`}</p>
       )}
 
-      <section className={`rounded-xl border border-line bg-ink-card p-4 ${cut ? "opacity-55" : ""}`}>
+      <section className={`rounded-[14px] border border-line bg-ink-card p-4 ${cut ? "opacity-55" : ""}`}>
         <div className="grid grid-cols-3 gap-x-3 gap-y-4">
           <div>
             <div className="text-xs text-fg-3">Position</div>

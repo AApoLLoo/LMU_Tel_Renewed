@@ -20,7 +20,7 @@ export function GapsCard({ wall }: { wall: WallData }) {
     <section data-testid="gaps" className="border-t border-line pt-4 text-sm">
       {ahead && cls ? (
         <div className="flex justify-between gap-2">
-          <span className="text-xs text-fg-3">Devant : <span className="rounded px-1 text-[11px] font-medium text-white" style={{ backgroundColor: cls.color }}>{cls.label}</span> {ahead.vehicle}</span>
+          <span className="text-xs text-fg-3">Devant : <span className="rounded px-1 text-[11px] font-medium text-fg-1" style={{ backgroundColor: cls.color }}>{cls.label}</span> {ahead.vehicle}</span>
           <span className="whitespace-nowrap font-mono font-bold">{me?.gap_next_s == null ? WAITING : `+${s1(me.gap_next_s)}`}</span>
         </div>
       ) : <div className="text-xs text-fg-3">Devant : personne, on est en tête</div>}

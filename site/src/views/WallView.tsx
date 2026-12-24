@@ -107,7 +107,7 @@ export default function WallView() {
           </section>
           <WhatIf wall={wall} />
         </div>
-        <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3 lg:max-xl:[&>:last-child]:col-span-2">
           <FuelCard wall={wall} />
           <TyresCard wall={wall} />
           <Threats wall={wall} />

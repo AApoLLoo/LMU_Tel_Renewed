@@ -97,11 +97,11 @@ export default function App() {
         </span>
         {inRace && boot?.team ? (
           <>
-            <h1 className="truncate font-semibold">{boot.team[1]}</h1>
-            {boot.config.username && <span className="truncate text-fg-3">· {boot.config.username}</span>}
+            <h1 className="truncate text-[15px] font-semibold italic">{boot.team[1]}</h1>
+            {boot.config.username && <span className="truncate text-fg-3">{boot.config.username}</span>}
           </>
         ) : (
-          <h1 className="font-semibold">FBT Bridge</h1>
+          <h1 className="text-[15px] font-semibold italic">FBT Bridge</h1>
         )}
         <div className="ml-auto flex items-center gap-1">
           {update && (

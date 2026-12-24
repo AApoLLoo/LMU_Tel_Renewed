@@ -5,10 +5,10 @@ import { useDashboard } from './context'
 
 
 const dot: Record<Tone, string> = {
-  live: 'bg-emerald-400',
-  idle: 'bg-slate-400',
-  warn: 'bg-amber-400',
-  error: 'bg-red-500',
+  live: 'bg-pos',
+  idle: 'bg-fg-3',
+  warn: 'bg-flag',
+  error: 'bg-neg',
 }
 
 export function ConnectionIndicator() {

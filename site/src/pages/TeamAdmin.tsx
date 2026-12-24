@@ -29,18 +29,17 @@ export function TeamAdmin() {
 
   return (
     <div className="min-h-screen">
-      <span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
+      <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-10">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold italic text-white">{id} · Membres</h1>
-          <Link className="text-sm font-bold text-slate-200 hover:underline" to={`/equipe/${encodeURIComponent(id)}`}>Tableau de bord</Link>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold italic"><span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>{id}, les membres</h1>
+          <Link className="text-sm font-bold text-fg-1 hover:underline" to={`/equipe/${encodeURIComponent(id)}`}>Tableau de bord</Link>
         </div>
         {(error ?? loadError) && <Card variant="alert"><span role="alert">{error ?? loadError}</span></Card>}
         <Card>
-          <ul className="flex flex-col divide-y divide-white/10">
+          <ul className="flex flex-col divide-y divide-line">
             {members.map((m) => (
               <li key={m.username} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <span className="flex items-center gap-2 font-bold text-white">
+                <span className="flex items-center gap-2 font-bold text-fg-1">
                   {m.username}
                   {m.role === 'leader' && <Badge tone="info">Chef</Badge>}
                 </span>
@@ -64,7 +63,7 @@ export function TeamAdmin() {
       </div>
       {confirming && (
         <Modal title="Supprimer l'équipe" onClose={() => setConfirming(false)}>
-          <p className="mb-3 text-sm text-slate-300">Les sessions et tours enregistrés de {id} seront perdus. Tape le nom de l'équipe pour confirmer.</p>
+          <p className="mb-3 text-sm text-fg-2">Les sessions et tours enregistrés de {id} seront perdus. Tape le nom de l'équipe pour confirmer.</p>
           <div className="flex flex-col gap-3">
             <TextField label="Nom de l'équipe pour confirmer" value={typed} onChange={(e) => setTyped(e.target.value)} />
             <Button variant="danger" disabled={typed !== id} onClick={() => void remove()}>Supprimer définitivement</Button>

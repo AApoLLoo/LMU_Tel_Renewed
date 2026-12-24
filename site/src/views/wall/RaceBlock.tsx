@@ -20,7 +20,7 @@ export function RaceBlock({ wall }: { wall: WallData }) {
       <div className="text-7xl font-bold italic leading-none">{me?.position == null ? WAITING : `P${me.position}`}</div>
       {cls && (
         <div className="mt-2 flex items-center gap-2">
-          <span className="rounded px-1.5 text-xs font-medium text-white" style={{ backgroundColor: cls.color }}>{cls.label}</span>
+          <span className="rounded px-1.5 text-xs font-medium text-fg-1" style={{ backgroundColor: cls.color }}>{cls.label}</span>
           {me!.class_position != null && <span className="text-fg-2">{rank(me!.class_position)} de la classe</span>}
         </div>
       )}

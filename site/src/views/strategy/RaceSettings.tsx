@@ -11,7 +11,7 @@ type Edit = (fn: (p: RacePlan) => RacePlan) => void
 function NumberSetting({ label, value, scale = 1, step, fromGame, onCommit }: { label: string; value: number; scale?: number; step: number; fromGame: boolean; onCommit: (v: number) => void }) {
   return (
     <label className="flex items-center justify-between gap-3 text-sm">
-      <span className="flex items-center gap-2 text-slate-200">
+      <span className="flex items-center gap-2 text-fg-1">
         {label}
         {fromGame && <Badge tone="info">jeu</Badge>}
       </span>
@@ -26,7 +26,7 @@ function NumberSetting({ label, value, scale = 1, step, fromGame, onCommit }: { 
           const v = Number(e.target.value)
           if (e.target.value !== '' && Number.isFinite(v) && v >= 0 && v * scale !== value) onCommit(v * scale)
         }}
-        className="min-h-10 w-28 rounded-lg border border-slate-600 bg-slate-900 px-2 text-right font-mono text-white disabled:opacity-70"
+        className="min-h-10 w-28 rounded-lg border border-line bg-ink-bg px-2 text-right font-mono text-fg-1 disabled:opacity-70"
       />
     </label>
   )
@@ -62,11 +62,11 @@ export function RaceSettings({ plan, values, fromGame, drivers, edit, onClose }:
         {FIELDS.map((f) => (
           <NumberSetting key={f.key} label={f.label} value={fromGame.has(f.key) ? values[f.key] : plan.race[f.key]} scale={f.scale} step={f.step} fromGame={fromGame.has(f.key)} onCommit={(v) => edit((p) => setRace(p, { [f.key]: v }))} />
         ))}
-        <p className="text-xs text-slate-400">Les valeurs marquées jeu viennent de LMU. Temps de conduite : 0 = pas de limite. Le temps au tour, l'usure, la voie et les consommations servent tant que le bridge ne les a pas mesurés.</p>
+        <p className="text-xs text-fg-3">Les valeurs marquées jeu viennent de LMU. Temps de conduite : 0 = pas de limite. Le temps au tour, l'usure, la voie et les consommations servent tant que le bridge ne les a pas mesurés.</p>
         <h3 className="mt-2 text-sm font-medium text-fg-2">Couleur des pilotes</h3>
         {drivers.map((d) => (
           <label key={d.user} className="flex items-center justify-between gap-3 text-sm">
-            <span className="text-slate-200">{d.user}</span>
+            <span className="text-fg-1">{d.user}</span>
             <input type="color" aria-label={`Couleur de ${d.user}`} value={d.color} onChange={(e) => edit((p) => setDriverColor(p, d.user, e.target.value))} className="h-9 w-14 rounded bg-transparent" />
           </label>
         ))}

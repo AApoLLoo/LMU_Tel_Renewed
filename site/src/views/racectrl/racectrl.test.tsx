@@ -51,8 +51,8 @@ test('forecast_follows_practice_session', () => {
 test('caution_card_from_flag_state', () => {
   setup({ field: withSession({ yellow_flag_state: 2, game_phase: 6 }) })
   expect(screen.getByText('Neutralisation · stands fermés')).toBeTruthy()
-  expect(screen.getByText('SE TENIR PRÊT')).toBeTruthy()
-  expect(screen.getByText('Full course yellow')).toBeTruthy()
+  expect(screen.getByText('Se tenir prêt')).toBeTruthy()
+  expect(screen.getByText('Neutralisation (FCY)')).toBeTruthy()
 })
 
 test('no_env_shows_waiting', () => {

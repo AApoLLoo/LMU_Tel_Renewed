@@ -18,7 +18,7 @@ const SHOWN: Record<Filter, (l: Level) => boolean> = {
 };
 const LEVELS: Record<Level, string> = { info: "info", warn: "avertissement", error: "erreur", debug: "debug" };
 const DOT: Record<Level, string> = { info: "bg-fg-3", warn: "bg-flag", error: "bg-neg", debug: "bg-fbt" };
-const TEXT: Record<Level, string> = { info: "text-fg-1", warn: "text-flag", error: "text-[#ff8a8e]", debug: "text-fg-2" };
+const TEXT: Record<Level, string> = { info: "text-fg-1", warn: "text-flag", error: "text-neg", debug: "text-fg-2" };
 
 const time = (ms: number) => (ms ? new Date(ms).toLocaleTimeString("fr-FR") : "");
 

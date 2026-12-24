@@ -1,23 +1,24 @@
 @import "tailwindcss";
 
-/* Tokens: docs/superpowers/specs/2026-12-12-refonte-ui-design.md §5 (same names as the site's tailwind.config.js). */
+/* Tokens: docs/superpowers/specs/2026-12-24-appli-course-design.md (same names and values as the site's tailwind.config.js). */
 @theme {
-  --color-ink-deep: #07080d;
-  --color-ink-bg: #0b0d14;
-  --color-ink-card: #11141c;
-  --color-ink-raised: #1a1e28;
-  --color-line: rgba(238, 240, 245, 0.08);
-  --color-fg-1: #eef0f5;
-  --color-fg-2: #a3a9b8;
-  --color-fg-3: #7a8296;
-  --color-fbt: #3b7bf6;
-  --color-flag: #f2c94c;
-  --color-pos: #4cc38a;
-  --color-neg: #e5484d;
-  --color-best: #b48cf2;
-  --color-rain: #8fb0ff;
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", Consolas, monospace;
+  --color-ink-deep: #02040a;
+  --color-ink-bg: #04070f;
+  --color-ink-card: #0a101d;
+  --color-ink-raised: #141d30;
+  --color-ink-hover: #1c2841;
+  --color-line: rgba(148, 163, 184, 0.16);
+  --color-fg-1: #f8fafc;
+  --color-fg-2: #b9c4d6;
+  --color-fg-3: #8492a9;
+  --color-fbt: #4f86ff;
+  --color-flag: #fbbf24;
+  --color-pos: #34d399;
+  --color-neg: #f87171;
+  --color-best: #c084fc;
+  --color-rain: #38bdf8;
+  --font-sans: "Chakra Petch", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
 }
 
 @layer base {
@@ -30,7 +31,7 @@
   }
   input:not([type="checkbox"]),
   select {
-    @apply h-10 w-full rounded-lg border border-[rgba(238,240,245,0.12)] bg-ink-card px-3 text-fg-1 outline-none select-text focus:border-fbt focus:ring-[3px] focus:ring-fbt/20;
+    @apply h-10 w-full rounded-[9px] border border-line bg-ink-bg px-3 text-fg-1 outline-none select-text focus:border-fbt focus:ring-[3px] focus:ring-fbt/20;
   }
   button:focus-visible,
   summary:focus-visible {
@@ -39,21 +40,21 @@
 }
 
 @layer components {
-  /* The team's mark: three small bars of the French flag, next to the team's name only. */
+  /* The team's mark: three slanted bars, next to its name; as on the site. */
   .tri {
-    @apply inline-flex shrink-0 gap-0.5;
+    @apply inline-flex shrink-0 -skew-x-[14deg] gap-0.5;
   }
   .tri::before,
   .tri::after,
   .tri > i {
     content: "";
-    @apply block h-3.5 w-[3px] rounded-[1px];
+    @apply block h-4 w-1;
   }
   .tri::before {
     background: #2563eb;
   }
   .tri > i {
-    background: #f1f1f1;
+    background: #f8fafc;
   }
   .tri::after {
     background: #dc2626;
@@ -62,21 +63,21 @@
     @apply flex flex-col gap-1.5 text-xs text-fg-3;
   }
   .btn {
-    @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-ink-raised px-4 text-[13px] font-medium text-fg-1 transition-colors duration-150 hover:bg-[#222735] disabled:opacity-50;
+    @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-line bg-ink-raised px-4 text-[13px] font-medium text-fg-1 transition-colors duration-150 hover:bg-ink-hover disabled:opacity-50;
   }
   .btn-primary {
-    @apply inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-fg-1 px-4 text-[13px] font-medium text-ink-bg transition-colors duration-150 hover:bg-white disabled:opacity-50;
+    @apply inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[9px] bg-fg-1 px-4 text-[13px] font-medium text-ink-bg transition-colors duration-150 hover:bg-white disabled:opacity-50;
   }
   .icon-btn {
-    @apply grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-ink-raised hover:text-fg-1;
+    @apply grid h-8 w-8 cursor-pointer place-items-center rounded-[9px] text-fg-2 transition-colors duration-150 hover:bg-ink-raised hover:text-fg-1;
   }
   .seg {
-    @apply flex rounded-lg border border-line bg-ink-card p-0.5;
+    @apply flex rounded-[9px] border border-line bg-ink-card p-0.5;
   }
   .seg > button {
     @apply cursor-pointer rounded-md px-3 py-1 text-xs text-fg-2 transition-colors duration-150 hover:text-fg-1;
   }
   .seg > button[aria-pressed="true"] {
-    @apply bg-ink-raised text-fg-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)];
+    @apply bg-ink-raised text-fg-1;
   }
 }

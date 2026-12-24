@@ -27,7 +27,7 @@ test('player_row_highlighted', () => {
   setup()
   const mine = rowOf('Demo Team #7')
   expect(mine.getAttribute('aria-current')).toBe('true')
-  expect(mine.className).toContain('border-l-4')
+  expect(mine.className).toContain('bg-us/15')
   expect(rowOf('Rival Hyper #5 ').getAttribute('aria-current')).toBeNull()
 })
 
@@ -50,8 +50,8 @@ test('pit_and_garage_flagged', () => {
   const field = demoSnapshot(4500).field!
   field.vehicles = field.vehicles.map((v) => (v.driver === 'GT #46' ? { ...v, in_pits: true } : v.driver === 'GT #54' ? { ...v, in_garage: true } : v))
   setup(field)
-  expect(within(rowOf('GT #46')).getByText('STAND')).toBeTruthy()
-  expect(within(rowOf('GT #54')).getByText('GARAGE')).toBeTruthy()
+  expect(within(rowOf('GT #46')).getByText('Stand')).toBeTruthy()
+  expect(within(rowOf('GT #54')).getByText('Garage')).toBeTruthy()
 })
 
 test('class_filter_persists', () => {

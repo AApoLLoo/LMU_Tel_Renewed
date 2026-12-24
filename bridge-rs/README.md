@@ -1,7 +1,7 @@
 # FBT Bridge (Rust + Tauri)
 
 Bridge between Le Mans Ultimate and the FBT team server, in one desktop window with the team site.
-Designs: `../docs/superpowers/specs/2026-12-11-bridge-rust-tauri-design.md`, `../docs/superpowers/specs/2026-12-24-appli-bureau-design.md`.
+Designs: `../docs/superpowers/specs/2026-12-11-bridge-rust-tauri-design.md`, `../docs/superpowers/specs/2026-12-24-appli-bureau-design.md`, `../docs/superpowers/specs/2026-12-24-appli-course-design.md` (look).
 
 ## Tools (Windows)
 

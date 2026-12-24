@@ -7,7 +7,7 @@ import { nudgeLaps, setNote, setStint, type RacePlan } from '../../strategy/plan
 
 type Edit = (fn: (p: RacePlan) => RacePlan) => void
 
-const small = 'h-8 min-w-8 rounded border border-slate-600 bg-slate-900 px-1.5 text-sm font-bold text-slate-200 hover:text-white'
+const small = 'h-8 min-w-8 rounded border border-line bg-ink-bg px-1.5 text-sm font-bold text-fg-1 hover:text-fg-1'
 
 export function StintTable({ stints, drivers, showEnergy, selected, onSelect, edit, changeAt }: {
   stints: Stint[]
@@ -22,7 +22,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-sm">
-        <thead className="border-b border-white/10 text-sm font-medium text-fg-2">
+        <thead className="border-b border-line text-sm font-medium text-fg-2">
           <tr>
             <th className="p-2 text-center">#</th>
             <th className="p-2" title="Heure du changement de pilote : réelle pour les relais passés, prévue pour les autres">Relève</th>
@@ -30,7 +30,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
             <th className="p-2">Longueur</th>
             <th className="p-2">Pilote</th>
             <th className="p-2 text-center">Carburant</th>
-            {showEnergy && <th className="p-2 text-center text-cyan-300">Énergie</th>}
+            {showEnergy && <th className="p-2 text-center text-fg-1">Énergie</th>}
             <th className="p-2 text-center" title="Pneus changés à l'arrêt avant le relais">Pneus</th>
             <th className="p-2 text-center" title="Arrêt avant le relais, d'après les temps du stand du jeu">Arrêt</th>
             <th className="p-2">Notes</th>
@@ -48,17 +48,17 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                 aria-label={`Relais ${n}`}
                 aria-selected={isSel}
                 onClick={() => onSelect(s.id)}
-                className={`cursor-pointer border-b border-white/5 ${isSel ? 'bg-cyan-500/10 ring-1 ring-cyan-500/40' : s.isCurrent ? 'bg-blue-500/10' : 'hover:bg-white/5'} ${s.isDone ? 'opacity-60' : ''}`}
+                className={`cursor-pointer border-b border-line ${isSel ? 'bg-us/10 ring-1 ring-us/40' : s.isCurrent ? 'bg-us/10' : 'hover:bg-ink-raised'} ${s.isDone ? 'opacity-60' : ''}`}
               >
                 <td className="p-2 text-center">
-                  <span className={`inline-flex h-7 w-7 items-center justify-center rounded text-xs font-bold ${s.isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{n}</span>
+                  <span className={`inline-flex h-7 w-7 items-center justify-center rounded text-xs font-bold ${s.isCurrent ? 'bg-us text-ink-bg' : 'bg-ink-raised text-fg-1'}`}>{n}</span>
                 </td>
-                <td className="p-2 font-mono text-slate-200">{changeAt(s)}</td>
-                <td className="p-2 font-mono text-slate-300">{s.isDone ? 'fait' : `${s.startLap - s.ranLaps + 1} → ${s.endLap}`}</td>
+                <td className="p-2 font-mono text-fg-1">{changeAt(s)}</td>
+                <td className="whitespace-nowrap p-2 font-mono text-fg-2">{s.isDone ? 'fait' : `${s.startLap - s.ranLaps + 1} → ${s.endLap}`}</td>
                 <td className="p-2">
                   <span className="flex items-center gap-1">
                     {editable && <button type="button" className={small} aria-label="Un tour de moins" onClick={() => laps(-1)}>−</button>}
-                    <span aria-label={`Tours du relais ${n}`} data-laps={s.ranLaps + s.lapsCount} className="min-w-10 text-center font-mono font-bold text-white">{s.isDone ? '—' : s.ranLaps + s.lapsCount}</span>
+                    <span aria-label={`Tours du relais ${n}`} data-laps={s.ranLaps + s.lapsCount} className="min-w-10 text-center font-mono font-bold text-fg-1">{s.isDone ? '—' : s.ranLaps + s.lapsCount}</span>
                     {editable && <button type="button" className={small} aria-label="Un tour de plus" onClick={() => laps(1)}>+</button>}
                   </span>
                 </td>
@@ -70,29 +70,29 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                       value={s.driverId}
                       disabled={s.isDone}
                       onChange={(e) => { e.currentTarget.blur(); edit((p) => setStint(p, s.id, { driver: e.target.value })) }}
-                      className="min-h-8 rounded bg-transparent font-bold text-white outline-none"
+                      className="min-h-8 rounded bg-transparent font-medium text-fg-1"
                     >
                       {!drivers.some((d) => d.user === s.driverId) && <option value={s.driverId}>{s.driverId || '—'}</option>}
-                      {drivers.map((d) => <option key={d.user} value={d.user} className="bg-slate-900">{d.user}</option>)}
+                      {drivers.map((d) => <option key={d.user} value={d.user} className="bg-ink-bg">{d.user}</option>)}
                     </select>
                   </span>
                 </td>
-                <td className="p-2 text-center font-mono text-slate-200">{s.isDone ? '—' : s.fuel}</td>
-                {showEnergy && <td className="p-2 text-center font-mono text-cyan-200">{s.isDone ? '—' : s.virtualEnergy}</td>}
+                <td className="p-2 text-center font-mono text-fg-1">{s.isDone ? '—' : s.fuel}</td>
+                {showEnergy && <td className="p-2 text-center font-mono text-fg-1">{s.isDone ? '—' : s.virtualEnergy}</td>}
                 <td className="p-2 text-center">
-                  {s.id === 0 ? <span className="text-slate-400">—</span> : (
+                  {s.id === 0 ? <span className="text-fg-3">—</span> : (
                     <select
                       aria-label={`Pneus du relais ${n}`}
                       value={String(tyreChange(s.tyres))}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => { e.currentTarget.blur(); edit((p) => setStint(p, s.id, { tyres: e.target.value })) }}
-                      className="min-h-8 rounded bg-transparent font-mono font-bold text-white outline-none"
+                      className="min-h-8 rounded bg-transparent font-mono text-fg-1"
                     >
-                      {['4', '2', '0'].map((t) => <option key={t} value={t} className="bg-slate-900">{t}</option>)}
+                      {['4', '2', '0'].map((t) => <option key={t} value={t} className="bg-ink-bg">{t}</option>)}
                     </select>
                   )}
                 </td>
-                <td className="p-2 text-center font-mono text-amber-200">{s.stopS === undefined ? '—' : seconds(s.stopS)}</td>
+                <td className="whitespace-nowrap p-2 text-center font-mono text-fg-1">{s.stopS === undefined ? '—' : seconds(s.stopS)}</td>
                 <td className="p-2">
                   <input
                     key={s.note}
@@ -101,7 +101,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                     disabled={s.isDone}
                     placeholder="…"
                     onBlur={(e) => e.target.value !== s.note && edit((p) => setNote(p, s.id, e.target.value))}
-                    className="w-full min-w-24 border-b border-transparent bg-transparent text-slate-200 outline-none focus:border-blue-400"
+                    className="w-full min-w-24 border-b border-transparent bg-transparent text-fg-1 outline-none focus:border-us"
                   />
                 </td>
               </tr>

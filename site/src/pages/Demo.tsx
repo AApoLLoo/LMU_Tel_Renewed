@@ -27,5 +27,5 @@ export function Demo() {
     }),
     [store, editStrategy],
   )
-  return <DashboardShell value={value} actions={<Link className="rounded-lg px-3 py-2 text-sm font-bold text-slate-200 hover:bg-white/10" to="/">Quitter la démo</Link>} />
+  return <DashboardShell value={value} actions={<Link className="rounded-lg px-3 py-2 text-sm font-bold text-fg-1 hover:bg-ink-raised" to="/">Quitter la démo</Link>} />
 }

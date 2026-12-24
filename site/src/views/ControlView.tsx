@@ -15,7 +15,7 @@ import { CautionPitCard, RainCallCard } from './strategy/AlertCards'
 // LMU game phases (rF2 mGamePhase).
 const PHASE: Record<number, string> = {
   0: 'Avant la session', 1: 'Tours de reconnaissance', 2: 'Grille', 3: 'Tour de formation', 4: 'Départ imminent',
-  5: 'Drapeau vert', 6: 'Full course yellow', 7: 'Session arrêtée', 8: 'Session terminée', 9: 'Pause',
+  5: 'Drapeau vert', 6: 'Neutralisation (FCY)', 7: 'Session arrêtée', 8: 'Session terminée', 9: 'Pause',
 }
 // LMU yellow flag states (rF2 mYellowFlagState).
 const YELLOW: Record<number, string> = {
@@ -43,74 +43,74 @@ export default function ControlView() {
   const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
 
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      <div className="flex flex-col gap-3">
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="flex flex-col gap-4">
         <Card title="Drapeaux" variant={yellow ? 'alert' : 'default'}>
           {session ? (
             <>
-              <div className="text-2xl font-bold italic text-white">{PHASE[session.game_phase] ?? `Phase ${session.game_phase}`}</div>
-              {yellow && <div className="mt-1 text-lg font-bold text-amber-300">{yellow}</div>}
+              <div className="text-2xl font-bold italic text-fg-1">{PHASE[session.game_phase] ?? `Phase ${session.game_phase}`}</div>
+              {yellow && <div className="mt-1 text-lg font-bold text-flag">{yellow}</div>}
               <div className="mt-3 flex gap-2">
                 {session.sector_flags.map((f, i) => (
-                  <span key={i} className={`flex-1 rounded px-2 py-1 text-center text-sm font-bold ${f > 0 ? 'bg-yellow-400 text-black' : 'bg-slate-800 text-slate-200'}`}>
+                  <span key={i} className={`flex-1 rounded px-2 py-1 text-center text-sm font-bold ${f > 0 ? 'bg-flag text-ink-bg' : 'bg-ink-raised text-fg-2'}`}>
                     S{i + 1} {f > 0 ? 'jaune' : 'libre'}
                   </span>
                 ))}
               </div>
             </>
           ) : (
-            <p className="text-sm text-slate-300">en attente des données de session</p>
+            <p className="text-sm text-fg-2">en attente des données de session</p>
           )}
         </Card>
         {cautionCall && <CautionPitCard call={cautionCall} />}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid items-start grid-cols-2 gap-4">
           <Card title="Pénalités">
-            <div className="grid gap-2">
-              <Stat label="Nombre" value={me ? String(me.penalties) : WAITING} tone={me && me.penalties > 0 ? 'text-red-300' : 'text-white'} />
+            <div className="grid gap-3">
+              <Stat label="Nombre" value={me ? String(me.penalties) : WAITING} tone={me && me.penalties > 0 ? 'text-neg' : 'text-fg-1'} />
               <Stat label="Temps à purger" value={seconds(state.env?.penalty_time_s)} />
-              {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'none' ? 'text-white' : tl.level === 'warn' ? 'text-amber-300' : 'text-red-300'} />}
+              {tl && <Stat label="Limites de piste" value={`${tl.points} / ${tl.threshold}`} tone={tl.level === 'none' ? 'text-fg-1' : tl.level === 'warn' ? 'text-flag' : 'text-neg'} />}
             </div>
           </Card>
           <Card title="Estimation d'arrêt" data-testid="pit-estimate">
-            <Stat label="Durée selon LMU" value={seconds(pitTimeSeconds(state.env))} tone="text-amber-300" />
+            <Stat label="Durée selon LMU" value={seconds(pitTimeSeconds(state.env))} />
           </Card>
         </div>
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {rainCall && <RainCallCard call={rainCall} />}
         <Card title="Météo">
           {session ? (
-            <div className="grid grid-cols-3 gap-2">
-              <Stat label="Pluie" value={fraction(session.raining)} tone="text-sky-300" />
-              <Stat label="Piste mouillée" value={fraction(session.wetness_avg)} tone="text-sky-300" />
+            <div className="grid grid-cols-3 gap-x-4 gap-y-3">
+              <Stat label="Pluie" value={fraction(session.raining)} />
+              <Stat label="Piste mouillée" value={fraction(session.wetness_avg)} />
               <Stat label="Nuages" value={fraction(session.cloud_coverage)} />
               <Stat label="Air" value={celsius(session.ambient_c)} />
               <Stat label="Piste" value={celsius(session.track_c)} />
               <Stat label="Mouillé min / max" value={session.wetness_min === null ? WAITING : `${fraction(session.wetness_min)} / ${fraction(session.wetness_max)}`} />
             </div>
           ) : (
-            <p className="text-sm text-slate-300">en attente des données de session</p>
+            <p className="text-sm text-fg-2">en attente des données de session</p>
           )}
         </Card>
         <Card title="Prévisions de la session" data-testid="forecast">
           {nodes.length ? (
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {nodes.map((n, i) => (
-                <li key={i} className="rounded border border-white/10 bg-slate-900/60 p-2 text-sm">
-                  <div className="text-xs text-slate-400">
+                <li key={i} className="rounded-[9px] bg-ink-raised p-3 text-sm">
+                  <div className="text-xs text-fg-3">
                     {session?.end_s ? `à ${duration(n.start_fraction * session.end_s)}` : `à ${Math.round(n.start_fraction * 100)} %`}
                   </div>
-                  <div className="font-bold text-white">{n.sky === null ? WAITING : (SKY[n.sky] ?? `ciel ${n.sky}`)}</div>
+                  <div className="font-bold text-fg-1">{n.sky === null ? WAITING : (SKY[n.sky] ?? `ciel ${n.sky}`)}</div>
                   <div className="flex justify-between font-mono">
-                    <span className="text-sky-300">{n.rain_chance === null ? WAITING : `${Math.round(n.rain_chance)} %`}</span>
-                    <span className="text-slate-200">{celsius(n.temp_c)}</span>
+                    <span className="text-rain">{n.rain_chance === null ? WAITING : `${Math.round(n.rain_chance)} %`}</span>
+                    <span className="text-fg-1">{celsius(n.temp_c)}</span>
                   </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-300">en attente des prévisions de LMU</p>
+            <p className="text-sm text-fg-2">en attente des prévisions de LMU</p>
           )}
         </Card>
       </div>
