@@ -6,12 +6,13 @@ use crate::auth_store::TokenStore;
 use crate::config::{Config, DEFAULT_SITE_URL};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
-use crate::shell::site_start;
+use crate::shell::{apply_layout, open_site, site_start};
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 use ts_rs::TS;
 
@@ -143,12 +144,21 @@ pub struct AppState {
     pub core: tokio::sync::Mutex<Core>,
     pub engine: std::sync::Mutex<Option<Engine>>,
     pub update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
+    /// The bridge shows its full column rather than the bar.
+    pub panel_open: AtomicBool,
 }
 
 fn stop_engine(app: &AppHandle) {
     if let Some(e) = app.state::<AppState>().engine.lock().unwrap().take() {
         e.stop();
     }
+}
+
+/// The token is gone: stops the telemetry, and both pages go back to signed out.
+fn session_expired(app: &AppHandle, core: &Core) {
+    stop_engine(app);
+    let _ = app.emit("auth-expired", ());
+    open_site(app, core);
 }
 
 /// Stops the running engine and starts a new one with the current settings, if logged in with a team.
@@ -166,9 +176,10 @@ pub fn restart_engine(app: &AppHandle, core: &Core) {
             let state = ui.borrow_and_update().clone();
             let _ = app2.emit("ui-state", &state);
             if state.server == ServerStatus::Unauthorized {
-                app2.state::<AppState>().core.lock().await.logout();
-                stop_engine(&app2);
-                let _ = app2.emit("auth-expired", ());
+                let state = app2.state::<AppState>();
+                let mut core = state.core.lock().await;
+                core.logout();
+                session_expired(&app2, &core);
                 break;
             }
         }
@@ -181,13 +192,16 @@ pub async fn login(app: AppHandle, state: State<'_, AppState>, username: String,
     let mut core = state.core.lock().await;
     core.login(&username, &password).await?;
     restart_engine(&app, &core);
+    open_site(&app, &core);
     Ok(())
 }
 
 #[tauri::command]
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    state.core.lock().await.logout();
+    let mut core = state.core.lock().await;
+    core.logout();
     stop_engine(&app);
+    open_site(&app, &core);
     Ok(())
 }
 
@@ -196,8 +210,7 @@ pub async fn list_teams(app: AppHandle, state: State<'_, AppState>) -> Result<Ve
     let mut core = state.core.lock().await;
     let r = core.list_teams().await;
     if r.is_err() && !core.boot_state().logged_in {
-        stop_engine(&app);
-        let _ = app.emit("auth-expired", ());
+        session_expired(&app, &core);
     }
     r
 }
@@ -207,6 +220,7 @@ pub async fn choose_team(app: AppHandle, state: State<'_, AppState>, team_id: St
     let mut core = state.core.lock().await;
     core.choose_team(team_id, label)?;
     restart_engine(&app, &core);
+    open_site(&app, &core);
     Ok(())
 }
 
@@ -218,14 +232,34 @@ pub async fn get_boot_state(state: State<'_, AppState>) -> Result<BootState, Str
 #[tauri::command]
 pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, server_url: String, site_url: String) -> Result<(), String> {
     let mut core = state.core.lock().await;
+    let old_site = core.site_session().0;
     core.set_options(record_laps, debug, server_url, site_url)?;
     if app.state::<AppState>().engine.lock().unwrap().is_some() {
         restart_engine(&app, &core);
     }
+    if core.site_session().0 != old_site {
+        open_site(&app, &core);
+    }
     Ok(())
 }
 
-fn app_log(app: &AppHandle) -> LogSink {
+/// The bridge's page asks for its full column, or for the bar only.
+#[tauri::command]
+pub async fn set_panel(app: AppHandle, state: State<'_, AppState>, open: bool) -> Result<(), String> {
+    state.panel_open.store(open, Ordering::Relaxed);
+    if let Some(window) = app.get_window("main") {
+        apply_layout(&window);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn reload_site(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    open_site(&app, &*state.core.lock().await);
+    Ok(())
+}
+
+pub fn app_log(app: &AppHandle) -> LogSink {
     let app = app.clone();
     LogSink::new(move |line| {
         let _ = app.emit("log", line);

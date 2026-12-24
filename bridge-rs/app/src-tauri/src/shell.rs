@@ -1,6 +1,11 @@
 //! The desktop window: the bridge's own page beside the team's site, signed in with one account.
 
-use tauri::Url;
+use crate::commands::{AppState, Core, app_log};
+use crate::log::Level;
+use std::sync::atomic::Ordering;
+use tauri::webview::WebviewBuilder;
+use tauri::window::WindowBuilder;
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl, Window};
 
 /// Height of the folded bridge, above the site.
 const BAR_H: f64 = 48.0;
@@ -57,6 +62,46 @@ pub fn session_script(site_url: &Url, token: Option<&str>) -> String {
     };
     let origin = js(&site_url.origin().ascii_serialization());
     format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("fbt.session")){{sessionStorage.setItem("fbt.session","1");{set}}}"#)
+}
+
+// ---- Tauri glue ----
+
+/// The window with the bridge's page; `open_site` adds the site.
+pub fn build_window(app: &tauri::App) -> tauri::Result<()> {
+    let window = WindowBuilder::new(app, "main").title("FBT Bridge").inner_size(1280., 800.).min_inner_size(900., 600.).build()?;
+    let bridge = WebviewBuilder::new("bridge", WebviewUrl::App("index.html".into()));
+    window.add_child(bridge, LogicalPosition::new(0., 0.), LogicalSize::new(COLUMN_W, 800.))?;
+    Ok(())
+}
+
+pub fn apply_layout(window: &Window) {
+    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else { return };
+    let size = size.to_logical::<f64>(scale);
+    let open = window.state::<AppState>().panel_open.load(Ordering::Relaxed);
+    let (bridge, site) = layout(size.width, size.height, open);
+    for view in window.webviews() {
+        let r = if view.label() == "bridge" { &bridge } else { &site };
+        let _ = view.set_position(LogicalPosition::new(r.x, r.y));
+        let _ = view.set_size(LogicalSize::new(r.w, r.h));
+    }
+}
+
+/// Opens the site afresh, signed in or out like the bridge. Async code only: creating a page from
+/// a synchronous command or an event handler blocks the app on Windows.
+pub fn open_site(app: &AppHandle, core: &Core) {
+    let Some(window) = app.get_window("main") else { return };
+    if let Some(old) = app.get_webview("site") {
+        let _ = old.close();
+    }
+    let (start, token) = core.site_session();
+    let site = start.clone();
+    let page = WebviewBuilder::new("site", WebviewUrl::External(start.clone()))
+        .initialization_script(session_script(&start, token.as_deref()))
+        .on_navigation(move |url| same_site(&site, url));
+    match window.add_child(page, LogicalPosition::new(COLUMN_W, 0.), LogicalSize::new(1., 1.)) {
+        Ok(_) => apply_layout(&window),
+        Err(e) => app_log(app).log(Level::Warn, format!("Impossible d'afficher le site : {e}")),
+    }
 }
 
 #[cfg(test)]

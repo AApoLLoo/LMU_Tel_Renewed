@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["main"],
+  "webviews": ["bridge"],
   "permissions": ["core:default"]
 }

@@ -10,7 +10,7 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "FBT Bridge", "width": 420, "height": 640 }],
+    "windows": [],
     "security": { "csp": null }
   },
   "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"], "createUpdaterArtifacts": true },

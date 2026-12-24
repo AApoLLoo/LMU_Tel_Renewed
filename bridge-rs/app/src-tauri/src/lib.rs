@@ -27,7 +27,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = app.get_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -40,7 +40,7 @@ pub fn run() {
         // Must be first: a second launch only brings the running one forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(AppState { core: tokio::sync::Mutex::new(core), engine: std::sync::Mutex::new(None), update: tokio::sync::Mutex::new(None) })
+        .manage(AppState { core: tokio::sync::Mutex::new(core), engine: std::sync::Mutex::new(None), update: tokio::sync::Mutex::new(None), panel_open: true.into() })
         .invoke_handler(tauri::generate_handler![
             commands::login,
             commands::logout,
@@ -48,9 +48,12 @@ pub fn run() {
             commands::choose_team,
             commands::get_boot_state,
             commands::set_options,
-            commands::install_update
+            commands::install_update,
+            commands::set_panel,
+            commands::reload_site
         ])
         .setup(move |app| {
+            shell::build_window(app)?;
             let open = MenuItem::with_id(app, "open", "Ouvrir", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             TrayIconBuilder::new()
@@ -78,16 +81,21 @@ pub fn run() {
                 let state = handle.state::<AppState>();
                 let core = state.core.lock().await;
                 commands::restart_engine(&handle, &core);
+                shell::open_site(&handle, &core);
                 drop(core);
                 commands::check_update(handle.clone()).await;
             });
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing hides to the tray; "Quitter" in the tray menu exits.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            match event {
+                // Closing hides to the tray; "Quitter" in the tray menu exits.
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                WindowEvent::Resized(_) => shell::apply_layout(window),
+                _ => {}
             }
         })
         .run(tauri::generate_context!())
