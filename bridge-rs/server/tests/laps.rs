@@ -142,7 +142,7 @@ fn timed_lap(session: &str, lap: u32, lap_time: f64, invalidated: bool, metres: 
 }
 
 async fn session_on(app: &TestApp, id: &str, track: &str) {
-    sqlx::query("INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, 'fbt', 'race', $2, now())")
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, 'fbt', 'race', $2, unixepoch() * 1000)")
         .bind(id)
         .bind(track)
         .execute(&app.db)
@@ -188,4 +188,20 @@ async fn non_member_cannot_read_track_outline() {
     session_on(&app, SESSION, "Le Mans").await;
     assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&bob), None).await.0, 403);
     assert_eq!(call(&app, "GET", "/api/sessions/fbt_RACE_1/track", Some(&bob), None).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn committed_lap_survives_abort() {
+    let (app, max, ..) = setup().await;
+    assert_eq!(post_lap(&app, &max, upload(SESSION, 7, 50)).await, 201);
+    app.abort();
+    // The files as a power cut leaves them: the write-ahead log is not merged yet.
+    let copy = temp_dir();
+    for f in ["fbt.db", "fbt.db-wal"] {
+        std::fs::copy(app.db_path.with_file_name(f), copy.path().join(f)).unwrap();
+    }
+    let db = fbt_server::db::connect(&copy.path().join("fbt.db")).await.unwrap();
+    let lap: i64 = sqlx::query_scalar("SELECT lap FROM lap_traces").fetch_one(&db).await.unwrap();
+    assert_eq!(lap, 7);
+    db.close().await;
 }

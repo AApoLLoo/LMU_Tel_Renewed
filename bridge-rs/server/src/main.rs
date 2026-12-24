@@ -12,8 +12,6 @@ struct Cli {
 enum Command {
     /// Lance le serveur (par défaut).
     Serve,
-    /// Écrit toute la base dans un fichier JSON Lines.
-    Export { file: std::path::PathBuf },
     /// Administration des comptes.
     Admin {
         #[command(subcommand)]
@@ -41,14 +39,9 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let action = match cli.command {
         None | Some(Command::Serve) => return fbt_server::serve(config).await,
-        Some(Command::Export { file }) => {
-            let db = fbt_server::db::connect(&config.database_url).await?;
-            println!("{} lignes écrites dans {}", fbt_server::export::export(&db, &file).await?, file.display());
-            return Ok(());
-        }
         Some(Command::Admin { action }) => action,
     };
-    let db = fbt_server::db::connect(&config.database_url).await?;
+    let db = fbt_server::db::connect(&config.db_path).await?;
     let result = match action {
         Admin::Grant { username } => fbt_server::cli::grant(&db, &username).await.map(|_| format!("{username} est maintenant admin")),
         Admin::Revoke { username } => fbt_server::cli::revoke(&db, &username).await.map(|_| format!("{username} n'est plus admin")),

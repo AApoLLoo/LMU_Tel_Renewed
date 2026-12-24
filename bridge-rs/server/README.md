@@ -2,7 +2,7 @@
 
 Serveur d'équipe : reçoit les bridges des pilotes (`/ws/bridge`, `POST /api/laps`), tient l'état de
 la course de chaque équipe et le sert au site (`/ws/site`, API REST). Un seul exécutable Linux
-statique, une base PostgreSQL, Cloudflare devant.
+statique, une base SQLite dans un fichier, Cloudflare devant.
 
 ## Variables
 
@@ -11,7 +11,7 @@ Toutes passent par l'environnement, jamais par un fichier du dépôt. Modèle co
 
 | Variable | Obligatoire | Défaut | Rôle |
 |---|---|---|---|
-| `DATABASE_URL` | oui | | PostgreSQL, avec `sslmode=require` au minimum |
+| `FBT_DB` | oui | | fichier de la base SQLite, créé au premier démarrage |
 | `JWT_SECRET` | oui | | signe les jetons de connexion, 32 caractères minimum |
 | `SITE_ORIGIN` | oui | | origine exacte du site (CORS et contrôle de `/ws/site`) |
 | `LISTEN_ADDR` | non | `127.0.0.1:8080` | adresse d'écoute |
@@ -43,7 +43,7 @@ sudo useradd --system --no-create-home --shell /usr/sbin/nologin fbt
 # Exécutable
 sudo install -m 755 fbt-server /usr/local/bin/fbt-server
 
-# Configuration : root seulement, elle contient le mot de passe de la base
+# Configuration : root seulement, elle contient le secret des jetons
 sudo install -m 600 -o root -g root fbt-server.env.example /etc/fbt-server.env
 sudo nano /etc/fbt-server.env        # remplacer toutes les valeurs
 
@@ -94,22 +94,13 @@ PROXY_MODE="cloudflare-proxy"
 Dans les deux cas, `SITE_ORIGIN` est l'adresse du site, et le site appelle le serveur par le nom
 public choisi.
 
-## Base OVH Cloud Databases
-
-- `sslmode=require` au minimum : la connexion est chiffrée. L'ancien serveur désactivait la
-  vérification du certificat ; ne pas reproduire ça.
-- Mieux, `sslmode=verify-full` avec le certificat de l'autorité OVH (téléchargeable dans le
-  panneau du service de base de données) :
-  `DATABASE_URL="postgres://USER:PASSWORD@HOST:PORT/DB?sslmode=verify-full&sslrootcert=/etc/fbt-server/ovh-ca.pem"`
-  (fichier lisible par l'utilisateur `fbt`).
-- Autoriser l'IP du VPS dans les *authorized IPs* du service.
-
 ## Premier administrateur
 
 Créer son compte depuis le site, puis sur le VPS :
 
 ```sh
-sudo sh -c 'set -a; . /etc/fbt-server.env; /usr/local/bin/fbt-server admin grant MON_PSEUDO'
+# Sous l'utilisateur fbt : lancé en root, il laisserait des fichiers que le service ne peut plus écrire
+sudo sh -c 'set -a; . /etc/fbt-server.env; exec setpriv --reuid=fbt --regid=fbt --clear-groups /usr/local/bin/fbt-server admin grant MON_PSEUDO'
 ```
 
 Même forme pour `admin revoke <pseudo>` et `admin reset-password <pseudo>` (affiche un mot de passe
@@ -117,13 +108,15 @@ temporaire à transmettre à la personne).
 
 ## Sauvegarde
 
-OVH sauvegarde automatiquement ses bases gérées. Pour une copie à soi :
+La base est un fichier, mais ne pas le copier tel quel pendant que le serveur tourne : `sqlite3` en
+fait une copie juste, sans l'arrêter.
 
 ```sh
-sudo sh -c 'set -a; . /etc/fbt-server.env; pg_dump "$DATABASE_URL" -Fc -f /root/fbt-$(date +%F).dump'
+sudo sqlite3 /var/lib/fbt/fbt.db ".backup /root/fbt-$(date +%F).db"
 ```
 
-Restauration : `pg_restore -d "$DATABASE_URL" --clean fbt-AAAA-MM-JJ.dump`.
+Restauration : arrêter le service, remettre la copie à la place de `fbt.db`, supprimer `fbt.db-wal` et
+`fbt.db-shm`, rendre le fichier à l'utilisateur `fbt`, redémarrer.
 
 ## Mettre à jour
 

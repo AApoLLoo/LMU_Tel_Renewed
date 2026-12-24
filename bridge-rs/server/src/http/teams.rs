@@ -40,7 +40,7 @@ async fn create(State(s): State<AppState>, user: AuthUser, Json(t): Json<NewTeam
         return Err(ApiError::Conflict("Ce nom d'équipe est déjà pris".into()));
     }
     sqlx::query("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'leader')").bind(&t.id).bind(user.id).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO strategies (team_id, version, plan) VALUES ($1, 0, '{}'::jsonb)").bind(&t.id).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO strategies (team_id, version, plan) VALUES ($1, 0, '{}')").bind(&t.id).execute(&mut *tx).await?;
     tx.commit().await?;
     tracing::info!(team = %t.id, leader = %user.username, "team created");
     Ok((StatusCode::CREATED, Json(json!({ "id": t.id }))))
@@ -123,14 +123,18 @@ async fn members(State(s): State<AppState>, user: AuthUser, Path(id): Path<Strin
     Ok(Json(Value::Array(rows.into_iter().map(|(u, r)| json!({ "username": u, "role": r })).collect())))
 }
 
+/// Starts a transaction that reads before it writes.
+const WRITE: &str = "BEGIN IMMEDIATE";
+
 #[derive(Deserialize)]
 struct RoleBody {
     role: String,
 }
 
-/// Locks the team row, returns (target user id, target role, number of leaders).
-async fn target(tx: &mut sqlx::PgConnection, team: &str, username: &str) -> ApiResult<(i64, TeamRole, i64)> {
-    sqlx::query("SELECT 1 FROM teams WHERE id = $1 FOR UPDATE").bind(team).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+/// Returns (target user id, target role, number of leaders). `tx` must hold the write lock
+/// (`WRITE`): two leaders leaving at once would each count the other.
+async fn target(tx: &mut sqlx::SqliteConnection, team: &str, username: &str) -> ApiResult<(i64, TeamRole, i64)> {
+    sqlx::query("SELECT 1 FROM teams WHERE id = $1").bind(team).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     let row: Option<(i64, String)> = sqlx::query_as("SELECT u.id, m.role FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND lower(u.username) = lower($2)")
         .bind(team)
         .bind(username)
@@ -146,7 +150,7 @@ async fn set_role(State(s): State<AppState>, user: AuthUser, Path((id, username)
     if !can_manage(&user, membership(&s.db, &id, user.id).await?) {
         return Err(ApiError::Forbidden);
     }
-    let mut tx = s.db.begin().await?;
+    let mut tx = s.db.begin_with(WRITE).await?;
     let (uid, role, leaders) = target(&mut tx, &id, &username).await?;
     if role == TeamRole::Leader && new_role == TeamRole::Member && leaders <= 1 {
         return Err(ApiError::Conflict(LAST_LEADER.into()));
@@ -161,7 +165,7 @@ async fn remove_member(State(s): State<AppState>, user: AuthUser, Path((id, user
     if !is_self && !can_manage(&user, membership(&s.db, &id, user.id).await?) {
         return Err(ApiError::Forbidden);
     }
-    let mut tx = s.db.begin().await?;
+    let mut tx = s.db.begin_with(WRITE).await?;
     let (uid, role, leaders) = target(&mut tx, &id, &username).await?;
     if role == TeamRole::Leader && leaders <= 1 {
         return Err(ApiError::Conflict(LAST_LEADER.into()));

@@ -2,6 +2,7 @@
 
 use ipnet::IpNet;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyMode {
@@ -18,7 +19,8 @@ pub enum ProxyMode {
 pub struct ConfigError(pub String);
 
 pub struct Config {
-    pub database_url: String,
+    /// The SQLite file; created if missing.
+    pub db_path: PathBuf,
     pub jwt_secret: Vec<u8>,
     pub site_origin: String,
     pub listen_addr: SocketAddr,
@@ -31,9 +33,10 @@ pub struct Config {
 }
 
 impl std::fmt::Debug for Config {
-    // Never prints the database URL (it holds the password) nor the JWT secret.
+    // Never prints the JWT secret.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
+            .field("db_path", &self.db_path)
             .field("site_origin", &self.site_origin)
             .field("listen_addr", &self.listen_addr)
             .field("proxy_mode", &self.proxy_mode)
@@ -79,7 +82,7 @@ impl Config {
         };
         let hello_timeout = std::time::Duration::from_millis(hello_timeout);
         Ok(Config {
-            database_url: required("DATABASE_URL")?,
+            db_path: required("FBT_DB")?.into(),
             jwt_secret,
             site_origin: required("SITE_ORIGIN")?.trim_end_matches('/').to_string(),
             listen_addr,
@@ -97,7 +100,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn vars(extra: &[(&str, &str)]) -> HashMap<String, String> {
-        let mut m: HashMap<String, String> = [("DATABASE_URL", "postgres://u:p@h/db"), ("JWT_SECRET", "0123456789abcdef0123456789abcdef"), ("SITE_ORIGIN", "https://site.fr")]
+        let mut m: HashMap<String, String> = [("FBT_DB", "/var/lib/fbt/fbt.db"), ("JWT_SECRET", "0123456789abcdef0123456789abcdef"), ("SITE_ORIGIN", "https://site.fr")]
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
@@ -117,9 +120,9 @@ mod tests {
     }
 
     #[test]
-    fn missing_database_url_is_error() {
-        let e = load(&[("DATABASE_URL", "")]).unwrap_err();
-        assert!(e.to_string().contains("DATABASE_URL"), "{e}");
+    fn missing_database_is_error() {
+        let e = load(&[("FBT_DB", "")]).unwrap_err();
+        assert!(e.to_string().contains("FBT_DB"), "{e}");
     }
 
     #[test]

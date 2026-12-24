@@ -5,7 +5,7 @@ use super::field_history::{FieldEvent, FieldTracker};
 use super::state::{Change, RaceState};
 use crate::session_id::{kind_str, parse_kind};
 use protocol::*;
-use sqlx::{PgPool, Row};
+use sqlx::{SqlitePool, Row};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -61,7 +61,7 @@ enum TeamCmd {
 }
 
 struct Inner {
-    db: PgPool,
+    db: SqlitePool,
     timings: Timings,
     teams: Mutex<HashMap<String, mpsc::Sender<TeamCmd>>>,
 }
@@ -73,11 +73,11 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn new(db: PgPool) -> Self {
+    pub fn new(db: SqlitePool) -> Self {
         Self::with_timings(db, Timings::default())
     }
 
-    pub fn with_timings(db: PgPool, timings: Timings) -> Self {
+    pub fn with_timings(db: SqlitePool, timings: Timings) -> Self {
         Self { inner: Arc::new(Inner { db, timings, teams: Mutex::default() }) }
     }
 
@@ -199,7 +199,7 @@ struct SiteConn {
 
 struct TeamTask {
     team_id: String,
-    db: PgPool,
+    db: SqlitePool,
     timings: Timings,
     hub: Weak<Inner>,
     state: RaceState,
@@ -219,7 +219,7 @@ struct TeamTask {
 }
 
 impl TeamTask {
-    fn new(team_id: &str, db: PgPool, timings: Timings, hub: Weak<Inner>) -> Self {
+    fn new(team_id: &str, db: SqlitePool, timings: Timings, hub: Weak<Inner>) -> Self {
         Self {
             team_id: team_id.into(),
             db,
@@ -292,7 +292,7 @@ impl TeamTask {
     /// bridge's own id, never announced as the team's session.
     async fn load(&mut self) -> sqlx::Result<()> {
         let session = sqlx::query(
-            "SELECT id, kind, track, (extract(epoch FROM started_at) * 1000)::bigint AS ms FROM sessions WHERE team_id = $1 AND track <> '' ORDER BY started_at DESC LIMIT 1",
+            "SELECT id, kind, track, started_at AS ms FROM sessions WHERE team_id = $1 AND track <> '' ORDER BY started_at DESC LIMIT 1",
         )
         .bind(&self.team_id)
         .fetch_optional(&self.db)
@@ -334,7 +334,7 @@ impl TeamTask {
             self.strategy = StrategyDoc { version: r.get("version"), plan: r.get("plan"), edited_by: r.get("edited_by") };
         }
         let rows = sqlx::query(
-            "SELECT author, text, (extract(epoch FROM at) * 1000)::bigint AS ms FROM chat_messages WHERE team_id = $1 ORDER BY id DESC LIMIT $2",
+            "SELECT author, text, at AS ms FROM chat_messages WHERE team_id = $1 ORDER BY id DESC LIMIT $2",
         )
         .bind(&self.team_id)
         .bind(CHAT_HISTORY as i64)
@@ -503,14 +503,14 @@ impl TeamTask {
     async fn save_session(&self, s: &SessionSummary) -> sqlx::Result<()> {
         // A row made by an analysis lap upload (Task 9) has no track yet: complete it.
         sqlx::query(
-            "INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, $2, $3, $4, to_timestamp($5::double precision / 1000))
+            "INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (id) DO UPDATE SET track = EXCLUDED.track, kind = EXCLUDED.kind WHERE sessions.track = ''",
         )
         .bind(&s.session_id)
         .bind(&self.team_id)
         .bind(kind_str(s.kind))
         .bind(&s.track)
-        .bind(s.started_at_ms as f64)
+        .bind(s.started_at_ms as i64)
         .execute(&self.db)
         .await
         .map(drop)
@@ -520,34 +520,13 @@ impl TeamTask {
     async fn record_field(&mut self, f: &Field) {
         let Some(session) = self.state.session().map(|s| s.session_id.clone()) else { return };
         let events = self.tracker.observe(f);
+        if events.is_empty() {
+            return;
+        }
+        if let Err(err) = self.save_field(&session, &events).await {
+            tracing::error!(team = %self.team_id, %session, "saving field history failed: {err}");
+        }
         for e in events {
-            let saved = match &e {
-                FieldEvent::Lap(l) => sqlx::query(
-                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
-                )
-                .bind(&session)
-                .bind(l.vehicle_id)
-                .bind(&l.vehicle)
-                .bind(l.lap as i32)
-                .bind(&l.driver)
-                .bind(&l.class)
-                .bind(l.lap_time)
-                .bind(l.pit)
-                .execute(&self.db)
-                .await,
-                FieldEvent::Stop(st) => sqlx::query("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
-                    .bind(&session)
-                    .bind(st.vehicle_id)
-                    .bind(&st.vehicle)
-                    .bind(st.lap as i32)
-                    .bind(st.pit_in_s)
-                    .bind(st.pit_out_s)
-                    .execute(&self.db)
-                    .await,
-            };
-            if let Err(err) = saved {
-                tracing::error!(team = %self.team_id, %session, "saving field history failed: {err}");
-            }
             let event = match e {
                 FieldEvent::Lap(l) => {
                     self.field_history.laps.push(l.clone());
@@ -560,6 +539,38 @@ impl TeamTask {
             };
             self.broadcast(&[event]);
         }
+    }
+
+    /// In one transaction: a full grid crossing the line costs one disk write, not sixty.
+    async fn save_field(&self, session: &str, events: &[FieldEvent]) -> sqlx::Result<()> {
+        let mut tx = self.db.begin().await?;
+        for e in events {
+            match e {
+                FieldEvent::Lap(l) => sqlx::query(
+                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
+                )
+                .bind(session)
+                .bind(l.vehicle_id)
+                .bind(&l.vehicle)
+                .bind(l.lap as i32)
+                .bind(&l.driver)
+                .bind(&l.class)
+                .bind(l.lap_time)
+                .bind(l.pit)
+                .execute(&mut *tx)
+                .await?,
+                FieldEvent::Stop(st) => sqlx::query("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
+                    .bind(session)
+                    .bind(st.vehicle_id)
+                    .bind(&st.vehicle)
+                    .bind(st.lap as i32)
+                    .bind(st.pit_in_s)
+                    .bind(st.pit_out_s)
+                    .execute(&mut *tx)
+                    .await?,
+            };
+        }
+        tx.commit().await
     }
 
     async fn save_lap(&self, l: &LapRecord) -> sqlx::Result<()> {
@@ -610,7 +621,7 @@ impl TeamTask {
         let doc = StrategyDoc { version: base_version + 1, plan, edited_by: Some(user) };
         let saved = sqlx::query(
             "INSERT INTO strategies (team_id, version, plan, edited_by) VALUES ($1, $2, $3, $4)
-             ON CONFLICT (team_id) DO UPDATE SET version = EXCLUDED.version, plan = EXCLUDED.plan, edited_by = EXCLUDED.edited_by, updated_at = now()",
+             ON CONFLICT (team_id) DO UPDATE SET version = EXCLUDED.version, plan = EXCLUDED.plan, edited_by = EXCLUDED.edited_by, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)",
         )
         .bind(&self.team_id)
         .bind(doc.version)
@@ -638,7 +649,7 @@ impl TeamTask {
         if self.last_chat.get(&user).is_some_and(|t| t.elapsed() < CHAT_INTERVAL) {
             return Err("Un message par seconde maximum".into());
         }
-        let row = sqlx::query("INSERT INTO chat_messages (team_id, author, text) VALUES ($1, $2, $3) RETURNING (extract(epoch FROM at) * 1000)::bigint AS ms")
+        let row = sqlx::query("INSERT INTO chat_messages (team_id, author, text) VALUES ($1, $2, $3) RETURNING at AS ms")
             .bind(&self.team_id)
             .bind(&user)
             .bind(&text)
@@ -659,7 +670,7 @@ impl TeamTask {
     }
 }
 
-async fn load_field_history(db: &PgPool, session: &str) -> sqlx::Result<FieldHistory> {
+async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {
     let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
         .bind(session)
         .fetch_all(db)

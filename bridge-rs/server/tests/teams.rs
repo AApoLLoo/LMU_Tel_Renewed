@@ -139,3 +139,22 @@ async fn create_team_ignores_car_category() {
     let (s, _) = call(&app, "POST", "/api/teams", Some(&max), Some(json!({"id": "fbt", "car_category": "GT3"}))).await;
     assert_eq!(s, 201);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_leaders_cannot_both_leave() {
+    let app = TestApp::spawn().await;
+    let max = register(&app, "max").await;
+    let lea = register(&app, "lea").await;
+    for i in 0..10 {
+        let id = format!("team-{i}");
+        create_team(&app, &max, &id, None).await;
+        join(&app, &lea, &id).await;
+        let (s, _) = call(&app, "PATCH", &format!("/api/teams/{id}/members/lea"), Some(&max), Some(json!({"role": "leader"}))).await;
+        assert_eq!(s, 200);
+        let (a, b) = (format!("/api/teams/{id}/members/max"), format!("/api/teams/{id}/members/lea"));
+        let (a, b) = tokio::join!(call(&app, "DELETE", &a, Some(&max), None), call(&app, "DELETE", &b, Some(&lea), None));
+        let mut got = [a.0, b.0];
+        got.sort();
+        assert_eq!(got, [200, 409], "team {i}");
+    }
+}

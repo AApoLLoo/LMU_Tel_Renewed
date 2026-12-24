@@ -1,6 +1,6 @@
 //! Administration commands run on the server host (`fbt-server admin …`).
 
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CliError {
@@ -10,7 +10,7 @@ pub enum CliError {
     Db(#[from] sqlx::Error),
 }
 
-async fn set_admin(db: &PgPool, username: &str, admin: bool) -> Result<(), CliError> {
+async fn set_admin(db: &SqlitePool, username: &str, admin: bool) -> Result<(), CliError> {
     let r = sqlx::query("UPDATE users SET is_admin = $2 WHERE lower(username) = lower($1)").bind(username).bind(admin).execute(db).await?;
     if r.rows_affected() == 0 {
         return Err(CliError::UnknownUser(username.into()));
@@ -18,16 +18,16 @@ async fn set_admin(db: &PgPool, username: &str, admin: bool) -> Result<(), CliEr
     Ok(())
 }
 
-pub async fn grant(db: &PgPool, username: &str) -> Result<(), CliError> {
+pub async fn grant(db: &SqlitePool, username: &str) -> Result<(), CliError> {
     set_admin(db, username, true).await
 }
 
-pub async fn revoke(db: &PgPool, username: &str) -> Result<(), CliError> {
+pub async fn revoke(db: &SqlitePool, username: &str) -> Result<(), CliError> {
     set_admin(db, username, false).await
 }
 
 /// Sets a random 16-character password and returns it.
-pub async fn reset_password(db: &PgPool, username: &str) -> Result<String, CliError> {
+pub async fn reset_password(db: &SqlitePool, username: &str) -> Result<String, CliError> {
     const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).expect("system random generator");

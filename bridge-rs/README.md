@@ -35,14 +35,13 @@ It serves what is already built: `cargo build -p fbt-server --release` here, `np
 By hand:
 Each command below keeps running in its own PowerShell window.
 
-1. A PostgreSQL database.
-2. The server, from `bridge-rs/`. Keep the same `JWT_SECRET` from one start to the next, or everyone is signed out:
+1. The server, from `bridge-rs/`. Keep the same `JWT_SECRET` from one start to the next, or everyone is signed out:
    ```powershell
-   $env:DATABASE_URL="postgres://<user>@127.0.0.1:<port>/<database>"; $env:JWT_SECRET="<32 characters or more>"; $env:SITE_ORIGIN="http://127.0.0.1:4173"
+   $env:FBT_DB="$env:TEMP\fbt-dev.db"; $env:JWT_SECRET="<32 characters or more>"; $env:SITE_ORIGIN="http://127.0.0.1:4173"
    cargo run -p fbt-server
    ```
-3. The site, from `site/`: `npm run build`, then `npx vite preview --host 127.0.0.1 --port 4173 --strictPort`.
-4. The app, from `bridge-rs/app/`: `npm run tauri dev`, or the installed one.
+2. The site, from `site/`: `npm run build`, then `npx vite preview --host 127.0.0.1 --port 4173 --strictPort`.
+3. The app, from `bridge-rs/app/`: `npm run tauri dev`, or the installed one.
 
 The site must be opened at `SITE_ORIGIN` exactly: the server refuses `http://localhost:4173`.
 

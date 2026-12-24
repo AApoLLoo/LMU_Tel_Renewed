@@ -289,7 +289,7 @@ async fn slow_site_is_dropped_others_continue() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unreadable_database_refuses_clients() {
     // A task that could not load its state must not serve (and later overwrite) an empty one.
-    let db = sqlx::postgres::PgPoolOptions::new().acquire_timeout(Duration::from_millis(300)).connect_lazy("postgres://x:x@127.0.0.1:1/x").unwrap();
+    let db = sqlx::sqlite::SqlitePoolOptions::new().acquire_timeout(Duration::from_millis(300)).connect_lazy("sqlite:/no/such/folder/fbt.db").unwrap();
     let hub = Hub::with_timings(db, timings());
     let (so, mut site) = site_out();
     hub.team("fbt").site_join("lea".into(), so).await;
@@ -310,7 +310,7 @@ async fn restart_ignores_a_session_row_made_by_a_trace_upload() {
     team.bridge_message(conn, lap(1)).await;
     site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 1)).await;
     // Another driver's bridge uploaded a trace under its own id: a newer row with no track.
-    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ('fbt_RACE_2000', 'fbt', 'race', now() + interval '1 hour')").execute(&app.db).await.unwrap();
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ('fbt_RACE_2000', 'fbt', 'race', (unixepoch() + 3600) * 1000)").execute(&app.db).await.unwrap();
 
     let hub2 = Hub::with_timings(app.db.clone(), timings());
     let (so, _s) = site_out();

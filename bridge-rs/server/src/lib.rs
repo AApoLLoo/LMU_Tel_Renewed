@@ -7,7 +7,6 @@ pub mod cloudflare;
 pub mod config;
 pub mod db;
 pub mod error;
-pub mod export;
 pub mod hub;
 pub mod retention;
 pub mod http;
@@ -20,7 +19,7 @@ use axum::http::{HeaderValue, Method, header};
 use axum::routing::get;
 use axum::{Json, extract::State};
 use config::Config;
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -31,7 +30,7 @@ pub const BODY_LIMIT: usize = 256 * 1024;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: PgPool,
+    pub db: SqlitePool,
     pub config: Arc<Config>,
     pub limiter: Arc<client_ip::LoginLimiter>,
     pub hub: hub::Hub,
@@ -69,7 +68,7 @@ pub fn router(state: AppState) -> Router {
 /// Connects to the database, binds `listen_addr` and serves in a background task.
 /// Returns the bound address (useful with port 0) and the task.
 pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
-    let db = db::connect(&config.database_url).await?;
+    let db = db::connect(&config.db_path).await?;
     let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
     let addr = listener.local_addr()?;
     tokio::spawn(retention::run(db.clone(), config.retention_days));

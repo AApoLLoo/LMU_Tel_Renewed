@@ -76,11 +76,11 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
     };
     let mut tx = s.db.begin().await?;
     // The bridge may have been offline for the whole session: the live task never created it.
-    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ($1, $2, $3, to_timestamp($4)) ON CONFLICT (id) DO NOTHING")
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING")
         .bind(&up.session_id)
         .bind(&team)
         .bind(session_id::kind_str(kind))
-        .bind(unix as f64)
+        .bind(i64::try_from(unix.saturating_mul(1000)).unwrap_or(i64::MAX))
         .execute(&mut *tx)
         .await?;
     let inserted = sqlx::query(
@@ -104,7 +104,7 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
         sqlx::query(
             "INSERT INTO track_outlines (team_id, track, lap_time, points)
              SELECT team_id, track, $2, $3 FROM sessions WHERE id = $1 AND track <> ''
-             ON CONFLICT (team_id, track) DO UPDATE SET lap_time = EXCLUDED.lap_time, points = EXCLUDED.points, updated_at = now()
+             ON CONFLICT (team_id, track) DO UPDATE SET lap_time = EXCLUDED.lap_time, points = EXCLUDED.points, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
              WHERE EXCLUDED.lap_time < track_outlines.lap_time",
         )
         .bind(&up.session_id)
@@ -132,7 +132,7 @@ async fn sessions(State(s): State<AppState>, user: AuthUser, Path(team): Path<St
         return Err(ApiError::Forbidden);
     }
     let rows = sqlx::query(
-        "SELECT s.id, s.kind, s.track, (extract(epoch FROM s.started_at) * 1000)::bigint AS ms,
+        "SELECT s.id, s.kind, s.track, s.started_at AS ms,
                 (SELECT count(*) FROM lap_traces t WHERE t.session_id = s.id) AS laps
          FROM sessions s WHERE s.team_id = $1 ORDER BY s.started_at DESC",
     )

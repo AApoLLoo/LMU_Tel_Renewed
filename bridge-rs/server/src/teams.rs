@@ -2,7 +2,7 @@
 
 use crate::auth::AuthUser;
 use protocol::TeamRole;
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 
 pub fn role_str(r: TeamRole) -> &'static str {
     match r {
@@ -19,7 +19,7 @@ pub fn parse_role(s: &str) -> Option<TeamRole> {
     }
 }
 
-pub async fn membership(db: &PgPool, team_id: &str, user_id: i64) -> sqlx::Result<Option<TeamRole>> {
+pub async fn membership(db: &SqlitePool, team_id: &str, user_id: i64) -> sqlx::Result<Option<TeamRole>> {
     let row: Option<(String,)> = sqlx::query_as("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2")
         .bind(team_id)
         .bind(user_id)

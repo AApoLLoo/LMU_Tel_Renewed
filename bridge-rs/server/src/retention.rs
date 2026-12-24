@@ -1,25 +1,25 @@
 //! Analysis lap samples are the bulk of the database: they are cleared after a retention period,
 //! the lap summaries stay.
 
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Clears the samples of laps received more than `days` before `now`; `0` keeps everything.
 /// Returns the number of laps cleared.
-pub async fn sweep(db: &PgPool, days: u32, now: SystemTime) -> sqlx::Result<u64> {
+pub async fn sweep(db: &SqlitePool, days: u32, now: SystemTime) -> sqlx::Result<u64> {
     if days == 0 {
         return Ok(0);
     }
     let cutoff = now.duration_since(UNIX_EPOCH).unwrap_or_default().saturating_sub(Duration::from_secs(u64::from(days) * 86_400));
-    let done = sqlx::query("UPDATE lap_traces SET samples_gz = NULL WHERE samples_gz IS NOT NULL AND received_at < to_timestamp($1)")
-        .bind(cutoff.as_secs_f64())
+    let done = sqlx::query("UPDATE lap_traces SET samples_gz = NULL WHERE samples_gz IS NOT NULL AND received_at < $1")
+        .bind(cutoff.as_millis() as i64)
         .execute(db)
         .await?;
     Ok(done.rows_affected())
 }
 
 /// Sweeps at start, then every hour.
-pub async fn run(db: PgPool, days: u32) {
+pub async fn run(db: SqlitePool, days: u32) {
     let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
     loop {
         every_hour.tick().await;
