@@ -140,6 +140,8 @@ export default function App() {
               setUnfolded(false);
               refresh("race");
             }}
+            onLogout={logout}
+            onBack={boot?.team ? () => setScreen("settings") : undefined}
           />}
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}

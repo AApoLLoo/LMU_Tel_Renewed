@@ -1,9 +1,11 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, LogOut, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api";
 import type { Lineup } from "../bindings/Lineup";
 
-export default function TeamPicker({ onChosen }: { onChosen: (label: string) => void }) {
+type Props = { onChosen: (label: string) => void; onLogout: () => void; /** Absent until a first team is set. */ onBack?: () => void };
+
+export default function TeamPicker({ onChosen, onLogout, onBack }: Props) {
   const [teams, setTeams] = useState<Lineup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,7 +28,20 @@ export default function TeamPicker({ onChosen }: { onChosen: (label: string) => 
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">
       <div>
-        <h2 className="font-semibold">Choisis ton équipe</h2>
+        <div className="flex items-center gap-1">
+          {onBack && (
+            <button className="icon-btn -ml-2" aria-label="Retour" title="Retour" onClick={onBack}>
+              <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+            </button>
+          )}
+          <h2 className="mr-auto font-semibold">Choisis ton équipe</h2>
+          <button className="icon-btn" aria-label="Actualiser" title="Actualiser" onClick={load}>
+            <RotateCw size={16} strokeWidth={1.5} aria-hidden />
+          </button>
+          <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={onLogout}>
+            <LogOut size={16} strokeWidth={1.5} aria-hidden />
+          </button>
+        </div>
         <p className="mt-1 text-fg-2">Le bridge enverra tes données à l'équipe choisie. Tu pourras changer dans les réglages.</p>
       </div>
       {error && (
@@ -54,7 +69,7 @@ export default function TeamPicker({ onChosen }: { onChosen: (label: string) => 
           ))}
         </ul>
       )}
-      <p className="mt-auto text-xs text-fg-3">Pour rejoindre une équipe, passe par le site, à côté.</p>
+      <p className="mt-auto text-xs text-fg-3">Pour rejoindre une équipe, passe par le site, à côté, puis actualise la liste.</p>
     </div>
   );
 }
