@@ -45,8 +45,8 @@ export function FuelCard({ wall }: { wall: WallData }) {
   const recent = state.laps.filter((l) => !l.pit_lap).slice(-BAR_LAPS)
   const fuelBars = recent.flatMap((l) => (l.fuel_used == null ? [] : [{ lap: l.lap, v: l.fuel_used }]))
   const veBars = data.activeVECons > 0 ? recent.flatMap((l) => (vePercent(l.ve_used) == null ? [] : [{ lap: l.lap, v: vePercent(l.ve_used)! }])) : []
-  const fuelTarget = data.fuelSaving?.fuelTarget ?? data.targetFuelCons
-  const veTarget = data.fuelSaving?.veTarget ?? data.targetVECons
+  const fuelTarget = plan.target?.fuel_per_lap ?? data.fuelSaving?.fuelTarget ?? data.targetFuelCons
+  const veTarget = (plan.target?.ve_per_lap || data.fuelSaving?.veTarget) ?? data.targetVECons
   const pct = (l: number) => `${Math.min(100, Math.max(0, (l / capacity) * 100))}%`
   return (
     <section data-testid="fuel" className="fbt-panel px-5 py-4">

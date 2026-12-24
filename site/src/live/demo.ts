@@ -63,10 +63,13 @@ export const DEMO_PLAN: RacePlan = {
   race: {
     duration_h: RACE_SECONDS / 3600, tank_l: TANK, fuel_per_lap: FUEL_PER_LAP, ve_per_lap: VE_PER_LAP * 100,
     pit_time_s: PIT_TIME, drive_min_s: 3600, drive_max_s: 9000,
+    lap_time_s: 101, tyre_deg_s: 0.08, lane_s: 24, save_cost_s: 0.1, start_tod_s: START_TOD_S,
   },
   drivers: Object.fromEntries(DRIVERS.map((d) => [d.user, { color: d.color }])),
   stints: {},
   notes: {},
+  scenarios: [],
+  target: null,
   // What the plan expected of each stint when it started: a touch optimistic, as plans are.
   frozen: {
     session: SESSION_ID,

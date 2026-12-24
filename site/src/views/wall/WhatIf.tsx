@@ -2,7 +2,6 @@
 import type { ReactNode } from 'react'
 import { PIT_LANE_LOSS } from '../../engine/constants'
 import { nextStopFuel, pitTimeSeconds } from '../../engine/inputs'
-import { pitLaneLoss } from '../../engine/pitLane'
 import { tyreChange } from '../../engine/pitStop'
 import { lastPossibleLap } from '../../engine/stopWindow'
 import { carClass } from '../../classes'
@@ -48,7 +47,7 @@ export function WhatIf({ wall }: { wall: WallData }) {
   const total = run ? run.to - run.from : 0
   const done = run ? Math.min(total, Math.max(0, lap - run.from)) : 0
   const stop = next?.stopS ?? pitTimeSeconds(state.env)
-  const lane = pitLaneLoss(state.laps, state.averages.lap_time) ?? PIT_LANE_LOSS
+  const lane = input.pitLaneLoss ?? PIT_LANE_LOSS
   const fuel = next ? nextStopFuel(plan, state.car, next, data.activeFuelCons, lap) : null
   const tyres = next ? tyreChange(next.tyres) : 0
   const tod = state.field?.session.time_of_day_s

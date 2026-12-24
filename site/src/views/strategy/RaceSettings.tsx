@@ -38,6 +38,11 @@ const FIELDS: { key: keyof Settings; label: string; scale?: number; step: number
   { key: 'fuel_per_lap', label: 'Carburant par tour (L)', step: 0.01 },
   { key: 've_per_lap', label: 'Énergie par tour (%)', step: 0.1 },
   { key: 'pit_time_s', label: "Durée d'arrêt (s)", step: 1 },
+  { key: 'start_tod_s', label: 'Heure de départ en piste (h)', scale: 3600, step: 0.5 },
+  { key: 'lap_time_s', label: 'Temps au tour (s)', step: 0.1 },
+  { key: 'tyre_deg_s', label: 'Usure : temps perdu par tour (s)', step: 0.01 },
+  { key: 'lane_s', label: 'Voie des stands (s)', step: 1 },
+  { key: 'save_cost_s', label: 'Coût d’1 % économisé (s/tour)', step: 0.01 },
   { key: 'drive_min_s', label: 'Temps de conduite min (h)', scale: 3600, step: 0.25 },
   { key: 'drive_max_s', label: 'Temps de conduite max (h)', scale: 3600, step: 0.25 },
 ]
@@ -57,7 +62,7 @@ export function RaceSettings({ plan, values, fromGame, drivers, edit, onClose }:
         {FIELDS.map((f) => (
           <NumberSetting key={f.key} label={f.label} value={fromGame.has(f.key) ? values[f.key] : plan.race[f.key]} scale={f.scale} step={f.step} fromGame={fromGame.has(f.key)} onCommit={(v) => edit((p) => setRace(p, { [f.key]: v }))} />
         ))}
-        <p className="text-xs text-slate-400">Les valeurs marquées jeu viennent de LMU. Temps de conduite : 0 = pas de limite. Les consommations servent tant que la voiture n'a pas bouclé de tour.</p>
+        <p className="text-xs text-slate-400">Les valeurs marquées jeu viennent de LMU. Temps de conduite : 0 = pas de limite. Le temps au tour, l'usure, la voie et les consommations servent tant que le bridge ne les a pas mesurés.</p>
         <h3 className="mt-2 text-sm font-medium text-fg-2">Couleur des pilotes</h3>
         {drivers.map((d) => (
           <label key={d.user} className="flex items-center justify-between gap-3 text-sm">

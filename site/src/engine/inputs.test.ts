@@ -118,7 +118,7 @@ test('class_comes_from_player_vehicle', () => {
   expect(cautionInputs(spectating, plan, team)!.useVE).toBe(false)
 })
 
-const MANUAL = { duration_h: 24, tank_l: 90, fuel_per_lap: 3, ve_per_lap: 5, pit_time_s: 60, drive_min_s: 1800, drive_max_s: 9000 }
+const MANUAL = { ...DEFAULT_PLAN.race, duration_h: 24, tank_l: 90, fuel_per_lap: 3, ve_per_lap: 5, pit_time_s: 60, drive_min_s: 1800, drive_max_s: 9000 }
 const manualPlan = { ...DEFAULT_PLAN, race: MANUAL }
 
 function withGame(game: { tank?: number | null; fuel?: number | null; ve?: number | null; pit?: number | null; end?: number | null }): LiveState {
@@ -133,7 +133,7 @@ function withGame(game: { tank?: number | null; fuel?: number | null; ve?: numbe
 
 test('game_values_replace_manual', () => {
   const r = raceSettings(withGame({ tank: 75, fuel: 2.9, ve: 8, pit: 42, end: 21600 }), manualPlan)
-  expect(r.values).toEqual({ duration_h: 6, tank_l: 75, fuel_per_lap: 2.9, ve_per_lap: 8, pit_time_s: 42, drive_min_s: 1800, drive_max_s: 9000 })
+  expect(r.values).toEqual({ ...DEFAULT_PLAN.race, duration_h: 6, tank_l: 75, fuel_per_lap: 2.9, ve_per_lap: 8, pit_time_s: 42, drive_min_s: 1800, drive_max_s: 9000 })
   expect([...r.fromGame].sort()).toEqual(['duration_h', 'fuel_per_lap', 'pit_time_s', 'tank_l', 've_per_lap'])
 })
 

@@ -3,25 +3,22 @@ import type { LapRecord, Stint as StintRun } from '../protocol'
 import type { FrozenStint, RacePlan } from '../strategy/plan'
 import { vePercent } from './inputs'
 import { median } from './rivals'
-import { stintBounds } from './stintTimes'
-import type { StrategyData, StrategyInput } from './strategyEngine'
+import type { StrategyData } from './strategyEngine'
 import { tyreWear, wearFromLaps } from './tyreWear'
 
 /** The plan of the stint being driven, to freeze now: null when it already is, or before a lap is timed. */
 export function frozenNow(p: {
-  plan: RacePlan; session: string | null; data: StrategyData; input: StrategyInput; runs: StintRun[]; lapKnown: boolean
+  plan: RacePlan; session: string | null; data: StrategyData; lapKnown: boolean
 }): { index: number; stint: FrozenStint } | null {
-  const { plan, session, data, input } = p
+  const { plan, session, data } = p
   const current = data.stints.find((s) => s.isCurrent)
   if (!session || !current || !current.driverId || !p.lapKnown || data.activeLapTime <= 0) return null
   if (plan.frozen.session === session && plan.frozen.stints[current.id]) return null
-  // The current stint counts the laps left from here: add those already run, for a page opened mid-stint.
-  const done = Math.max(0, input.currentLap - stintBounds(current, p.runs).from)
   return {
     index: current.id,
     stint: {
       driver: current.driverId,
-      laps: done + current.lapsCount,
+      laps: current.ranLaps + current.lapsCount,
       lapTime: data.activeLapTime,
       fuelPerLap: data.targetFuelCons,
       vePerLap: data.targetVECons,

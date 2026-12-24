@@ -23,6 +23,8 @@ export interface StrategyInput {
 
   // Race state
   currentStint: number
+  /** Laps already run in it. */
+  currentStintRun?: number
   raceTimeRemaining: number
   avgLapTimeSeconds: number
   leaderLaps: number
@@ -72,7 +74,10 @@ export interface Stint {
   isNext: boolean
   isDone: boolean
   note: string
+  /** Laps still to run, for the stint being driven. */
   lapsCount: number
+  /** Laps already run in the stint being driven, 0 for the others: a planned length is `ranLaps + lapsCount`. */
+  ranLaps: number
   /** Stationary time of the stop before this stint, from the game's crew timings (future stints only). */
   stopS?: number
 }
@@ -124,7 +129,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
   const {
     currentLap, carCategory, fuelCurrent, fuelMax, fuelAvgCons, veAvgCons, veLastLapCons,
     strategyEstPitTime,
-    currentStint: currentStintIndex, raceTimeRemaining, avgLapTimeSeconds,
+    currentStint: currentStintIndex, currentStintRun = 0, raceTimeRemaining, avgLapTimeSeconds,
     leaderLaps, leaderAvgLapTime, activeDriver, sessionMode,
     drivers, stintConfig, stintNotes,
     fuelCons, veCons, tankCapacity: configTankCapacity,
@@ -183,7 +188,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     const user = configured ?? nextDriver(i > 0 ? stints[i - 1]?.driverId : activeDriver)
     const d = safeDriver(drivers, user)
     stints.push({
-      id: i, stopNum: i + 1, startLap: 0, endLap: 0, lapsCount: 0,
+      id: i, stopNum: i + 1, startLap: 0, endLap: 0, lapsCount: 0, ranLaps: 0,
       fuel: 'DONE', driver: d, driverId: d.user, tyres: config.tyres,
       driverSource: configured ? 'config' : 'auto',
       isCurrent: false, isNext: false, isDone: true,
@@ -208,8 +213,10 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     }
     const d = safeDriver(drivers, user)
 
-    const stintFuelCons = activeFuelCons
-    const stintVECons = useVE && activeVECons > 0 ? activeVECons : 0
+    // What is in the car burns at today's rate; the stints to come are planned on what the team aims for.
+    const aim = (cons: number, target: number | null | undefined) => (simIdx > currentStintIndex && target ? Math.min(cons, target) : cons)
+    const stintFuelCons = aim(activeFuelCons, manualFuelTarget)
+    const stintVECons = useVE && activeVECons > 0 ? aim(activeVECons, manualVETarget) : 0
     const stintMaxLapsByVE = stintVECons > 0 ? Math.floor(100 / stintVECons) : 999
     const stintMaxLapsByFuel = Math.floor(tankCapacity / stintFuelCons)
     let stintMaxLaps = useVE ? Math.min(stintMaxLapsByVE, stintMaxLapsByFuel) : stintMaxLapsByFuel
@@ -220,7 +227,8 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     }
 
     let lapsDuration = stintMaxLaps
-    if (config.laps && config.laps > 0) lapsDuration = Math.min(config.laps, stintMaxLaps)
+    const ranLaps = simIdx === currentStintIndex ? currentStintRun : 0
+    if (config.laps && config.laps > 0) lapsDuration = Math.min(Math.max(1, config.laps - ranLaps), stintMaxLaps)
     if (simulationLap + lapsDuration > totalLapsTarget) lapsDuration = totalLapsTarget - simulationLap
     lapsDuration = Math.max(1, lapsDuration)
 
@@ -257,7 +265,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       stopS,
       id: simIdx, stopNum: simIdx + 1,
       startLap: simulationLap, endLap: simulationLap + lapsDuration,
-      lapsCount: lapsDuration, fuel: fuelDisplay,
+      lapsCount: lapsDuration, ranLaps, fuel: fuelDisplay,
       virtualEnergy: veDisplay,
       driver: d, driverId: d.user, tyres: config.tyres || 'AUTO',
       driverSource: configured ? 'config' : 'auto',

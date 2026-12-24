@@ -10,7 +10,6 @@ import { clockAtLap, intoLapSeconds, stintBounds } from '../../engine/stintTimes
 import { trackLimits } from '../../engine/trackLimits'
 import { tyreShortfall, tyreWear, wearFromLaps } from '../../engine/tyreWear'
 import { useState } from 'react'
-import { pitLaneLoss } from '../../engine/pitLane'
 import { exitGaps, pitWhatIf, type WhatIf } from '../../engine/pitWhatIf'
 import { classStintLaps, median, nextStop, rivalStints, threatOf, type NextStopGuess, type ThreatKind } from '../../engine/rivals'
 import { pitLossSeconds } from '../../engine/strategyEngine'
@@ -75,8 +74,8 @@ const MAX_RIVALS = 6
 /** Recent laps a car's pace is read from. */
 const PACE_LAPS = 5
 
-function readLap(state: LiveState, history: RaceHistory, data: StrategyData, currentLap: number, nextStopLap: number | null, stopS: number): LapReading {
-  const pitLossS = pitLossSeconds(stopS, pitLaneLoss(state.laps, state.averages.lap_time))
+function readLap(state: LiveState, history: RaceHistory, data: StrategyData, currentLap: number, nextStopLap: number | null, stopS: number, laneS: number | null): LapReading {
+  const pitLossS = pitLossSeconds(stopS, laneS)
   const field = state.field!
   const h = state.fieldHistory
   const me = field.vehicles.find((v) => v.is_player)
@@ -136,7 +135,7 @@ export function useWall(): WallData | null {
   const next = data?.stints.find((s) => s.isNext)
   const myLap = state.field?.vehicles.find((v) => v.is_player)?.laps
   const lap = useOncePer(`${myLap}|${history.lastLap}|${state.fieldHistory.stops.length}|${next?.startLap}`, () =>
-    input && data && state.field ? readLap(state, history, data, input.currentLap, next?.startLap ?? null, next?.stopS || input.strategyEstPitTime) : null)
+    input && data && state.field ? readLap(state, history, data, input.currentLap, next?.startLap ?? null, next?.stopS || input.strategyEstPitTime, input.pitLaneLoss ?? null) : null)
   if (!input || !data || !lap) return null
   const caution = cautionInputs(state, plan, team)
   const rain = rainInputs(state)

@@ -21,7 +21,7 @@ test('frozen_now_takes_laps_done_plus_laps_left', () => {
   const { state, input, data } = demoAt(4500)
   const current = data.stints.find((s) => s.isCurrent)!
   const run = state.stints[current.id]!
-  const f = frozenNow({ plan: DEFAULT_PLAN, session: 'S1', data, input, runs: state.stints, lapKnown: true })!
+  const f = frozenNow({ plan: DEFAULT_PLAN, session: 'S1', data, lapKnown: true })!
   expect(f.index).toBe(current.id)
   expect(f.stint.driver).toBe(current.driverId)
   expect(f.stint.laps).toBe(input.currentLap - (run.first_lap - 1) + current.lapsCount)
@@ -29,10 +29,10 @@ test('frozen_now_takes_laps_done_plus_laps_left', () => {
   expect(f.stint.fuelPerLap).toBe(data.targetFuelCons)
   // Already frozen for this session: nothing to write; a new session freezes again.
   const plan = freezeStint(DEFAULT_PLAN, 'S1', f.index, f.stint)
-  expect(frozenNow({ plan, session: 'S1', data, input, runs: state.stints, lapKnown: true })).toBeNull()
-  expect(frozenNow({ plan, session: 'S2', data, input, runs: state.stints, lapKnown: true })).not.toBeNull()
+  expect(frozenNow({ plan, session: 'S1', data, lapKnown: true })).toBeNull()
+  expect(frozenNow({ plan, session: 'S2', data, lapKnown: true })).not.toBeNull()
   // No lap timed yet: the plan's pace is a guess, wait.
-  expect(frozenNow({ plan: DEFAULT_PLAN, session: 'S1', data, input, runs: state.stints, lapKnown: false })).toBeNull()
+  expect(frozenNow({ plan: DEFAULT_PLAN, session: 'S1', data, lapKnown: false })).toBeNull()
 })
 
 const lap = (n: number, over: Partial<LapRecord> = {}): LapRecord => ({

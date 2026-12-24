@@ -14,7 +14,7 @@ export function useFreezePlan(store: LiveStore, send: (baseVersion: number, plan
   const { plan, version, apply } = useStrategy(store, send)
   const input = strategyInputs(state, plan, { members })
   const session = state.session?.session_id ?? null
-  const f = input && frozenNow({ plan, session, data: calculateStrategy(input), input, runs: state.stints, lapKnown: state.averages.lap_time !== null })
+  const f = input && frozenNow({ plan, session, data: calculateStrategy(input), lapKnown: state.averages.lap_time !== null })
   // The version is in the key: a write lost to someone else's edit is tried again on the plan that won.
   const write = f && session ? JSON.stringify({ session, version, index: f.index, stint: f.stint }) : null
   useEffect(() => {

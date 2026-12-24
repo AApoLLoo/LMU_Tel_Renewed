@@ -1,4 +1,4 @@
-import { boxThisLap, DEFAULT_PLAN, freezeStint, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
+import { addScenario, boxThisLap, DEFAULT_PLAN, editScenario, followScenario, nudgeLaps, removeScenario, freezeStint, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
 
 test('empty_plan_is_default', () => {
   expect(parsePlan({})).toEqual(DEFAULT_PLAN)
@@ -6,6 +6,7 @@ test('empty_plan_is_default', () => {
   expect(parsePlan('texte')).toEqual(DEFAULT_PLAN)
   expect(DEFAULT_PLAN.race).toEqual({
     duration_h: 24, tank_l: 90, fuel_per_lap: 3.0, ve_per_lap: 0, pit_time_s: 60, drive_min_s: 0, drive_max_s: 0,
+    lap_time_s: 210, tyre_deg_s: 0.05, lane_s: 28, save_cost_s: 0.1, start_tod_s: 57600,
   })
 })
 
@@ -50,7 +51,7 @@ test('stable_json_ignores_key_order', () => {
 
 test('box_this_lap_ends_the_current_stint_now', () => {
   const base = setStint(DEFAULT_PLAN, 6, { tyres: '4', laps: 20 })
-  const p = boxThisLap(base, { id: 6, startLap: 169 }, 181)
+  const p = boxThisLap(base, { id: 6, ranLaps: 12 })
   expect(p.stints['6']).toEqual({ tyres: '4', laps: 13 })
 })
 
@@ -66,4 +67,41 @@ test('freeze_stint_starts_over_on_a_new_session', () => {
   const p = freezeStint(DEFAULT_PLAN, 'S1', 0, FROZEN)
   expect(freezeStint(p, 'S1', 1, { ...FROZEN, driver: 'lea' }).frozen.stints).toEqual({ 0: FROZEN, 1: { ...FROZEN, driver: 'lea' } })
   expect(freezeStint(p, 'S2', 0, { ...FROZEN, laps: 9 }).frozen).toEqual({ session: 'S2', stints: { 0: { ...FROZEN, laps: 9 } } })
+})
+
+test('nudge_counts_the_laps_already_run', () => {
+  expect(nudgeLaps(DEFAULT_PLAN, { id: 3, ranLaps: 8, lapsCount: 4 }, 1).stints['3']).toEqual({ laps: 13 })
+  expect(nudgeLaps(DEFAULT_PLAN, { id: 3, ranLaps: 8, lapsCount: 1 }, -1).stints['3']).toEqual({ laps: 9 }) // not below the lap being driven
+  expect(nudgeLaps(DEFAULT_PLAN, { id: 4, ranLaps: 0, lapsCount: 1 }, -1).stints['4']).toEqual({ laps: 1 })
+})
+
+const SC = { id: 'a', name: 'Doubles relais', stints: { 3: { driver: 'lea', laps: 10 } }, save_pct: 2 }
+
+test('scenarios_parsed_and_garbage_dropped', () => {
+  const p = parsePlan({ scenarios: [SC, 4, { id: 'b' }, { id: 'c', name: 'C', stints: { 1: { tyres: '0' } }, save_pct: 'x' }, { ...SC }], target: { fuel_per_lap: 3, ve_per_lap: 7 } })
+  expect(p.scenarios).toEqual([SC, { id: 'c', name: 'C', stints: { 1: { tyres: '0' } }, save_pct: 0 }]) // same id twice: the first stays
+  expect(p.target).toEqual({ fuel_per_lap: 3, ve_per_lap: 7 })
+  expect(parsePlan({ scenarios: 'x', target: { fuel_per_lap: 'x' } })).toMatchObject({ scenarios: [], target: null })
+})
+
+test('scenario_added_edited_removed', () => {
+  const p = addScenario(DEFAULT_PLAN, SC)
+  expect(editScenario(p, 'a', { name: 'B' }).scenarios[0]).toEqual({ ...SC, name: 'B' })
+  expect(editScenario(p, 'zz', { name: 'B' })).toEqual(p) // deleted by someone else meanwhile
+  expect(removeScenario(p, 'a').scenarios).toEqual([])
+  let full = DEFAULT_PLAN
+  for (let i = 0; i < 9; i++) full = addScenario(full, { ...SC, id: String(i) })
+  expect(full.scenarios).toHaveLength(6)
+})
+
+test('following_a_scenario_rewrites_the_coming_stints_only', () => {
+  const base = { ...DEFAULT_PLAN, stints: { 1: { driver: 'max', laps: 12 }, 2: { driver: 'max', tyres: '2', laps: 11 }, 3: { driver: 'zoe' }, 9: { laps: 4 } } }
+  const sc = { ...SC, stints: { 1: { driver: 'lea', laps: 3 }, 2: { driver: 'lea', laps: 9 }, 3: { driver: 'lea', laps: 10 } } }
+  const target = { fuel_per_lap: 2.9, ve_per_lap: 7.4 }
+  const p = followScenario(base, sc, 2, target)
+  // Stint 1 is run; stint 2 is on track: its driver and tyres are facts, only its end moves.
+  expect(p.stints).toEqual({ 1: { driver: 'max', laps: 12 }, 2: { driver: 'max', tyres: '2', laps: 9 }, 3: { driver: 'lea', laps: 10 } })
+  expect(p.target).toEqual(target)
+  // Before the race every stint is still to come.
+  expect(followScenario(base, sc, null, null).stints).toEqual(sc.stints)
 })

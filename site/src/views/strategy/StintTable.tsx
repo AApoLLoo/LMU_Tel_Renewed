@@ -3,7 +3,7 @@ import { tyreChange } from '../../engine/pitStop'
 import type { Stint } from '../../engine/strategyEngine'
 import type { Driver } from '../../engine/types'
 import { seconds } from '../../format'
-import { setNote, setStint, type RacePlan } from '../../strategy/plan'
+import { nudgeLaps, setNote, setStint, type RacePlan } from '../../strategy/plan'
 
 type Edit = (fn: (p: RacePlan) => RacePlan) => void
 
@@ -41,7 +41,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
             const isSel = s.id === selected
             const editable = isSel && !s.isDone
             const n = s.stopNum
-            const laps = (delta: number) => edit((p) => setStint(p, s.id, { laps: Math.min(100, Math.max(1, (s.lapsCount || 1) + delta)) }))
+            const laps = (delta: number) => edit((p) => nudgeLaps(p, s, delta))
             return (
               <tr
                 key={s.id}
@@ -54,11 +54,11 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                   <span className={`inline-flex h-7 w-7 items-center justify-center rounded text-xs font-bold ${s.isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{n}</span>
                 </td>
                 <td className="p-2 font-mono text-slate-200">{changeAt(s)}</td>
-                <td className="p-2 font-mono text-slate-300">{s.isDone ? 'fait' : `${s.startLap} → ${s.endLap}`}</td>
+                <td className="p-2 font-mono text-slate-300">{s.isDone ? 'fait' : `${s.startLap - s.ranLaps + 1} → ${s.endLap}`}</td>
                 <td className="p-2">
                   <span className="flex items-center gap-1">
                     {editable && <button type="button" className={small} aria-label="Un tour de moins" onClick={() => laps(-1)}>−</button>}
-                    <span aria-label={`Tours du relais ${n}`} data-laps={s.lapsCount} className="min-w-10 text-center font-mono font-bold text-white">{s.isDone ? '—' : s.lapsCount}</span>
+                    <span aria-label={`Tours du relais ${n}`} data-laps={s.ranLaps + s.lapsCount} className="min-w-10 text-center font-mono font-bold text-white">{s.isDone ? '—' : s.ranLaps + s.lapsCount}</span>
                     {editable && <button type="button" className={small} aria-label="Un tour de plus" onClick={() => laps(1)}>+</button>}
                   </span>
                 </td>

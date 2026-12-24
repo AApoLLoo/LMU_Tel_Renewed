@@ -30,25 +30,25 @@ function setup(car = demoSnapshot(4500).car!) {
 function current(store: LiveStore) {
   const s = store.getState()
   const input = strategyInputs(s, parsePlan(s.strategy.plan), { members })!
-  return { stint: calculateStrategy(input).stints.find((x) => x.isCurrent)!, lap: input.currentLap }
+  return { stint: calculateStrategy(input).stints.find((x) => x.isCurrent)! }
 }
 
 const lastPlan = (fn: ReturnType<typeof setup>['editStrategy']) => fn.mock.calls[fn.mock.calls.length - 1]![1]
 
 test('banner_asks_and_boxes_this_lap', () => {
   const { store, editStrategy } = setup()
-  const { stint, lap } = current(store)
+  const { stint } = current(store)
   expect(screen.getByText(TITLE)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Rentrer ce tour' }))
-  expect(lastPlan(editStrategy).stints[String(stint.id)]!.laps).toBe(lap - stint.startLap + 1)
+  expect(lastPlan(editStrategy).stints[String(stint.id)]!.laps).toBe(stint.ranLaps + 1)
 })
 
 test('r_key_boxes_this_lap', () => {
   const { store, editStrategy } = setup()
-  const { stint, lap } = current(store)
+  const { stint } = current(store)
   fireEvent.keyDown(window, { key: 'r' })
   expect(editStrategy).toHaveBeenCalledTimes(1)
-  expect(lastPlan(editStrategy).stints[String(stint.id)]!.laps).toBe(lap - stint.startLap + 1)
+  expect(lastPlan(editStrategy).stints[String(stint.id)]!.laps).toBe(stint.ranLaps + 1)
 })
 
 test('keep_plan_hides_until_caution_ends', () => {

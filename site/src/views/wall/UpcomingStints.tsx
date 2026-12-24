@@ -3,11 +3,11 @@ import { nextStopFuel } from '../../engine/inputs'
 import { tyreChange, tyresUsed } from '../../engine/pitStop'
 import { hhmm } from '../../engine/stintTimes'
 import { duration, liters, WAITING } from '../../format'
-import { setStint } from '../../strategy/plan'
+import { nudgeLaps } from '../../strategy/plan'
 import { Kbd } from '../../ui/Kbd'
 import type { WallData } from './useWall'
 
-const step = 'size-7 rounded-md border border-line bg-ink-raised text-fg-1 hover:bg-[#222735]'
+const step = 'size-7 rounded-md border border-line bg-ink-raised text-fg-1 hover:bg-ink-hover'
 
 export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; selected: number | null; onSelect: (id: number) => void }) {
   const { state, plan, data, input, next, drive, edit } = wall
@@ -39,7 +39,7 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
         <tbody>
           {rows.map((s) => {
             const isSel = s.id === selected
-            const laps = (d: number) => edit((p) => setStint(p, s.id, { laps: Math.min(100, Math.max(1, (s.lapsCount || 1) + d)) }))
+            const laps = (d: number) => edit((p) => nudgeLaps(p, s, d))
             const fuel = s.isCurrent ? WAITING : s.id !== next?.id ? s.fuel : nextFuel === null ? WAITING : `+${liters(nextFuel, 0)}`
             const tyres = tyreChange(s.tyres)
             const driven = drive.find((r) => r.user === s.driverId)?.driven ?? 0
@@ -56,7 +56,7 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
                   {isSel ? (
                     <span className="inline-flex items-center gap-1">
                       <button type="button" className={step} aria-label="Un tour de moins" onClick={(e) => { e.stopPropagation(); laps(-1) }}>−</button>
-                      <span className="min-w-8 text-center">{s.lapsCount}</span>
+                      <span className="min-w-8 text-center">{s.ranLaps + s.lapsCount}</span>
                       <button type="button" className={step} aria-label="Un tour de plus" onClick={(e) => { e.stopPropagation(); laps(1) }}>+</button>
                     </span>
                   ) : `${wall.span(s).from + 1}–${wall.span(s).to}`}

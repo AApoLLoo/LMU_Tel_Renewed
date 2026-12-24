@@ -100,7 +100,7 @@ export function raceSettings(s: LiveState, plan: RacePlan): EffectiveRaceSetting
 export const playerClass = (s: LiveState): string => (s.field && me(s.field)?.class) || ''
 
 /** The class decides when the game gives it; without it, an energy per lap above 0 means the car uses virtual energy. */
-function usesVE(s: LiveState, plan: RacePlan): boolean {
+export function usesVE(s: LiveState, plan: RacePlan): boolean {
   const cls = playerClass(s)
   const measured = (s.averages.ve_per_lap ?? 0) > 0
   return cls ? isHybridCategory(cls) || measured : measured || raceSettings(s, plan).values.ve_per_lap > 0
@@ -112,9 +112,10 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
   const race = raceSettings(s, plan).values
   const mine = me(field)
   const leader = field.vehicles.find((v) => v.position === 1)
+  const lapNow = mine?.laps ?? car.lap ?? 0
   const lastVe = s.laps[s.laps.length - 1]?.ve_used ?? null
   return {
-    currentLap: mine?.laps ?? car.lap ?? 0,
+    currentLap: lapNow,
     carCategory: playerClass(s),
     fuelCurrent: car.fuel_l ?? 0,
     fuelMax: race.tank_l,
@@ -123,6 +124,9 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     veLastLapCons: vePercent(lastVe) ?? 0,
     strategyEstPitTime: race.pit_time_s,
     currentStint: currentStint(s),
+    currentStintRun: Math.max(0, lapNow - ((s.stints[currentStint(s)]?.first_lap ?? lapNow + 1) - 1)),
+    manualFuelTarget: plan.target?.fuel_per_lap,
+    manualVETarget: plan.target?.ve_per_lap || undefined,
     raceTimeRemaining: field.session.remaining_s ?? 0,
     avgLapTimeSeconds: s.averages.lap_time ?? 0,
     leaderLaps: leader?.laps ?? 0,
@@ -141,7 +145,7 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     trackLength: field.session.track_length_m ?? 0,
     veCurrent: vePercent(car.ve_fraction) ?? 0,
     pitStopTimes: s.env?.pit_stop_times ?? null,
-    pitLaneLoss: pitLaneLoss(s.laps, s.averages.lap_time),
+    pitLaneLoss: pitLaneLoss(s.laps, s.averages.lap_time) ?? race.lane_s,
   }
 }
 
@@ -157,7 +161,7 @@ export function cautionInputs(s: LiveState, plan: RacePlan, team: TeamInfo): Cau
   return {
     yellowFlagState: field.session.yellow_flag_state,
     onLeadLap: (me(field)?.laps_behind_leader ?? 0) === 0,
-    pitLoss: pitLossSeconds(nextStop || race.pit_time_s, pitLaneLoss(s.laps, s.averages.lap_time)),
+    pitLoss: pitLossSeconds(nextStop || race.pit_time_s, pitLaneLoss(s.laps, s.averages.lap_time) ?? race.lane_s),
     lapsLeft: lapTime > 0 ? Math.ceil(remaining / lapTime) : 0,
     fuelCurrent: car.fuel_l ?? 0,
     tankCapacity: race.tank_l,

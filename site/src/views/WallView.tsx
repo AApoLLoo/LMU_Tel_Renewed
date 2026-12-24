@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useDashboard } from '../dashboard/context'
 import { duration, seconds } from '../format'
 import { useLive } from '../live/useLive'
+import { nudgeLaps } from '../strategy/plan'
 import { useStintShortcuts } from '../strategy/useStintShortcuts'
 import { Card } from '../ui/Card'
 import { TrackMap } from './map/TrackMap'
@@ -76,7 +77,8 @@ function useStamped(items: Omit<Call, 'at'>[], now: number): Call[] {
 export default function WallView() {
   const { wall, selected, select } = useSharedWall()
   const hasField = useLive(useDashboard().store, (s) => s.field !== null)
-  useStintShortcuts({ stints: wall?.data.stints, selected, edit: wall?.edit ?? (() => {}), undo: wall?.undo ?? (() => {}) })
+  const stint = wall?.data.stints.find((s) => s.id === selected && !s.isDone)
+  useStintShortcuts({ nudge: wall && stint ? (d) => wall.edit((p) => nudgeLaps(p, stint, d)) : null, undo: wall?.undo ?? (() => {}) })
   const calls = useStamped(wall ? callsOf(wall) : [], wall?.now ?? 0)
   if (!wall) {
     return (

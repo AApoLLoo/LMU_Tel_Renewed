@@ -33,7 +33,7 @@ function Banner({ icon, title, children, primary, onPrimary, onKeep, tone }: {
 }
 
 export function DecisionBanner({ wall }: { wall: WallData }) {
-  const { cautionCall, rainCall, history, current, next, input, state, edit } = wall
+  const { cautionCall, rainCall, history, current, next, state, edit } = wall
   const [keptCaution, setKeptCaution] = useState<number | null>(null)
   // "Garder le plan" on the rain holds until the rain call changes.
   const [rain, setRain] = useState({ action: rainCall?.action, kept: false })
@@ -42,7 +42,7 @@ export function DecisionBanner({ wall }: { wall: WallData }) {
   const open = history.cautions.find((c) => c.to === null)
   const showCaution = (cautionCall?.action === 'PIT_NOW' || cautionCall?.action === 'STAY_OUT') && !(open && open.from === keptCaution)
   const showRain = (rainCall?.action === 'BOX_WETS' || rainCall?.action === 'BOX_SLICKS') && !rain.kept
-  const box = () => { if (current) edit((p) => boxThisLap(p, current, input.currentLap)) }
+  const box = () => { if (current) edit((p) => boxThisLap(p, current)) }
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'r') return

@@ -81,6 +81,23 @@ describe('calculateStrategy: stints', () => {
     expect(s.stints[2]!.lapsCount).toBe(25)
   })
 
+  it('keeps the end of the current stint where the plan put it', () => {
+    // 20 laps planned; 8 run already, then 9 a lap later: the stint ends on the same lap.
+    const at = (currentLap: number, currentStintRun: number) =>
+      calculateStrategy(baseInput({ currentLap, currentStintRun, fuelCurrent: 90, stintConfig: { 0: { laps: 20 } } })).stints[0]!
+    expect(at(8, 8)).toMatchObject({ ranLaps: 8, lapsCount: 12, endLap: 20 })
+    expect(at(9, 9)).toMatchObject({ ranLaps: 9, lapsCount: 11, endLap: 20 })
+    // Past its planned length: the car boxes this lap.
+    expect(at(21, 21).lapsCount).toBe(1)
+  })
+
+  it('plans the coming stints on the consumption the team aims for', () => {
+    const s = calculateStrategy(baseInput({ manualFuelTarget: 3.5 })) // 100 / 3.5 → 28 laps
+    expect(s.stints[0]!.lapsCount).toBe(12) // what is in the car burns at today's rate
+    expect(s.stints[1]!.lapsCount).toBe(28)
+    expect(s.targetFuelCons).toBe(3.5)
+  })
+
   it('marks past stints as done', () => {
     const s = calculateStrategy(baseInput({ currentStint: 2 }))
     expect(s.stints.slice(0, 2).every((st) => st.isDone && st.fuel === 'DONE')).toBe(true)
