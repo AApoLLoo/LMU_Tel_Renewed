@@ -7,6 +7,7 @@ import { createLiveStore, type LiveStore } from '../../live/store'
 import type { Field } from '../../protocol'
 import { parsePlan, type RacePlan } from '../../strategy/plan'
 import WallView from '../WallView'
+import { WallProvider } from './WallContext'
 
 const members = DEMO_MEMBERS.map((m) => m.username)
 const TITLE = 'Safety car : on rentre ce tour ?'
@@ -22,7 +23,7 @@ function setup(car = demoSnapshot(4500).car!) {
   store.apply({ t: 'snapshot', ...demoSnapshot(4500), field: cautionField(), car }, 0)
   const editStrategy = vi.fn((base: number, plan: RacePlan) => store.apply({ t: 'strategy', version: base + 1, plan, edited_by: 'demo-martin' }, 0))
   const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members, editStrategy }
-  render(<DashboardContext.Provider value={value}><WallView /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={value}><WallProvider><WallView /></WallProvider></DashboardContext.Provider>)
   return { store, editStrategy }
 }
 
@@ -78,7 +79,7 @@ test('rain_banner_asks_for_wets_and_keep_hides_it', () => {
   const snap = demoSnapshot(4500)
   store.apply({ t: 'snapshot', ...snap, field: { ...snap.field!, session: { ...snap.field!.session, yellow_flag_state: 0, wetness_avg: 0.6 } } }, 0)
   const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members, editStrategy: vi.fn() }
-  render(<DashboardContext.Provider value={value}><WallView /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={value}><WallProvider><WallView /></WallProvider></DashboardContext.Provider>)
   expect(screen.getByText('Pluie : pneus pluie ce tour ?')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Garder le plan' }))
   expect(screen.queryByText('Pluie : pneus pluie ce tour ?')).toBeNull()

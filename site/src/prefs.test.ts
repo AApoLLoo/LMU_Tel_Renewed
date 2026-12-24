@@ -3,7 +3,7 @@ import { loadPrefs } from './prefs'
 beforeEach(() => localStorage.clear())
 
 test('old_tab_ids_migrate', () => {
-  const cases: [string, string][] = [['strategy', 'wall'], ['live', 'standings'], ['telemetry', 'analysis'], ['race', 'control'], ['map', 'map']]
+  const cases: [string, string][] = [['strategy', 'wall'], ['live', 'standings'], ['telemetry', 'analysis'], ['race', 'control'], ['map', 'wall']]
   for (const [old, now] of cases) {
     localStorage.setItem('fbt.prefs', JSON.stringify({ tab: old }))
     expect(loadPrefs().tab).toBe(now)

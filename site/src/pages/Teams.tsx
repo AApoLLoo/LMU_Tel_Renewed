@@ -14,7 +14,7 @@ function TeamList({ teams }: { teams: Lineup[] }) {
       {teams.map((t) => (
         <li key={t.id}>
           <Link to={`/equipe/${encodeURIComponent(t.id)}`} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-900/60 px-4 py-3 hover:border-blue-400">
-            <span className="font-bold uppercase italic text-white">{t.id}</span>
+            <span className="font-semibold italic text-white">{t.id}</span>
             <span className="flex gap-2">
               {t.myRole === 'leader' && <Badge tone="info">Chef</Badge>}
             </span>
@@ -66,10 +66,10 @@ export function Teams() {
 
   return (
     <div className="min-h-screen">
-      <div className="fbt-band" />
+      <span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>
       <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold uppercase italic text-white">Mes équipes</h1>
+          <h1 className="text-2xl font-semibold italic text-white">Mes équipes</h1>
           <div className="flex items-center gap-3 text-sm text-slate-300">
             <span>{user?.username}</span>
             <Button variant="ghost" onClick={logout}>Se déconnecter</Button>

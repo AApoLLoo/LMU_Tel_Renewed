@@ -53,7 +53,7 @@ export function WhatIf({ wall }: { wall: WallData }) {
   const tyres = next ? tyreChange(next.tyres) : 0
   const tod = state.field?.session.time_of_day_s
   return (
-    <section data-testid="what-if" className="fbt-panel rounded-xl p-5">
+    <section data-testid="what-if" className="fbt-panel p-5">
       <div className="flex justify-between text-xs text-fg-3">
         <span>Et si on rentre ? · prochain arrêt prévu</span>
         {last !== null && <span>dernier tour possible : {last}</span>}

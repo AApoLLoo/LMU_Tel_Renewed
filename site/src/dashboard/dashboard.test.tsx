@@ -43,16 +43,16 @@ test('dashboard_waiting_states', async () => {
     store.setStatus('live')
     store.apply(emptySnapshot, 0)
   })
-  await screen.findByRole('tab', { name: 'Muret' })
+  await screen.findByRole('tab', { name: 'Direct' })
   await screen.findByText(/en attente des données du bridge/i)
   const text = document.body.textContent ?? ''
   expect(text).not.toMatch(/NaN|undefined|Infinity/)
   expect(text).toContain('Connecté · aucun bridge')
 })
 
-test('seven_tabs_in_order', async () => {
+test('six_tabs_in_order', async () => {
   renderShell()
   await screen.findByRole('tablist')
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Muret', 'Relais', 'Classement', 'Analyse', 'Traces', 'Direction de course', 'Carte'])
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Direct', 'Stratégie', 'Télémétrie', 'Classement', 'Analyse', 'Direction de course'])
   expect(screen.queryByTestId('driver-column')).toBeNull()
 })

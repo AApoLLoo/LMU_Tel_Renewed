@@ -17,11 +17,11 @@ export function GapsCard({ wall }: { wall: WallData }) {
   const back = gapTrend(wall.history.gapsBehind)
   const cls = ahead ? carClass(ahead.class) : null
   return (
-    <section data-testid="gaps" className="fbt-panel rounded-xl px-5 py-4">
+    <section data-testid="gaps" className="border-t border-line pt-4 text-sm">
       {ahead && cls ? (
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-2">
           <span className="text-xs text-fg-3">Devant : <span className="rounded px-1 text-[11px] font-medium text-white" style={{ backgroundColor: cls.color }}>{cls.label}</span> {ahead.vehicle}</span>
-          <span className="font-mono font-bold">{me?.gap_next_s == null ? WAITING : `+${s1(me.gap_next_s)}`}</span>
+          <span className="whitespace-nowrap font-mono font-bold">{me?.gap_next_s == null ? WAITING : `+${s1(me.gap_next_s)}`}</span>
         </div>
       ) : <div className="text-xs text-fg-3">Devant : personne, on est en tête</div>}
       {ahead && front && Math.abs(front.perLap) > STABLE && (

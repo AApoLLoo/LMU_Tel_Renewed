@@ -22,7 +22,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-sm">
-        <thead className="border-b border-white/10 text-xs font-bold uppercase tracking-widest text-slate-400">
+        <thead className="border-b border-white/10 text-sm font-medium text-fg-2">
           <tr>
             <th className="p-2 text-center">#</th>
             <th className="p-2" title="Heure du changement de pilote : réelle pour les relais passés, prévue pour les autres">Relève</th>

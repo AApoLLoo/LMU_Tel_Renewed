@@ -61,7 +61,7 @@ test('averages_come_from_server', () => {
   expect(input.avgLapTimeSeconds).toBe(99.5)
   expect(input.strategyEstPitTime).toBe(62)
   expect(input.activeDriver).toBe('demo-martin')
-  expect(input.drivers.map((d) => d.color)).toEqual(['#3b82f6', '#ec4899', '#22c55e'])
+  expect(input.drivers.map((d) => d.color)).toEqual(['#4f86ff', '#c98500', '#00a3b4'])
 })
 
 const hasNaN = (v: unknown): boolean =>
@@ -189,5 +189,5 @@ test('driver_palette_cycles_and_plan_color_wins', () => {
   const members = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']
   const plan = { ...DEFAULT_PLAN, drivers: { m3: { color: '#123456' } } }
   const drivers = driveInputs(stateAt(4500), plan, { members }).drivers
-  expect(drivers.map((d) => d.color)).toEqual(['#5b8def', '#e39b4c', '#123456', '#c678dd', '#e06c75', '#d7ba7d', '#5b8def'])
+  expect(drivers.map((d) => d.color)).toEqual(['#4f86ff', '#c98500', '#123456', '#d0427e', '#8f7bf0', '#7f9b3c', '#4f86ff'])
 })

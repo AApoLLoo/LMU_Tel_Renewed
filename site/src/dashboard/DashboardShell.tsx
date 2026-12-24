@@ -4,6 +4,8 @@ import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
 import { useFreezePlan } from '../strategy/useFreezePlan'
 import { DashboardContext, useDashboard, type DashboardValue } from './context'
+import { RaceStrip } from '../views/wall/RaceStrip'
+import { useSharedWall, WallProvider } from '../views/wall/WallContext'
 import { Header } from './Header'
 
 // Each view's code loads when its tab is first opened.
@@ -14,17 +16,15 @@ const VIEWS: Record<TabId, ReturnType<typeof lazy>> = {
   analysis: lazy(() => import('../views/AnalysisView')),
   traces: lazy(() => import('../views/TracesView')),
   control: lazy(() => import('../views/ControlView')),
-  map: lazy(() => import('../views/MapView')),
 }
 
 const TABS: { id: TabId; label: string }[] = [
-  { id: 'wall', label: 'Muret' },
-  { id: 'stints', label: 'Relais' },
+  { id: 'wall', label: 'Direct' },
+  { id: 'stints', label: 'Stratégie' },
+  { id: 'traces', label: 'Télémétrie' },
   { id: 'standings', label: 'Classement' },
   { id: 'analysis', label: 'Analyse' },
-  { id: 'traces', label: 'Traces' },
   { id: 'control', label: 'Direction de course' },
-  { id: 'map', label: 'Carte' },
 ]
 
 const NOTICE_MS = 8000
@@ -53,19 +53,28 @@ function PlanFreezer() {
   return null
 }
 
+/** The race band under the header, once a car is running. */
+function RaceBand() {
+  const { wall, selected, select } = useSharedWall()
+  return wall && <RaceStrip wall={wall} selected={selected} onSelect={select} />
+}
+
 export function DashboardShell({ value, actions }: { value: DashboardValue; actions?: ReactNode }) {
   const [prefs, setPrefs] = usePrefs()
   const View = VIEWS[prefs.tab]
   return (
     <DashboardContext.Provider value={value}>
-      <div className="flex min-h-screen flex-col">
-        <Header tabs={TABS} tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} actions={actions} />
-        <main className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-4 p-4 lg:p-6">
-          <Suspense fallback={<div className="p-4 text-fg-2">Chargement…</div>}>
-            <View />
-          </Suspense>
-        </main>
-      </div>
+      <WallProvider>
+        <div className="flex min-h-screen flex-col">
+          <Header tabs={TABS} tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} actions={actions} />
+          <RaceBand />
+          <main className="flex w-full min-w-0 flex-1 flex-col gap-4 p-4">
+            <Suspense fallback={<div className="p-4 text-fg-2">Chargement…</div>}>
+              <View />
+            </Suspense>
+          </main>
+        </div>
+      </WallProvider>
       <Notice value={value} />
       <PlanFreezer />
     </DashboardContext.Provider>

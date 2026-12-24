@@ -5,7 +5,7 @@ import { demoSnapshot, demoTrack } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { Field } from '../../protocol'
 import { mockFetch } from '../../test/fetch'
-import MapView from '../MapView'
+import { TrackMap } from './TrackMap'
 import { bounds, loadSessionTrack, outlineAdd, outlineRuns, project, type Outline, type Point } from './track'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -89,7 +89,7 @@ function setup(loadTrack?: DashboardValue['loadTrack'], field: Field | null = de
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(4500), field }, 0)
   const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: [], editStrategy: () => {}, loadTrack }
-  render(<DashboardContext.Provider value={value}><MapView /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={value}><TrackMap /></DashboardContext.Provider>)
   return store
 }
 
@@ -127,5 +127,5 @@ test('labels_only_player_and_selected', () => {
 
 test('no_field_shows_waiting', () => {
   setup(undefined, null)
-  expect(screen.getByText(/en attente/)).toBeTruthy()
+  expect(screen.getByText(/En attente/)).toBeTruthy()
 })

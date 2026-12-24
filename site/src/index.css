@@ -4,33 +4,58 @@
 
 :root {
   color-scheme: dark;
+  accent-color: #4f86ff;
+}
+
+/* A big screen is read from further away: everything grows with it. */
+@media (min-width: 1900px) {
+  html { font-size: 18px; }
+}
+@media (min-width: 2400px) {
+  html { font-size: 20px; }
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(1200px 800px at 12% -10%, rgba(37, 99, 235, 0.18), transparent 60%),
-    radial-gradient(1000px 700px at 90% -5%, rgba(220, 38, 38, 0.16), transparent 60%),
-    linear-gradient(180deg, #060a14 0%, #04070f 45%, #02040a 100%);
-  background-attachment: fixed;
+  background: #04070f;
   font-family: 'Chakra Petch', sans-serif;
-  color: #e2e8f0;
+  color: #f8fafc;
 }
 
-/* Tricolour band, the team's mark. */
-.fbt-band {
-  height: 3px;
-  background: linear-gradient(90deg, #2563eb 0 33.3%, #f8fafc 33.3% 66.6%, #dc2626 66.6%);
+@layer base {
+  :focus-visible {
+    outline: 2px solid #4f86ff;
+    outline-offset: 2px;
+  }
 }
 
-/* Panel surface, shared by every card. */
-.fbt-panel {
-  background: linear-gradient(180deg, rgba(13, 19, 34, 0.95) 0%, rgba(8, 12, 24, 0.9) 100%);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+@layer components {
+  /* The team's mark: three slanted bars, next to its name. */
+  .fbt-mark {
+    display: inline-flex;
+    gap: 2px;
+    transform: skewX(-14deg);
+  }
+  .fbt-mark i {
+    width: 5px;
+    height: 20px;
+  }
+
+  /* Panel surface, shared by every card. */
+  .fbt-panel {
+    background: #0a101d;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 14px;
+  }
 }
 
 .font-mono {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

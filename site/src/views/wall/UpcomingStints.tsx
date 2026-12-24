@@ -17,9 +17,9 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
   const tyresAvailable = state.env?.tyres_available ?? null
   const nextFuel = next ? nextStopFuel(plan, state.car, next, data.activeFuelCons, input.currentLap) : null
   return (
-    <section data-testid="upcoming" className="fbt-panel rounded-xl p-5">
+    <section data-testid="upcoming" className="fbt-panel p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-300">Relais à venir</h2>
+        <h2 className="text-sm font-medium text-fg-2">Relais à venir</h2>
         {sel && (
           <span className="flex items-center gap-3 text-xs text-fg-3">
             Relais {sel.stopNum} sélectionné :
@@ -65,7 +65,7 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
                 <td className={`pl-4 ${tyres === 0 || s.isCurrent ? 'text-fg-3' : ''}`}>{s.isCurrent ? WAITING : tyres === 0 ? 'garder' : tyres}</td>
                 <td>
                   <span className="flex items-center gap-2">
-                    <span className="w-20 whitespace-nowrap font-mono">{duration(driven)}</span>
+                    <span className="w-24 whitespace-nowrap font-mono">{duration(driven)}</span>
                     {max > 0 && (
                       <span className="h-1.5 w-24 overflow-hidden rounded-full bg-ink-raised">
                         <i className={`block h-full ${driven > max ? 'bg-neg' : ''}`} style={{ width: `${Math.min(100, (driven / max) * 100)}%`, backgroundColor: driven > max ? undefined : s.driver.color }} />

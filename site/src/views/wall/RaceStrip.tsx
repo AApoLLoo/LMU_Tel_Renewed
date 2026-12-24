@@ -1,14 +1,24 @@
-// The whole race on one line: the sky, one block per stint in its driver's colour, cautions, rain, now, the stop window,
-// the class rivals' likely stops and where the driver in the car reaches his maximum drive time.
+// The race band, under the header on every tab: the whole race under its own sky, one block per stint in its driver's colour,
+// cautions, rain, now, the stop window, the class rivals' likely stops and where the driver in the car reaches his maximum drive time.
 import { useState } from 'react'
 import { rainWindows, raceStartTod, skyBands, type SkyKind } from '../../engine/sky'
 import { lastPossibleLap } from '../../engine/stopWindow'
 import { tyreChange } from '../../engine/pitStop'
 import { carClass } from '../../classes'
-import { trackTime } from '../../format'
+import { clock, trackTime } from '../../format'
 import type { WallData } from './useWall'
 
-const SKY: Record<SkyKind, string> = { day: '#1c2536', dusk: '#3a2a35', night: '#0b0d14', dawn: '#2f2a3a' }
+/** Colour of the sky overhead, and at the horizon. */
+const SKY: Record<SkyKind, [string, string]> = {
+  day: ['#17375f', '#3d76ad'], dusk: ['#33264f', '#b0563f'], night: ['#04070f', '#0f1a33'], dawn: ['#2b3158', '#a8705c'],
+}
+const STARS = 'radial-gradient(circle at 12% 30%, #fff 0.7px, transparent 1.2px), radial-gradient(circle at 63% 14%, #cfe0ff 0.8px, transparent 1.3px), radial-gradient(circle at 38% 68%, #fff 0.6px, transparent 1.1px), radial-gradient(circle at 87% 52%, #cfe0ff 0.6px, transparent 1.1px)'
+/** Day and night hold their colour from end to end; dusk and dawn are the passage between them. */
+const skyGradient = (bands: { from: number; to: number; kind: SkyKind }[], level: 0 | 1) =>
+  `linear-gradient(to right, ${bands.flatMap((b) => {
+    const c = SKY[b.kind][level]
+    return b.kind === 'dusk' || b.kind === 'dawn' ? [`${c} ${pct((b.from + b.to) / 2)}`] : [`${c} ${pct(b.from)}`, `${c} ${pct(b.to)}`]
+  }).join(', ')}${bands.length === 1 && bands[0]!.kind !== 'day' && bands[0]!.kind !== 'night' ? `, ${SKY[bands[0]!.kind][level]} 100%` : ''})`
 const RAIN = 'repeating-linear-gradient(135deg, rgba(143,176,255,0.55) 0 2px, transparent 2px 6px)'
 const clamp = (f: number) => Math.min(1, Math.max(0, f))
 const pct = (f: number) => `${clamp(f) * 100}%`
@@ -51,81 +61,87 @@ export function RaceStrip({ wall, selected, onSelect }: { wall: WallData; select
     for (let k = 1; k < 10; k++) ticks.push({ at: k / 10, label: `Tour ${Math.round((maxLaps * k) / 10)}` })
   }
 
-  const drivers = [...new Map(data.stints.map((s) => [s.driverId, s.driver.color])).entries()]
-  const gradient = sky && `linear-gradient(to right, ${sky.map((b) => `${SKY[b.kind]} ${pct((b.from + b.to) / 2)}`).join(', ')})`
+  const me = state.field!.vehicles.find((v) => v.is_player)
+  const toStop = wall.next && Math.max(0, wall.next.startLap - lap)
   const hovered = data.stints.find((s) => s.id === hover)
   const hs = hovered && span(hovered)
 
   return (
-    <section className="fbt-panel rounded-xl p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-300">La course</h2>
-        <span className="flex flex-wrap items-center gap-3 text-xs text-fg-3">
-          {drivers.map(([user, color]) => <span key={user}><span className="mr-1 inline-block size-2 rounded-sm" style={{ backgroundColor: color }} />{user}</span>)}
-          <span><span className="mr-1 inline-block size-2 rounded-sm bg-flag" />neutralisation</span>
-          <span><span className="mr-1 inline-block size-2 rounded-sm" style={{ background: RAIN }} />pluie prévue</span>
-          {rivalStops.length > 0 && <span><span className="mr-1 inline-block size-2 rounded-full border border-fg-1 bg-fg-1" />arrêt probable d’un rival (creux : peu sûr)</span>}
-          {driving && <span><span className="mr-1 inline-block h-2 border-l-2 border-dashed border-neg" />fin de conduite de {driving.user}</span>}
-        </span>
-      </div>
-      <div className="relative h-24 overflow-visible rounded-lg bg-ink-raised" style={gradient ? { background: gradient } : undefined}>
-        {sky?.filter((b) => b.kind === 'dusk' || b.kind === 'dawn').map((b) => (
-          <span key={`${b.kind}${b.from}`} className="absolute top-1 font-mono text-[11px] text-fg-3" style={{ left: pct(b.from) }}>
-            {b.kind === 'dusk' ? 'coucher' : 'lever'} {todAt(b.from)}
-          </span>
-        ))}
-        {history.cautions.map((c) => (
-          <i key={c.from} className="absolute top-5 h-1.5 bg-flag" style={{ left: pct(fromS(c.from)), width: width(fromS(c.from), fromS(c.to ?? elapsed)) }} />
-        ))}
-        {rain.map((r) => <i key={r.from} data-testid="rain" className="absolute top-5 h-1.5" style={{ left: pct(r.from), width: width(r.from, r.to), background: RAIN }} />)}
-        <div className="absolute inset-x-0 top-8 h-8">
-          {data.stints.map((s) => {
-            const { from: a, to: b } = span(s)
-            const from = fromLap(a)
-            const to = fromLap(b)
-            // shortcut: about 1500 px of strip and 7 px per character; measure the block if names get clipped
-            const wide = to - from > s.driverId.length * 0.005
-            return (
-              <button key={s.id} type="button" aria-label={`Relais ${s.id + 1} · ${s.driverId}`}
-                onClick={() => onSelect(s.id)} onMouseEnter={() => setHover(s.id)} onMouseLeave={() => setHover(null)}
-                className={`absolute inset-y-0 overflow-hidden rounded-sm border-r border-ink-deep/60 px-1 text-left text-[11px] text-ink-deep ${s.isDone ? 'opacity-40' : ''} ${s.id === selected ? 'z-10 outline outline-2 outline-white' : s.isCurrent ? 'outline outline-1 outline-fg-1' : ''}`}
-                style={{ left: pct(from), width: width(from, to), backgroundColor: s.driver.color }}>
-                {wide ? s.driverId : s.driverId.charAt(0).toUpperCase()}
-              </button>
-            )
-          })}
+    <section aria-label="La course" className={`relative h-32 shrink-0 select-none bg-ink-card ${wall.stale ? 'opacity-45' : ''}`}>
+      {sky && (
+        <div aria-hidden className="absolute inset-0 overflow-hidden" style={{ background: skyGradient(sky, 0) }}>
+          <div className="absolute inset-0" style={{ background: skyGradient(sky, 1), maskImage: 'linear-gradient(transparent 15%, black 75%)' }} />
+          {sky.filter((b) => b.kind === 'night').map((b) => (
+            <div key={b.from} className="absolute inset-y-0" style={{ left: pct(b.from), width: width(b.from, b.to), backgroundImage: STARS, backgroundSize: '160px 58px', maskImage: 'linear-gradient(to right, transparent, black 12%, black 88%, transparent)' }} />
+          ))}
+          <svg className="absolute inset-x-0 bottom-0 h-24 w-full" viewBox="0 0 1200 80" preserveAspectRatio="none">
+            <path d="M0 34 C80 18 130 30 210 22 S350 4 430 18 S560 36 650 24 S790 8 880 20 S1040 34 1200 16 V80 H0Z" fill="#0a1426" fillOpacity=".55" />
+            <path d="M0 50 C120 36 200 48 320 40 S520 26 640 42 S860 50 960 36 S1120 40 1200 46 V80 H0Z" fill="#04070f" />
+          </svg>
         </div>
-        {last !== null && (
-          <span className="absolute top-[68px] h-1.5 border-x border-b border-fg-2" style={{ left: pct(now), width: width(now, fromLap(last)) }} title={`Dernier tour possible : ${last}`} />
-        )}
-        {rivalStops.map((r) => {
-          const label = `${r.v.driver || r.v.vehicle} · arrêt probable tour ${r.stop!.lap} · confiance ${r.stop!.confidence === 'high' ? 'haute' : r.stop!.confidence === 'medium' ? 'moyenne' : 'basse'}`
-          const color = carClass(r.v.class).color
+      )}
+      {rain.map((r) => (
+        <i key={r.from} data-testid="rain" className="absolute top-0 h-[3.75rem] overflow-hidden pr-1.5 pt-8 text-right text-xs not-italic text-fg-1" style={{ left: pct(r.from), width: width(r.from, r.to), background: RAIN }}>pluie prévue</i>
+      ))}
+      {sky?.filter((b) => b.kind === 'dusk' || b.kind === 'dawn').map((b) => (
+        <span key={`${b.kind}${b.from}`} className="absolute top-8 whitespace-nowrap text-xs text-fg-1" style={{ left: pct(b.from) }}>
+          {b.kind === 'dusk' ? 'coucher' : 'lever'} {todAt(b.from)}
+        </span>
+      ))}
+      {history.cautions.map((c) => (
+        <i key={c.from} title="Neutralisation" className="absolute top-[3.4rem] h-1.5 min-w-1 rounded-full bg-flag" style={{ left: pct(fromS(c.from)), width: width(fromS(c.from), fromS(c.to ?? elapsed)) }} />
+      ))}
+      <div className="absolute inset-x-0 top-16 h-8">
+        {data.stints.map((s) => {
+          const { from: a, to: b } = span(s)
+          const from = fromLap(a)
+          const to = fromLap(b)
           return (
-            <i key={r.v.id} data-testid="rival-stop" aria-label={label} title={label}
-              className="absolute top-[80px] size-2.5 -translate-x-1/2 rounded-full border-2"
-              style={{ left: pct(fromLap(r.stop!.lap)), borderColor: color, backgroundColor: r.stop!.confidence === 'high' ? color : 'transparent' }} />
+            <button key={s.id} type="button" aria-label={`Relais ${s.id + 1} · ${s.driverId}`} aria-pressed={s.id === selected}
+              onClick={() => onSelect(s.id)} onMouseEnter={() => setHover(s.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(s.id)} onBlur={() => setHover(null)}
+              className={`absolute inset-y-0 truncate rounded-md border-x border-ink-bg px-1.5 text-left text-xs font-semibold text-ink-deep ${s.isDone ? 'brightness-50' : ''} ${s.id === selected ? 'z-10 outline outline-2 outline-white' : s.isCurrent ? 'outline outline-1 outline-fg-1' : ''}`}
+              style={{ left: pct(from), width: width(from, to), backgroundColor: s.driver.color }}>
+              {to - from > 0.03 ? s.driverId : s.driverId.charAt(0).toUpperCase()}
+            </button>
           )
         })}
-        {driveEnd !== null && driveEnd < 1 && (
-          <i className="absolute top-7 h-10 border-l-2 border-dashed border-neg" style={{ left: pct(driveEnd) }}
-            title={`Fin du temps de conduite de ${driving!.user}`} aria-label={`Fin du temps de conduite de ${driving!.user}`} />
-        )}
-        <i className="absolute inset-y-0 w-px bg-fg-1" style={{ left: pct(now) }} aria-hidden />
-        {hovered && (
-          <div role="tooltip" className="absolute bottom-full z-20 mb-2 rounded-lg border border-line bg-ink-raised px-3 py-2 text-xs" style={{ left: pct(fromLap(hs!.from)) }}>
-            <div className="font-medium">Relais {hovered.id + 1} · {hovered.driverId}</div>
-            <div className="font-mono text-fg-2">
-              {end && todAt(fromLap(hs!.from)) ? `${todAt(fromLap(hs!.from))} → ${todAt(fromLap(hs!.to))} · ` : ''}tours {hs!.from + 1}–{hs!.to}
-            </div>
-            {!hovered.isDone && <div className="text-fg-2">{hovered.fuel} · {tyreChange(hovered.tyres) === 0 ? 'pneus gardés' : `${tyreChange(hovered.tyres)} pneus`}</div>}
-            {rain.some((r) => r.from < fromLap(hs!.to) && r.to > fromLap(hs!.from)) && <div className="text-rain">Pluie probable</div>}
+      </div>
+      {last !== null && (
+        <span className="absolute top-[6.1rem] h-1.5 rounded-b border-x border-b border-fg-1" style={{ left: pct(now), width: width(now, fromLap(last)) }} title={`Dernier tour possible : ${last}`} />
+      )}
+      {rivalStops.map((r) => {
+        const label = `${r.v.driver || r.v.vehicle} · arrêt probable tour ${r.stop!.lap} · confiance ${r.stop!.confidence === 'high' ? 'haute' : r.stop!.confidence === 'medium' ? 'moyenne' : 'basse'}`
+        const color = carClass(r.v.class).color
+        return (
+          <i key={r.v.id} data-testid="rival-stop" role="img" aria-label={label} title={label}
+            className="absolute top-[6.1rem] size-2.5 -translate-x-1/2 rounded-full border-2"
+            style={{ left: pct(fromLap(r.stop!.lap)), borderColor: color, backgroundColor: r.stop!.confidence === 'high' ? color : 'transparent' }} />
+        )
+      })}
+      {driveEnd !== null && driveEnd < 1 && (
+        <i className="absolute top-[3.6rem] h-11 border-l-2 border-dashed border-neg" style={{ left: pct(driveEnd) }}
+          title={`Fin du temps de conduite de ${driving!.user}`} role="img" aria-label={`Fin du temps de conduite de ${driving!.user}`} />
+      )}
+      <div className="absolute inset-x-0 bottom-1 h-4 overflow-hidden font-mono text-xs text-fg-2">
+        {ticks.filter((t) => t.at > 0.02 && t.at < 0.98).map((t) => <span key={t.label + t.at} className="absolute -translate-x-1/2" style={{ left: pct(t.at) }}>{t.label}</span>)}
+      </div>
+      <i className="absolute inset-y-0 z-10 w-0.5 -translate-x-1/2 bg-fg-1" style={{ left: pct(now) }} aria-hidden />
+      <p data-testid="race-summary" className={`absolute top-1.5 z-10 flex items-baseline gap-3 whitespace-nowrap px-2.5 text-sm ${now > 0.5 ? '-translate-x-full flex-row-reverse' : ''}`} style={{ left: pct(now) }}>
+        <b className="font-mono text-lg font-bold leading-6">{clock(session.remaining_s)}</b>
+        {me?.position != null && <b className="text-lg font-bold italic leading-6">P{me.position}</b>}
+        {session.time_of_day_s != null && <span>{trackTime(session.time_of_day_s)} en piste</span>}
+        {toStop !== undefined && <span>arrêt dans {toStop} tours</span>}
+      </p>
+      {hovered && (
+        <div role="tooltip" className={`absolute top-[6.6rem] z-30 rounded-[10px] border border-line bg-ink-raised px-3 py-2 text-xs ${fromLap(hs!.from) > 0.7 ? '-translate-x-full' : ''}`} style={{ left: pct(fromLap(hs!.from) > 0.7 ? fromLap(hs!.to) : fromLap(hs!.from)) }}>
+          <div className="font-medium">Relais {hovered.id + 1} · {hovered.driverId}</div>
+          <div className="font-mono text-fg-2">
+            {end && todAt(fromLap(hs!.from)) ? `${todAt(fromLap(hs!.from))} → ${todAt(fromLap(hs!.to))} · ` : ''}tours {hs!.from + 1}–{hs!.to}
           </div>
-        )}
-      </div>
-      <div className="relative mt-1 h-4 font-mono text-xs text-fg-3">
-        {ticks.map((t) => <span key={t.label + t.at} className="absolute -translate-x-1/2" style={{ left: pct(t.at) }}>{t.label}</span>)}
-      </div>
+          {!hovered.isDone && <div className="text-fg-2">{hovered.fuel} · {tyreChange(hovered.tyres) === 0 ? 'pneus gardés' : `${tyreChange(hovered.tyres)} pneus`}</div>}
+          {rain.some((r) => r.from < fromLap(hs!.to) && r.to > fromLap(hs!.from)) && <div className="text-rain">Pluie probable</div>}
+        </div>
+      )}
     </section>
   )
 }

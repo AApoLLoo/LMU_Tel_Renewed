@@ -58,7 +58,7 @@ export function RaceSettings({ plan, values, fromGame, drivers, edit, onClose }:
           <NumberSetting key={f.key} label={f.label} value={fromGame.has(f.key) ? values[f.key] : plan.race[f.key]} scale={f.scale} step={f.step} fromGame={fromGame.has(f.key)} onCommit={(v) => edit((p) => setRace(p, { [f.key]: v }))} />
         ))}
         <p className="text-xs text-slate-400">Les valeurs marquées jeu viennent de LMU. Temps de conduite : 0 = pas de limite. Les consommations servent tant que la voiture n'a pas bouclé de tour.</p>
-        <h3 className="mt-2 text-xs font-bold uppercase tracking-widest text-slate-300">Couleur des pilotes</h3>
+        <h3 className="mt-2 text-sm font-medium text-fg-2">Couleur des pilotes</h3>
         {drivers.map((d) => (
           <label key={d.user} className="flex items-center justify-between gap-3 text-sm">
             <span className="text-slate-200">{d.user}</span>

@@ -42,7 +42,7 @@ export function Trends({ wall }: { wall: WallData }) {
   const pace = fuelCorrectedPace(state.laps, state.car?.fuel_l ?? 0)
   const gap = (l: { lap: number; gap: number }) => ({ x: l.lap, y: l.gap })
   return (
-    <section data-testid="trends" className="fbt-panel rounded-xl px-5 py-4">
+    <section data-testid="trends" className="fbt-panel px-5 py-4">
       <h2 className="text-xs text-fg-3">Écarts, 10 derniers tours</h2>
       <Lines unit={(v) => `${v.toFixed(1)} s`} series={[
         { label: 'Écart avec la voiture devant', color: '#8fb0ff', points: history.gapsAhead.map(gap) },

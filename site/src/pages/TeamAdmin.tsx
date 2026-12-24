@@ -29,10 +29,10 @@ export function TeamAdmin() {
 
   return (
     <div className="min-h-screen">
-      <div className="fbt-band" />
+      <span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>
       <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold uppercase italic text-white">{id} · Membres</h1>
+          <h1 className="text-2xl font-semibold italic text-white">{id} · Membres</h1>
           <Link className="text-sm font-bold text-slate-200 hover:underline" to={`/equipe/${encodeURIComponent(id)}`}>Tableau de bord</Link>
         </div>
         {(error ?? loadError) && <Card variant="alert"><span role="alert">{error ?? loadError}</span></Card>}

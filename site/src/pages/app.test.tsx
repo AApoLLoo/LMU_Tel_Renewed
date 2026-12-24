@@ -110,7 +110,7 @@ test('members_page_hidden_for_member', async () => {
     'GET /api/teams/fbt/members': [200, [{ username: 'lea', role: 'leader' }, { username: 'max', role: 'member' }]],
   })
   renderApp('/equipe/fbt')
-  await screen.findByRole('tab', { name: 'Muret' })
+  await screen.findByRole('tab', { name: 'Direct' })
   expect(screen.queryByRole('link', { name: 'Membres' })).toBeNull()
 })
 

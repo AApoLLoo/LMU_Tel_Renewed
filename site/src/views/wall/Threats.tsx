@@ -14,7 +14,7 @@ const CONFIDENCE: Record<Confidence, string> = { high: 'haute', medium: 'moyenne
 export function Threats({ wall }: { wall: WallData }) {
   const { rivals } = wall.lap
   return (
-    <section data-testid="threats" className="fbt-panel rounded-xl px-5 py-4">
+    <section data-testid="threats" className="fbt-panel px-5 py-4">
       <h2 className="text-xs text-fg-3">Menaces de la classe</h2>
       {rivals.length ? (
         <table className="mt-2 w-full text-sm">

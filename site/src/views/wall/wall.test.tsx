@@ -7,6 +7,7 @@ import { createLiveStore } from '../../live/store'
 import type { Snapshot } from '../../protocol'
 import { parsePlan } from '../../strategy/plan'
 import WallView from '../WallView'
+import { WallProvider } from './WallContext'
 
 const members = DEMO_MEMBERS.map((m) => m.username)
 
@@ -15,7 +16,7 @@ function setup(t = 4500, over: Partial<Snapshot> = {}) {
   store.apply({ t: 'snapshot', ...demoSnapshot(t), ...over }, 0)
   const editStrategy = vi.fn()
   const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members, editStrategy }
-  render(<DashboardContext.Provider value={value}><WallView /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={value}><WallProvider><WallView /></WallProvider></DashboardContext.Provider>)
   return Object.assign(store, { editStrategy })
 }
 

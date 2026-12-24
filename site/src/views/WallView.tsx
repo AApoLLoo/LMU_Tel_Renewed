@@ -1,20 +1,23 @@
-// Muret: what the race engineer reads during the race.
+// Direct: what the race engineer reads during the race. The race band above it is in the dashboard shell.
 import { useState } from 'react'
+import { useDashboard } from '../dashboard/context'
 import { duration, seconds } from '../format'
+import { useLive } from '../live/useLive'
 import { useStintShortcuts } from '../strategy/useStintShortcuts'
 import { Card } from '../ui/Card'
+import { TrackMap } from './map/TrackMap'
 import { Calls, type Call } from './wall/Calls'
 import { DecisionBanner } from './wall/DecisionBanner'
 import { FuelCard } from './wall/FuelCard'
 import { GapsCard } from './wall/GapsCard'
 import { RaceBlock } from './wall/RaceBlock'
-import { RaceStrip } from './wall/RaceStrip'
 import { StaleBanner } from './wall/StaleBanner'
 import { Threats } from './wall/Threats'
 import { Trends } from './wall/Trends'
 import { TyresCard } from './wall/TyresCard'
 import { UpcomingStints } from './wall/UpcomingStints'
-import { useWall, type WallData } from './wall/useWall'
+import type { WallData } from './wall/useWall'
+import { useSharedWall } from './wall/WallContext'
 import { WhatIf } from './wall/WhatIf'
 
 const TRAFFIC = { CLEAR: 'piste libre', BUSY: 'trafic modéré', TRAFFIC: 'dans le trafic' } as const
@@ -71,12 +74,17 @@ function useStamped(items: Omit<Call, 'at'>[], now: number): Call[] {
 }
 
 export default function WallView() {
-  const wall = useWall()
-  const [selected, setSelected] = useState<number | null>(null)
+  const { wall, selected, select } = useSharedWall()
+  const hasField = useLive(useDashboard().store, (s) => s.field !== null)
   useStintShortcuts({ stints: wall?.data.stints, selected, edit: wall?.edit ?? (() => {}), undo: wall?.undo ?? (() => {}) })
   const calls = useStamped(wall ? callsOf(wall) : [], wall?.now ?? 0)
   if (!wall) {
-    return <Card title="Muret"><p className="text-fg-2">En attente des données du bridge : le plan se calcule dès qu'une voiture roule.</p></Card>
+    return (
+      <>
+        <Card title="Direct"><p className="text-fg-2">En attente des données du bridge : le plan se calcule dès qu'une voiture roule. Tu peux déjà préparer la course dans Stratégie.</p></Card>
+        {hasField && <section className="fbt-panel flex min-h-[28rem] flex-1 p-5"><TrackMap /></section>}
+      </>
+    )
   }
 
   const { state } = wall
@@ -87,21 +95,25 @@ export default function WallView() {
         ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
         : <Calls items={calls} />}
       <div className={`flex flex-col gap-4 ${wall.stale ? 'opacity-45' : ''}`}>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
-          <RaceBlock wall={wall} />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
+          <section className="fbt-panel flex flex-col gap-5 p-5 xl:flex-row">
+            <div className="flex flex-col gap-4 xl:w-56 xl:shrink-0">
+              <RaceBlock wall={wall} />
+              <GapsCard wall={wall} />
+            </div>
+            <TrackMap />
+          </section>
           <WhatIf wall={wall} />
+        </div>
+        <div className="grid items-start gap-4 lg:grid-cols-3">
           <FuelCard wall={wall} />
-        </div>
-        <RaceStrip wall={wall} selected={selected} onSelect={setSelected} />
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Threats wall={wall} />
-          <div className="flex flex-col gap-4">
-            <GapsCard wall={wall} />
-            <Trends wall={wall} />
-          </div>
           <TyresCard wall={wall} />
+          <Threats wall={wall} />
         </div>
-        <UpcomingStints wall={wall} selected={selected} onSelect={setSelected} />
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <UpcomingStints wall={wall} selected={selected} onSelect={select} />
+          <Trends wall={wall} />
+        </div>
       </div>
     </div>
   )

@@ -8,6 +8,7 @@ import type { ComponentType } from 'react'
 import AnalysisView from '../AnalysisView'
 import StintsView from '../StintsView'
 import WallView from '../WallView'
+import { WallProvider } from '../wall/WallContext'
 
 function setup(t = 4500, over: Partial<Snapshot> = {}, View: ComponentType = StintsView) {
   const store = createLiveStore()
@@ -17,7 +18,7 @@ function setup(t = 4500, over: Partial<Snapshot> = {}, View: ComponentType = Sti
   const value: DashboardValue = {
     store, team: { id: 'demo', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy,
   }
-  render(<DashboardContext.Provider value={value}><View /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={value}><WallProvider><View /></WallProvider></DashboardContext.Provider>)
   return { store, editStrategy }
 }
 

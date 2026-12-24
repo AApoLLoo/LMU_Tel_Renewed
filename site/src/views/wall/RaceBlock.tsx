@@ -1,6 +1,6 @@
-// Time left, track time, lap, finish time and where we stand.
+// Where we stand, beside the circuit: position, lap, finish time. The time left is on the race band.
 import { carClass } from '../../classes'
-import { clock, trackTime, WAITING } from '../../format'
+import { trackTime, WAITING } from '../../format'
 import { useNow } from '../../useNow'
 import type { WallData } from './useWall'
 
@@ -13,22 +13,20 @@ export function RaceBlock({ wall }: { wall: WallData }) {
   const remaining = session.remaining_s
   const finish = remaining == null ? WAITING : new Date(now + remaining * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
   const cls = me ? carClass(me.class) : null
+  const rows = [['Tour', wall.input.currentLap], ['Heure piste', trackTime(session.time_of_day_s)], ['Arrivée', finish]] as const
   return (
-    <section className="fbt-panel rounded-xl p-5">
-      <div className="text-xs text-fg-3">Reste · {session.track}</div>
-      <div className="font-mono text-[44px] font-bold leading-[52px]">{clock(remaining)}</div>
-      <div className="mt-3 flex gap-6">
-        <div><div className="text-xs text-fg-3">Heure piste</div><div className="font-mono">{trackTime(session.time_of_day_s)}</div></div>
-        <div><div className="text-xs text-fg-3">Tour</div><div className="font-mono">{wall.input.currentLap}</div></div>
-        <div><div className="text-xs text-fg-3">Arrivée</div><div className="font-mono">{finish}</div></div>
-      </div>
-      {me?.position != null && cls && (
-        <div className="mt-4 flex items-center gap-2">
+    <section>
+      <h2 className="text-sm text-fg-2">{session.track}</h2>
+      <div className="text-7xl font-bold italic leading-none">{me?.position == null ? WAITING : `P${me.position}`}</div>
+      {cls && (
+        <div className="mt-2 flex items-center gap-2">
           <span className="rounded px-1.5 text-xs font-medium text-white" style={{ backgroundColor: cls.color }}>{cls.label}</span>
-          <span className="text-lg font-bold italic">P{me.position}</span>
-          {me.class_position != null && <span className="text-fg-2">· {rank(me.class_position)} de la classe</span>}
+          {me!.class_position != null && <span className="text-fg-2">{rank(me!.class_position)} de la classe</span>}
         </div>
       )}
+      <dl className="mt-4 space-y-1 text-sm">
+        {rows.map(([label, v]) => <div key={label} className="flex justify-between"><dt className="text-fg-3">{label}</dt><dd className="font-mono">{v}</dd></div>)}
+      </dl>
     </section>
   )
 }

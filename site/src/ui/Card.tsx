@@ -2,17 +2,17 @@ import type { HTMLAttributes, ReactNode } from 'react'
 
 export type CardVariant = 'default' | 'alert' | 'info'
 
-const accent: Record<CardVariant, string> = {
-  default: 'border-l-slate-600',
-  alert: 'border-l-red-500 bg-red-950/30',
-  info: 'border-l-sky-500',
+const edge: Record<CardVariant, string> = {
+  default: '',
+  alert: 'border-neg/50',
+  info: 'border-rain/50',
 }
 
-/** The one card of the site: a panel with an optional title and a coloured edge. */
+/** The one card of the site: a panel with an optional title. */
 export function Card({ variant = 'default', title, className = '', children, ...rest }: { variant?: CardVariant; title?: ReactNode } & HTMLAttributes<HTMLElement>) {
   return (
-    <section className={`fbt-panel rounded-xl border-l-4 p-4 ${accent[variant]} ${className}`} {...rest}>
-      {title && <h2 className="mb-2 text-xs font-bold uppercase tracking-widest text-slate-300">{title}</h2>}
+    <section className={`fbt-panel p-4 ${edge[variant]} ${className}`} {...rest}>
+      {title && <h2 className="mb-2 text-sm font-medium text-fg-2">{title}</h2>}
       {children}
     </section>
   )

@@ -87,7 +87,7 @@ export default function StandingsView() {
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse font-mono text-sm tabular-nums">
-          <thead className="border-b border-white/10 text-xs uppercase tracking-wider text-slate-300">
+          <thead className="border-b border-white/10 text-xs text-slate-300">
             <tr>
               <th className="px-2 py-1 text-right">Pos</th>
               <th className="px-2 py-1 text-right" title="Position dans la classe">Cl.</th>

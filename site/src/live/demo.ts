@@ -13,9 +13,9 @@ import type { RacePlan } from '../strategy/plan'
 export const DEMO_TEAM: Lineup = { id: 'demo-hypercar', myRole: 'leader' }
 
 const DRIVERS = [
-  { user: 'demo-martin', name: 'A. Martin', color: '#3b82f6' },
-  { user: 'demo-dubois', name: 'L. Dubois', color: '#ec4899' },
-  { user: 'demo-moreau', name: 'S. Moreau', color: '#22c55e' },
+  { user: 'demo-martin', name: 'A. Martin', color: '#4f86ff' },
+  { user: 'demo-dubois', name: 'L. Dubois', color: '#c98500' },
+  { user: 'demo-moreau', name: 'S. Moreau', color: '#00a3b4' },
 ]
 export const DEMO_MEMBERS: Member[] = DRIVERS.map((d, i) => ({ username: d.user, role: i === 0 ? 'leader' : 'member' }))
 /** The account the visitor plays in the demo. */
@@ -25,6 +25,7 @@ const SESSION_ID = 'demo_RACE'
 const TRACK_NAME = 'Demo Circuit'
 const TRACK_LENGTH = 5400 // m
 const RACE_SECONDS = 6 * 3600
+const START_TOD_S = 17 * 3600 // so the race runs into the night
 const TANK = 90 // L
 const FUEL_PER_LAP = 3.1 // L
 const VE_PER_LAP = 0.078 // fraction: energy runs out before fuel, as on a real Hypercar
@@ -161,9 +162,31 @@ function presenceAt(t: number): PresenceEntry[] {
   }))
 }
 
+/** [where on the lap, 0–1; slowest speed in km/h; degrees turned] */
+const DEMO_CORNERS: [number, number, number][] = [[0.1, 95, 100], [0.27, 160, 45], [0.4, 70, 120], [0.58, 125, -75], [0.75, 185, 50], [0.9, 105, 120]]
+const CORNER_M = 110
+const OUTLINE = 540
+
+/** The circuit, walked along its corners; what is left to close the loop is spread over the lap. */
+const demoOutline = (() => {
+  const step = TRACK_LENGTH / OUTLINE
+  const points = [{ x: 0, z: 0 }]
+  for (let i = 0; i < OUTLINE; i++) {
+    const d = (i + 0.5) * step
+    const heading = DEMO_CORNERS.reduce((a, [at, , deg]) => a + deg * Math.min(1, Math.max(0, (d - at * TRACK_LENGTH) / (2 * CORNER_M) + 0.5)), 0)
+    const p = points[i]!
+    points.push({ x: p.x + step * Math.cos((heading * Math.PI) / 180), z: p.z - step * Math.sin((heading * Math.PI) / 180) })
+  }
+  const end = points[OUTLINE]!
+  return points.map((p, i) => ({ x: p.x - (end.x * i) / OUTLINE, z: p.z - (end.z * i) / OUTLINE }))
+})()
+
 const trackXZ = (frac: number) => {
-  const a = frac * 2 * Math.PI
-  return { x: Math.round(800 * Math.cos(a) + 200 * Math.sin(2 * a)), z: Math.round(450 * Math.sin(a)) }
+  const at = Math.min(1, Math.max(0, frac)) * OUTLINE
+  const a = demoOutline[Math.floor(at)]!
+  const b = demoOutline[Math.min(OUTLINE, Math.floor(at) + 1)]!
+  const f = at - Math.floor(at)
+  return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }
 }
 
 function fieldAt(t: number): Field {
@@ -224,7 +247,7 @@ function fieldAt(t: number): Field {
       sector_flags: [0, 0, 0],
       track_limits_steps_per_point: 1,
       track_limits_steps_per_penalty: 4,
-      time_of_day_s: 14 * 3600 + t,
+      time_of_day_s: START_TOD_S + t,
       ambient_c: 22 - rain * 4,
       track_c: 34 - rain * 10,
       raining: rain,
@@ -307,7 +330,7 @@ function envAt(t: number): Env {
   return {
     time_scale: 1,
     private_qualifying: 0,
-    track_clock_s: 14 * 3600 + t,
+    track_clock_s: START_TOD_S + t,
     ve_current: null,
     ve_max: null,
     expected_fuel_per_lap: FUEL_PER_LAP,
@@ -409,12 +432,10 @@ export function startDemo(store: LiveStore, speed = 5): { stop(): void; editStra
 
 /** The demo circuit's positions along one lap, as the map would get from a recorded lap. */
 export function demoTrack(): { x: number; z: number; d: number }[] {
-  return Array.from({ length: 540 }, (_, i) => ({ ...trackXZ(i / 540), d: (i / 540) * TRACK_LENGTH }))
+  return Array.from({ length: OUTLINE }, (_, i) => ({ ...trackXZ(i / OUTLINE), d: (i / OUTLINE) * TRACK_LENGTH }))
 }
 
 // Recorded lap traces for the Traces tab: six corners, each driver with his own habits, and a touch of lap-to-lap noise.
-/** [where on the lap, 0–1; slowest speed in km/h] */
-const DEMO_CORNERS: [number, number][] = [[0.1, 95], [0.27, 160], [0.4, 70], [0.58, 125], [0.75, 185], [0.9, 105]]
 const TRACE_STEP_M = 5
 const TOP_SPEED_KMH = 300
 const BRAKE_MS2 = 28

@@ -1,21 +1,24 @@
 // Circuit map: drawn from positions along the lap, of a recorded lap and of every car on track (2 Hz), so it shows before we drive.
 import { useEffect, useState } from 'react'
-import { carClass, raceClasses } from '../classes'
-import { useDashboard } from '../dashboard/context'
-import { useLive } from '../live/useLive'
-import type { Field, FieldVehicle } from '../protocol'
-import { Card } from '../ui/Card'
-import { bounds, outlineAdd, outlineRuns, project, type Outline, type Point, type TrackPoint } from './map/track'
+import { carClass, raceClasses } from '../../classes'
+import { useDashboard } from '../../dashboard/context'
+import { useLive } from '../../live/useLive'
+import type { Field, FieldVehicle } from '../../protocol'
+import { bounds, outlineAdd, outlineRuns, project, type Outline, type Point, type TrackPoint } from './track'
 
 const SIZE = 1000
-const PLAYER_COLOR = '#22d3ee'
+const PLAYER_COLOR = '#ffffff'
+/** Room around the circuit, for the cars and their names. */
+const MARGIN = 50
 
 const position = (v: FieldVehicle): Point | null => (v.x !== null && v.z !== null ? { x: v.x, z: v.z } : null)
 /** Cars on the racing line: not in the pit lane or the garage, with a position and a distance along the lap. */
 const onTrack = (f: Field): TrackPoint[] =>
   f.vehicles.flatMap((v) => (!v.in_pits && !v.in_garage && v.x !== null && v.z !== null && v.lap_distance_m !== null ? [{ x: v.x, z: v.z, d: v.lap_distance_m }] : []))
 
-export default function MapView() {
+const Waiting = () => <p className="m-auto p-6 text-sm text-fg-2">En attente des positions des voitures.</p>
+
+export function TrackMap() {
   const { store, loadTrack } = useDashboard()
   const field = useLive(store, (s) => s.field)
   const sessionId = useLive(store, (s) => s.session?.session_id ?? null)
@@ -53,7 +56,7 @@ export default function MapView() {
     return store.subscribe(take)
   }, [store])
 
-  if (!field) return <Card title="Carte"><p className="text-sm text-slate-300">en attente des positions des voitures.</p></Card>
+  if (!field) return <Waiting />
 
   const outline = known.session === sessionId ? known.outline : new Map<number, Point>()
   const trackLength = field.session.track_length_m ?? null
@@ -62,7 +65,7 @@ export default function MapView() {
   const share = trackLength ? Math.min(100, Math.round((outline.size * 1000) / trackLength)) : null
   const cars = field.vehicles.map((v) => ({ v, at: position(v) })).filter((c): c is { v: FieldVehicle; at: Point } => c.at !== null)
   const all = [...path, ...cars.map((c) => c.at)]
-  if (!all.length) return <Card title="Carte"><p className="text-sm text-slate-300">en attente des positions des voitures.</p></Card>
+  if (!all.length) return <Waiting />
   const b = bounds(all)
   const toSvg = (p: Point) => project(p, b, SIZE)
   const d = runs.map((r) => r.map((p, i) => { const q = toSvg(p); return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}` }).join(' ')).join(' ') + (closed ? ' Z' : '')
@@ -71,23 +74,31 @@ export default function MapView() {
   const classes = raceClasses(field.vehicles.filter((v) => !v.is_player))
   const ordered = [...cars].sort((a, c) => Number(a.v.is_player) - Number(c.v.is_player))
 
+  const lo = toSvg({ x: b.minX, z: b.maxZ })
+  const hi = toSvg({ x: b.maxX, z: b.minZ })
+  const box = { x: lo.x - MARGIN, y: lo.y - MARGIN, w: hi.x - lo.x + 2 * MARGIN, h: hi.y - lo.y + 2 * MARGIN }
+
   return (
-    <Card>
-      {!closed && <p className="mb-2 text-sm text-slate-300">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="mx-auto aspect-square w-full max-w-3xl" role="img" aria-label="Carte du circuit">
-        <path data-testid="track" d={d} fill="none" stroke="#475569" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {!closed && <p className="text-sm text-fg-2">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
+      <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="min-h-0 w-full flex-1 basis-80" role="group" aria-label="Carte du circuit">
+        <path d={d} fill="none" stroke="#33466a" strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
+        <path data-testid="track" d={d} fill="none" stroke="#141d30" strokeWidth={17} strokeLinejoin="round" strokeLinecap="round" />
         {ordered.map(({ v, at }) => {
           const q = toSvg(at)
           const labelled = v.is_player || selected.has(v.id)
           const color = v.is_player ? PLAYER_COLOR : carClass(v.class).color
           const pit = v.in_pits || v.in_garage
           // Names near the right edge go on the left of the dot, so they are not cut off.
-          const left = q.x > SIZE * 0.7
+          const left = q.x > box.x + box.w * 0.7
           return (
-            <g key={v.id} role="button" aria-label={pit ? `${v.driver} (aux stands)` : v.driver} onClick={() => toggle(v.id)} className="cursor-pointer">
-              <circle cx={q.x} cy={q.y} r={v.is_player ? 18 : 11} fill={pit ? 'none' : color} stroke={pit ? color : v.is_player ? '#fff' : '#0f172a'} strokeWidth={v.is_player ? 4 : pit ? 4 : 2} />
+            // Positions come twice a second: the dot slides from one to the next.
+            <g key={v.id} role="button" tabIndex={0} aria-label={pit ? `${v.driver} (aux stands)` : v.driver} aria-pressed={selected.has(v.id)}
+              onClick={() => toggle(v.id)} onKeyDown={(e) => { if (e.key === 'Enter') toggle(v.id) }}
+              className="cursor-pointer transition-transform duration-500 ease-linear" style={{ transform: `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px)` }}>
+              <circle r={v.is_player ? 15 : 10} fill={pit ? 'none' : color} stroke={pit ? color : v.is_player ? '#4f86ff' : '#04070f'} strokeWidth={v.is_player ? 6 : pit ? 4 : 2} />
               {labelled && (
-                <text x={left ? q.x - 22 : q.x + 22} y={q.y + 8} textAnchor={left ? 'end' : 'start'} fontSize={26} fontWeight={700} fill="#f8fafc" stroke="#020617" strokeWidth={5} paintOrder="stroke">
+                <text x={left ? -26 : 26} y={8} textAnchor={left ? 'end' : 'start'} fontSize={24} fontWeight={600} fill="#f8fafc" stroke="#0a101d" strokeWidth={6} paintOrder="stroke">
                   {v.driver}
                 </text>
               )}
@@ -95,14 +106,14 @@ export default function MapView() {
           )
         })}
       </svg>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: PLAYER_COLOR }} />Toi</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-3">
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border-2 border-us bg-white" />Nous</span>
         {classes.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />{c.label}</span>
+          <span key={c.id} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: c.color }} />{c.label}</span>
         ))}
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-slate-400" />aux stands</span>
-        <span>· touche une voiture pour afficher son nom</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border-2 border-fg-3" />Aux stands</span>
+        <span>Un clic sur une voiture affiche son nom</span>
       </div>
-    </Card>
+    </div>
   )
 }
