@@ -1,12 +1,13 @@
 # FBT Bridge (Rust + Tauri)
 
-Bridge between Le Mans Ultimate and the FBT team server. Design: `../docs/superpowers/specs/2026-12-11-bridge-rust-tauri-design.md`.
+Bridge between Le Mans Ultimate and the FBT team server, in one desktop window with the team site.
+Designs: `../docs/superpowers/specs/2026-12-11-bridge-rust-tauri-design.md`, `../docs/superpowers/specs/2026-12-24-appli-bureau-design.md`.
 
 ## Tools (Windows)
 
 - Rust: `winget install Rustlang.Rustup`, then `rustup default stable-x86_64-pc-windows-msvc`
 - LLVM (libclang for bindgen): `winget install LLVM.LLVM`, then set `LIBCLANG_PATH=C:\Program Files\LLVM\bin` if bindgen cannot find it
-- Visual Studio Build Tools with the C++ workload
+- Visual Studio Build Tools: the C++ compiler and a Windows SDK (`Microsoft.VisualStudio.Component.VC.Tools.x86.x64`, `Microsoft.VisualStudio.Component.Windows11SDK.26100`). Run cargo from PowerShell: in Git Bash, `link` is not the Microsoft linker
 - Node.js (for the UI)
 - Le Mans Ultimate installed: the build reads its shared memory header
 
@@ -23,6 +24,22 @@ The header's license forbids redistribution: never commit it or the generated bi
 - `cd app && npm run tauri dev` — run the app with hot reload
 - `cargo run -p lmu-reader --example capture -- captures/reel.fbtcap 120` — record 2 min of the real game (git-ignored)
 - `cargo test -p fbt-bridge --test engine_replay -- --ignored replay_real_capture` — replay that capture through the engine
+
+## Everything on this PC
+
+The app shows the site from `site_url` and sends to `server_url` (Réglages → Avancé). By default both are local.
+Each command below keeps running in its own PowerShell window.
+
+1. A PostgreSQL database.
+2. The server, from `bridge-rs/`. Keep the same `JWT_SECRET` from one start to the next, or everyone is signed out:
+   ```powershell
+   $env:DATABASE_URL="postgres://<user>@127.0.0.1:<port>/<database>"; $env:JWT_SECRET="<32 characters or more>"; $env:SITE_ORIGIN="http://127.0.0.1:4173"
+   cargo run -p fbt-server
+   ```
+3. The site, from `site/`: `npm run build`, then `npx vite preview --host 127.0.0.1 --port 4173 --strictPort`.
+4. The app, from `bridge-rs/app/`: `npm run tauri dev`, or the installed one.
+
+The site must be opened at `SITE_ORIGIN` exactly: the server refuses `http://localhost:4173`.
 
 ## Release
 
