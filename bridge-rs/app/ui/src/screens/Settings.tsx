@@ -30,26 +30,28 @@ export default function Settings({ boot, update, onChanged, onInstall, onChangeT
   const [recordLaps, setRecordLaps] = useState(boot.config.record_laps);
   const [debug, setDebug] = useState(boot.config.debug);
   const [serverUrl, setServerUrl] = useState(boot.config.server_url);
+  const [siteUrl, setSiteUrl] = useState(boot.config.site_url);
   const [error, setError] = useState<string | null>(null);
 
   // Applied at once; the switch goes back if the bridge refuses.
-  async function apply(next: { recordLaps: boolean; debug: boolean; serverUrl: string }, revert: () => void) {
+  async function apply(next: { recordLaps: boolean; debug: boolean; serverUrl: string; siteUrl: string }, revert: () => void) {
     setError(null);
     try {
-      await api.setOptions(next.recordLaps, next.debug, next.serverUrl);
+      await api.setOptions(next.recordLaps, next.debug, next.serverUrl, next.siteUrl);
       onChanged();
     } catch (e) {
       revert();
       setError(errorText(e));
     }
   }
+  const saved = { serverUrl: boot.config.server_url, siteUrl: boot.config.site_url };
   const toggleRecord = () => {
     setRecordLaps(!recordLaps);
-    apply({ recordLaps: !recordLaps, debug, serverUrl: boot.config.server_url }, () => setRecordLaps(recordLaps));
+    apply({ ...saved, recordLaps: !recordLaps, debug }, () => setRecordLaps(recordLaps));
   };
   const toggleDebug = () => {
     setDebug(!debug);
-    apply({ recordLaps, debug: !debug, serverUrl: boot.config.server_url }, () => setDebug(debug));
+    apply({ ...saved, recordLaps, debug: !debug }, () => setDebug(debug));
   };
 
   return (
@@ -77,13 +79,25 @@ export default function Settings({ boot, update, onChanged, onInstall, onChangeT
           </button>
         </section>
         <details className="text-xs text-fg-3">
-          <summary className="ml-1 cursor-pointer">Avancé · adresse du serveur</summary>
-          <div className="mt-3 flex items-end gap-2">
-            <label className="field flex-1">
+          <summary className="ml-1 cursor-pointer">Avancé · adresses du serveur et du site</summary>
+          <div className="mt-3 flex flex-col gap-3">
+            <label className="field">
               <span>Adresse du serveur</span>
               <input value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} spellCheck={false} />
             </label>
-            <button className="btn h-10" onClick={() => apply({ recordLaps, debug, serverUrl }, () => setServerUrl(boot.config.server_url))}>
+            <label className="field">
+              <span>Adresse du site</span>
+              <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} spellCheck={false} />
+            </label>
+            <button
+              className="btn h-10"
+              onClick={() =>
+                apply({ recordLaps, debug, serverUrl, siteUrl }, () => {
+                  setServerUrl(saved.serverUrl);
+                  setSiteUrl(saved.siteUrl);
+                })
+              }
+            >
               Appliquer
             </button>
           </div>

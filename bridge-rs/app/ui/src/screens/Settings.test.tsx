@@ -7,7 +7,7 @@ import Settings from "./Settings";
 const boot: BootState = {
   logged_in: true,
   team: ["fbt", "FBT #24"],
-  config: { team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a" },
+  config: { team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s" },
   version: "0.4.2",
 };
 
@@ -23,7 +23,7 @@ it("toggles_apply_at_once", async () => {
   invokeMock.mockResolvedValue(null);
   const { onChanged } = setup();
   await act(async () => fireEvent.click(screen.getByRole("switch", { name: /Enregistrer mes tours/ })));
-  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, serverUrl: "https://a" });
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, serverUrl: "https://a", siteUrl: "https://s" });
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
 
@@ -42,5 +42,14 @@ it("server_url_needs_apply", async () => {
   fireEvent.change(screen.getByLabelText("Adresse du serveur"), { target: { value: "https://b" } });
   expect(invokeMock).not.toHaveBeenCalled();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Appliquer" })));
-  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: true, debug: false, serverUrl: "https://b" });
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: true, debug: false, serverUrl: "https://b", siteUrl: "https://s" });
+});
+
+it("site_url_needs_apply", async () => {
+  invokeMock.mockResolvedValue(null);
+  setup();
+  fireEvent.change(screen.getByLabelText("Adresse du site"), { target: { value: "https://b" } });
+  expect(invokeMock).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Appliquer" })));
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: true, debug: false, serverUrl: "https://a", siteUrl: "https://b" });
 });

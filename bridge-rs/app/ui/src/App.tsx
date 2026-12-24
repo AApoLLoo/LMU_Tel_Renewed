@@ -1,9 +1,10 @@
-import { Download, LogOut, Settings as SettingsIcon } from "lucide-react";
+import { Download, LogOut, PanelLeftClose, Settings as SettingsIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, on } from "./api";
 import type { BootState } from "./bindings/BootState";
 import type { LogLine } from "./bindings/LogLine";
 import type { UiState } from "./bindings/UiState";
+import Bar from "./screens/Bar";
 import Login from "./screens/Login";
 import Logs, { MAX_LINES } from "./screens/Logs";
 import Race from "./screens/Race";
@@ -39,6 +40,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [ui, setUi] = useState<UiState>(EMPTY_UI);
   const [logs, setLogs] = useState<LogLine[]>([]);
+  const [unfolded, setUnfolded] = useState(false);
   const [update, setUpdate] = useState<{ version: string; error?: string } | null>(null);
 
   const refresh = useCallback(async (next?: Screen) => {
@@ -55,27 +57,38 @@ export default function App() {
       on<{ version: string }>("update-available", (u) => setUpdate(u)),
       on<null>("auth-expired", () => {
         setUi(EMPTY_UI);
+        setUnfolded(false);
         setScreen("login");
       }),
     ];
     return () => offs.forEach((off) => off());
   }, [refresh]);
 
+  const inRace = screen === "race" || screen === "logs";
+  // Signing in and choosing a team need the full column; after that the user folds it at will.
+  const foldable = inRace || screen === "settings";
+  const open = !foldable || unfolded;
+  useEffect(() => {
+    api.setPanel(open);
+  }, [open]);
+
   async function installUpdate() {
     try {
       await api.installUpdate();
     } catch (e) {
       setUpdate((u) => u && { ...u, error: errorText(e) });
+      setUnfolded(true);
     }
   }
 
   async function logout() {
     await api.logout();
     setUi(EMPTY_UI);
+    setUnfolded(false);
     refresh("login");
   }
 
-  const inRace = screen === "race" || screen === "logs";
+  if (!open) return <Bar state={ui} update={update} onInstall={installUpdate} onOpen={() => setUnfolded(true)} />;
   return (
     <div className="flex h-screen flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
@@ -107,6 +120,11 @@ export default function App() {
               </button>
             </>
           )}
+          {foldable && (
+            <button className="icon-btn" aria-label="Replier" title="Replier" onClick={() => setUnfolded(false)}>
+              <PanelLeftClose size={16} strokeWidth={1.5} aria-hidden />
+            </button>
+          )}
         </div>
       </header>
       {update?.error && (
@@ -117,7 +135,12 @@ export default function App() {
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {screen === "loading" && <p className="p-6 text-fg-3">Démarrage…</p>}
         {screen === "login" && <Login onLoggedIn={() => refresh()} />}
-        {screen === "teams" && <TeamPicker onChosen={() => refresh("race")} />}
+        {screen === "teams" && <TeamPicker
+            onChosen={() => {
+              setUnfolded(false);
+              refresh("race");
+            }}
+          />}
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
         {screen === "settings" && boot && (

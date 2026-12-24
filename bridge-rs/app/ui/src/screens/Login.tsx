@@ -49,9 +49,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           {busy ? "Connexion…" : "Se connecter"}
         </button>
       </div>
-      <p className="mt-auto text-xs text-fg-3">
-        Pas de compte ? Crée-le sur <span className="text-fg-2 underline">racetelemetrybyfbt.com</span>
-      </p>
+      <p className="mt-auto text-xs text-fg-3">Pas de compte ? Crée-le sur le site, à côté.</p>
     </form>
   );
 }

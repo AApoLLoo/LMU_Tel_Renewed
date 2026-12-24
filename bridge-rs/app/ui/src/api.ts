@@ -9,8 +9,10 @@ export const api = {
   logout: () => invoke<void>("logout"),
   listTeams: () => invoke<Lineup[]>("list_teams"),
   chooseTeam: (teamId: string, label: string) => invoke<void>("choose_team", { teamId, label }),
-  setOptions: (recordLaps: boolean, debug: boolean, serverUrl: string) =>
-    invoke<void>("set_options", { recordLaps, debug, serverUrl }),
+  setOptions: (recordLaps: boolean, debug: boolean, serverUrl: string, siteUrl: string) =>
+    invoke<void>("set_options", { recordLaps, debug, serverUrl, siteUrl }),
+  setPanel: (open: boolean) => invoke<void>("set_panel", { open }),
+  reloadSite: () => invoke<void>("reload_site"),
   installUpdate: () => invoke<void>("install_update"),
 };
 

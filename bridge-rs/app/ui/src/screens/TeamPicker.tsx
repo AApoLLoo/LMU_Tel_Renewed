@@ -54,7 +54,7 @@ export default function TeamPicker({ onChosen }: { onChosen: (label: string) => 
           ))}
         </ul>
       )}
-      <p className="mt-auto text-xs text-fg-3">Pour rejoindre une équipe, demande une invitation sur racetelemetrybyfbt.com</p>
+      <p className="mt-auto text-xs text-fg-3">Pour rejoindre une équipe, passe par le site, à côté.</p>
     </div>
   );
 }

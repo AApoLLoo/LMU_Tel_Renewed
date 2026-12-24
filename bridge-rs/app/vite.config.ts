@@ -8,5 +8,6 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   build: { outDir: "../dist", emptyOutDir: true },
-  test: { environment: "jsdom", root: "ui", setupFiles: ["./src/test-utils.ts"] },
+  // Same as the site: Vitest 5's on-disk module cache goes stale and drops the mocks.
+  test: { environment: "jsdom", root: "ui", setupFiles: ["./src/test-utils.ts"], fsModuleCache: false },
 });
