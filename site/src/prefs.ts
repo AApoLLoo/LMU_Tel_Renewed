@@ -7,14 +7,17 @@ export interface Prefs {
   tab: TabId
   /** Classes shown in the timing; empty = all. */
   classFilter: string[]
+  /** Telemetry channels drawn, by id. */
+  channels: string[]
 }
 
 const KEY = 'fbt.prefs'
 const TABS: TabId[] = ['wall', 'stints', 'traces', 'standings', 'analysis', 'control']
 /** Tab ids saved by earlier versions; the map is now part of the wall. */
 const OLD_TABS: Record<string, TabId> = { strategy: 'wall', live: 'standings', telemetry: 'analysis', race: 'control', map: 'wall' }
-export const DEFAULT_PREFS: Prefs = { tab: 'wall', classFilter: [] }
+export const DEFAULT_PREFS: Prefs = { tab: 'wall', classFilter: [], channels: ['speed_kmh', 'throttle', 'brake', 'tyre_carcass_c'] }
 
+const strings = (raw: unknown, or: string[]) => (Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string') : or)
 const tabOf = (raw: unknown): TabId =>
   TABS.includes(raw as TabId) ? (raw as TabId) : typeof raw === 'string' && OLD_TABS[raw] ? OLD_TABS[raw] : DEFAULT_PREFS.tab
 
@@ -23,7 +26,8 @@ export function loadPrefs(): Prefs {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof Prefs, unknown>>
     return {
       tab: tabOf(raw.tab),
-      classFilter: Array.isArray(raw.classFilter) ? raw.classFilter.filter((c): c is string => typeof c === 'string') : [],
+      classFilter: strings(raw.classFilter, DEFAULT_PREFS.classFilter),
+      channels: strings(raw.channels, DEFAULT_PREFS.channels),
     }
   } catch {
     return DEFAULT_PREFS

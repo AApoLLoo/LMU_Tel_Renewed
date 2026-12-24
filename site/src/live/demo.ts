@@ -457,6 +457,8 @@ export function demoLapTrace(lap: number, driver: string): LapSample[] {
     late: k === slip ? 25 : 0,
   }))
   const top = TOP_SPEED_KMH / 3.6
+  const tyre = [82, 80, 87, 85]
+  const disc = [390, 380, 330, 325]
   const out: LapSample[] = []
   for (let d = 0; d <= TRACK_LENGTH; d += TRACE_STEP_M) {
     let v = top
@@ -473,17 +475,35 @@ export function demoLapTrace(lap: number, driver: string): LapSample[] {
         apex = before < 0 && after < 0
       }
     }
+    const throttle = braking ? 0 : apex ? 0.35 : 1
     const kmh = v * 3.6
-    const near = corners.some((c) => Math.abs(d - c.at) < 120)
+    const brake = braking && kmh < TOP_SPEED_KMH - 1 ? 1 : 0
+    // rad/m: each corner is turned in over 2 × CORNER_M, eased at both ends.
+    const curve = DEMO_CORNERS.reduce((sum, [at, , deg]) => sum + ((deg * Math.PI) / 180 / CORNER_M) * Math.cos((Math.PI / 2) * Math.min(1, Math.abs(d - at * TRACK_LENGTH) / CORNER_M)) ** 2, 0)
+    const latG = (v * v * curve) / 9.81
+    const longG = brake ? -BRAKE_MS2 / 9.81 : throttle === 1 && v < top ? ACCEL_MS2 / 9.81 : 0
+    const aero = 3.6 * v * v // N
+    const front = aero * (0.44 - 0.012 * longG)
+    const side = (w: number) => (w % 2 === 0 ? 1 : -1) // + on the left, loaded when turning right
+    const isFront = (w: number) => w < 2
+    const each = (f: (w: number) => number): [number, number, number, number] => [f(0), f(1), f(2), f(3)]
+    const load = each((w) => Math.max(200, 2550 + (isFront(w) ? front : aero - front) / 2 + side(w) * latG * 1100 - (isFront(w) ? 1 : -1) * longG * 700))
+    for (let w = 0; w < 4; w++) {
+      const work = load[w]! * (Math.abs(latG) + Math.abs(longG) * 0.5)
+      tyre[w]! += (78 + (isFront(w) ? 0 : 5) + work / 900 - tyre[w]!) * 0.012
+      disc[w]! += brake * (isFront(w) ? 11 : 8) - (disc[w]! - 180) * 0.00013 * v
+    }
+    const age = ((lap - 1) % STINT_LAPS) + d / TRACK_LENGTH
     out.push({
       distance_m: d, speed_kmh: kmh, ...trackXZ(d / TRACK_LENGTH),
-      throttle: braking ? 0 : apex ? 0.35 : 1, brake: braking && kmh < TOP_SPEED_KMH - 1 ? 1 : 0,
-      throttle_raw: 0, brake_raw: 0, clutch_raw: 0, steering: near ? 0.45 : 0.02,
+      throttle, brake, throttle_raw: throttle, brake_raw: brake, clutch_raw: out.length < 3 ? 0.2 : 0, steering: Math.max(-1, Math.min(1, curve * 28)),
       gear: Math.min(7, Math.max(1, Math.ceil(kmh / 45))), rpm: 6000 + (kmh % 45) * 60,
-      fuel_l: 0, ve_fraction: null, tyre_wear: [1, 1, 1, 1], drag: 0, downforce_front: 0, downforce_rear: 0,
-      suspension_deflection: [0, 0, 0, 0], ride_height: [0, 0, 0, 0], suspension_force: [0, 0, 0, 0], brake_temp_c: [0, 0, 0, 0],
-      brake_pressure: [0, 0, 0, 0], lateral_force: [0, 0, 0, 0], longitudinal_force: [0, 0, 0, 0], tyre_load: [0, 0, 0, 0],
-      tyre_carcass_c: [0, 0, 0, 0], tyre_inner_layer_c: [0, 0, 0, 0],
+      fuel_l: TANK - age * FUEL_PER_LAP, ve_fraction: 1 - age * VE_PER_LAP, tyre_wear: each((w) => 1 - age * (isFront(w) ? 0.011 : 0.013)),
+      drag: 0.95 * v * v, downforce_front: front, downforce_rear: aero - front,
+      suspension_deflection: each((w) => load[w]! / 260000), ride_height: each((w) => (isFront(w) ? 0.052 : 0.064) - load[w]! / 420000),
+      suspension_force: each((w) => load[w]! * 1.15), brake_temp_c: each((w) => disc[w]!), brake_pressure: each((w) => brake * (isFront(w) ? 0.56 : 0.44)),
+      lateral_force: each((w) => (load[w]! * latG) / 2.6), longitudinal_force: each((w) => (longG < 0 || !isFront(w) ? load[w]! * longG * 0.3 : 0)),
+      tyre_load: load, tyre_carcass_c: each((w) => tyre[w]!), tyre_inner_layer_c: each((w) => tyre[w]! + 6),
     })
   }
   return out

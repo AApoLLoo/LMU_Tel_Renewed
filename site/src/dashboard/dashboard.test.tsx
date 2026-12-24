@@ -28,7 +28,7 @@ function renderShell() {
 test('indicator_states', () => {
   const presence = [{ user: 'max', state: 'driving' as const, in_game_name: 'M. Max', last_seen_ms: 0 }]
   expect(indicatorText({ status: 'live', lastDataAt: 9600, activeDriver: 'max', presence }, 10_000))
-    .toEqual({ tone: 'live', text: 'max · données de il y a 0.4 s' })
+    .toEqual({ tone: 'live', text: "max · données d'il y a 0.4 s" })
   expect(indicatorText({ status: 'live', lastDataAt: null, activeDriver: null, presence: [] }, 10_000))
     .toEqual({ tone: 'idle', text: 'Connecté · aucun bridge' })
   expect(indicatorText({ status: 'reconnecting', lastDataAt: 9000, activeDriver: 'max', presence }, 10_000))

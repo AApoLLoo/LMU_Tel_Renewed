@@ -1,5 +1,5 @@
 import type { LapSample } from '../protocol'
-import { compareLaps, cornerLosses, reasonOf, timeline } from './traces'
+import { advance, compareLaps, cornerLosses, reasonOf, timeline } from './traces'
 
 const STRAIGHT = 250
 const CORNER_AT = 1000
@@ -65,6 +65,19 @@ test('braking_before_the_reference_leaves_top_speed_is_still_found', () => {
   const [first, second] = cornerLosses(a)
   expect(first!.brakeDiffM).toBe(0)
   expect(second!.brakeDiffM).toBe(-20)
+})
+
+test('the_replay_moves_at_the_speed_of_the_lap', () => {
+  const time = [0, 1, 3, 4]
+  expect(advance(time, 0, 0.5)).toBeCloseTo(0.5)
+  expect(advance(time, 0.5, 1.5)).toBeCloseTo(1.5)
+  expect(advance(time, 1.5, 100)).toBe(3)
+})
+
+test('the_lap_and_the_reference_share_one_clock', () => {
+  const a = compareLaps({ samples: lap(), lapTime: 30 }, { samples: lap(), lapTime: 31 })!
+  expect(a.time.at(-1)).toBeCloseTo(31)
+  expect(a.time.at(-1)! - a.delta.at(-1)!).toBeCloseTo(30)
 })
 
 test('no_comparison_without_samples', () => {

@@ -24,7 +24,7 @@ export function indicatorText(
   }
   const age = s.lastDataAt === null ? null : now - s.lastDataAt
   if (age !== null && age <= STALE_MS) {
-    return { tone: 'live', text: `${s.activeDriver ?? WAITING} · données de il y a ${seconds(Math.max(0, age) / 1000)}` }
+    return { tone: 'live', text: `${s.activeDriver ?? WAITING} · données d'il y a ${seconds(Math.max(0, age) / 1000)}` }
   }
   if (s.presence.length === 0) return { tone: 'idle', text: 'Connecté · aucun bridge' }
   if (age === null) return { tone: 'warn', text: 'Bridge connecté · en attente de données' }

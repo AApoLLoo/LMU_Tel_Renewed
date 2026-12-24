@@ -10,6 +10,8 @@ export interface Aligned {
   d: number[]
   /** Seconds the lap is behind the reference at each point (> 0: slower). */
   delta: number[]
+  /** Seconds since the lap's first point; the reference passed the same point at `time - delta`. */
+  time: number[]
   ref: Channels
   lap: Channels
   /** The reference's positions, to draw the circuit. */
@@ -59,7 +61,7 @@ export function timeline(samples: LapSample[], lapTime: number | null): number[]
 }
 
 /** Values of a series known at `xs` (ascending), read at the ascending `at`: linear, or the last known step. */
-function readAt(xs: number[], ys: number[], at: number[], step = false): number[] {
+export function readAt(xs: number[], ys: number[], at: number[], step = false): number[] {
   const out: number[] = []
   let j = 0
   for (const x of at) {
@@ -94,6 +96,7 @@ export function compareLaps(ref: Trace, lap: Trace, stepM = STEP_M): Aligned | n
   return {
     d,
     delta: tLap.map((t, i) => t - tRef[i]!),
+    time: tLap,
     ref: channels(ref.samples, d),
     lap: channels(lap.samples, d),
     refXZ: rx.map((x, i) => ({ x, z: rz[i]! })),
@@ -158,6 +161,18 @@ export function cornerLosses(a: Aligned): Corner[] {
       throttleDiffM: gasRef !== null && gasLap !== null ? a.d[gasLap]! - a.d[gasRef]! : null,
     }
   })
+}
+
+/** Where the lap is `seconds` after the point `from` (a fractional index of `d`). */
+export function advance(time: number[], from: number, seconds: number): number {
+  const last = time.length - 1
+  let i = Math.min(last, Math.floor(from))
+  if (i >= last) return last
+  const target = time[i]! + (time[i + 1]! - time[i]!) * (from - i) + seconds
+  while (i < last && time[i + 1]! <= target) i++
+  if (i >= last) return last
+  const span = time[i + 1]! - time[i]!
+  return span > 0 ? i + (target - time[i]!) / span : i
 }
 
 /** What differs in a corner, in words; empty when the two laps drive it alike. */

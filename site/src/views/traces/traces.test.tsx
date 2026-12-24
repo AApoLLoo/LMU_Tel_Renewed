@@ -4,9 +4,11 @@ import { DEMO_MEMBERS, demoSnapshot, demoTraces } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import TracesView from '../TracesView'
 
-function setup(traces?: TraceSource) {
+beforeEach(() => localStorage.clear())
+
+function setup(traces?: TraceSource, onTrack = true) {
   const store = createLiveStore()
-  store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
+  if (onTrack) store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
   const value: DashboardValue = {
     store, team: { id: 'demo', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy: () => {},
     traces: traces ?? demoTraces(store),
@@ -25,10 +27,15 @@ test('compares_the_last_lap_to_the_best_by_default', async () => {
   expect(summary.textContent).toContain(`référence : tour ${best.lap}`)
   expect(screen.getByLabelText('Écart cumulé')).toBeTruthy()
   expect(screen.getByLabelText('Vitesse, tour comparé')).toBeTruthy()
-  // The demo circuit has six corners, each with its loss or gain.
-  const rows = within(screen.getByTestId('corners')).getAllByRole('row').slice(1)
+  // The demo circuit has six corners, the most expensive first.
+  const rows = within(screen.getByRole('list', { name: 'Virages' })).getAllByRole('button')
   expect(rows).toHaveLength(6)
-  expect(rows[0]!.textContent).toMatch(/^V1[+−±]\d\.\d\d s/)
+  const losses = rows.map((r) => {
+    const [, sign, s] = /([+−±])(\d\.\d\d) s$/.exec(r.textContent!)!
+    return Number(s) * (sign === '−' ? -1 : 1)
+  })
+  expect(losses).toEqual([...losses].sort((a, b) => b - a))
+  expect(losses[0]).toBeGreaterThan(0)
   expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
 })
 
@@ -61,4 +68,97 @@ test('no_trace_says_how_to_record_them', async () => {
   }
   setup(none)
   expect(await screen.findByText(/Enregistrer les tours/)).toBeTruthy()
+})
+
+test('clicking_a_corner_frames_it_and_moves_the_cursor_there', async () => {
+  setup()
+  await screen.findByTestId('traces-summary')
+  const slider = screen.getByRole('slider', { name: 'Curseur le long du tour' })
+  expect(slider.getAttribute('aria-valuenow')).toBe('0')
+  fireEvent.click(within(screen.getByRole('list', { name: 'Virages' })).getByRole('button', { name: /^V3/ }))
+  // The third corner of the demo is at 40 % of 5400 m.
+  await waitFor(() => expect(Math.abs(Number(slider.getAttribute('aria-valuenow')) - 2160)).toBeLessThan(60))
+  expect(Number(slider.getAttribute('aria-valuemin'))).toBeGreaterThan(1000)
+  fireEvent.click(screen.getByRole('button', { name: 'Voir le tour entier' }))
+  expect(slider.getAttribute('aria-valuemin')).toBe('0')
+})
+
+test('the_cursor_moves_with_the_keyboard', async () => {
+  setup()
+  await screen.findByTestId('traces-summary')
+  const slider = screen.getByRole('slider', { name: 'Curseur le long du tour' })
+  fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true })
+  expect(slider.getAttribute('aria-valuenow')).toBe('50')
+  expect(screen.getByTestId('trace-readout').textContent).toContain('à 50 m')
+})
+
+test('channels_are_added_and_remembered_and_a_wheel_can_be_compared', async () => {
+  setup()
+  await screen.findByTestId('traces-summary')
+  fireEvent.click(screen.getByRole('button', { name: 'Hauteur de caisse' }))
+  expect(screen.getByLabelText('Hauteur de caisse, arrière droit')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Avant droit' }))
+  expect(screen.queryByLabelText('Hauteur de caisse, arrière droit')).toBeNull()
+  expect(screen.getByLabelText('Hauteur de caisse, référence')).toBeTruthy()
+  expect(JSON.parse(localStorage.getItem('fbt.prefs')!).channels).toContain('ride_height')
+})
+
+test('a_channel_the_game_left_empty_says_so', async () => {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
+  const demo = demoTraces(store)
+  setup({ ...demo, lap: async (s, n) => {
+    const u = await demo.lap(s, n)
+    return { ...u, samples: u.samples.map((p) => ({ ...p, drag: 0 })) }
+  } })
+  await screen.findByTestId('traces-summary')
+  fireEvent.click(screen.getByRole('button', { name: 'Traînée' }))
+  expect(screen.getByText(/Pas de donnée/)).toBeTruthy()
+  expect(screen.queryByLabelText('Traînée, tour comparé')).toBeNull()
+})
+
+const recorded = () => {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
+  return demoTraces(store)
+}
+
+test('without_a_session_on_track_the_last_recorded_one_opens', async () => {
+  setup(recorded(), false)
+  expect((await screen.findByTestId('traces-summary')).textContent).toMatch(/Tour \d+/)
+  expect(screen.queryByText('Séance en cours')).toBeNull()
+})
+
+test('a_single_recorded_lap_is_shown_on_its_own', async () => {
+  const demo = recorded()
+  setup({ ...demo, laps: async (s) => (await demo.laps(s)).slice(0, 1) })
+  expect((await screen.findByTestId('traces-summary')).textContent).toContain("Pas encore d'autre tour")
+})
+
+test('a_failed_load_can_be_retried', async () => {
+  const demo = recorded()
+  let down = true
+  setup({ ...demo, lap: (s, n) => (down ? Promise.reject(new Error('500')) : demo.lap(s, n)) })
+  const again = await screen.findByRole('button', { name: 'Réessayer' })
+  down = false
+  fireEvent.click(again)
+  expect(await screen.findByTestId('traces-summary')).toBeTruthy()
+})
+
+test('a_new_lap_keeps_the_view_and_a_failed_change_says_so', async () => {
+  const demo = recorded()
+  let down = false
+  setup({ ...demo, lap: (s, n) => (down ? Promise.reject(new Error('500')) : demo.lap(s, n)) })
+  await screen.findByTestId('traces-summary')
+  const slider = screen.getByRole('slider', { name: 'Curseur le long du tour' })
+  fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true })
+  const select = screen.getByLabelText('Tour comparé') as HTMLSelectElement
+  const [a, b] = [...select.options].map((o) => o.value).filter((v) => v && v !== select.value)
+  fireEvent.change(select, { target: { value: a } })
+  await waitFor(() => expect(screen.getByTestId('traces-summary').textContent).toContain(`Tour ${a}`))
+  expect(screen.getByRole('slider', { name: 'Curseur le long du tour' })).toBe(slider)
+  expect(slider.getAttribute('aria-valuenow')).toBe('50')
+  down = true
+  fireEvent.change(select, { target: { value: b } })
+  expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeTruthy()
 })
