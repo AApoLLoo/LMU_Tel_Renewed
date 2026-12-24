@@ -1,5 +1,7 @@
 # Hébergement par l'équipe, sans serveur loué
 
+> **Mis à jour le 2026-12-25** par [les trois modes](/docs/superpowers/specs/2026-12-25-trois-modes-design.md), qui l'emporte en cas de désaccord.
+
 Rédigé le 2026-12-13, à relire avant l'exécution. Les points marqués **(choix de Claude)** n'ont pas été tranchés par l'équipe : à valider ou corriger.
 
 ## Intention

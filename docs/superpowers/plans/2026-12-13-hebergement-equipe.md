@@ -1,5 +1,7 @@
 # Hébergement par l'équipe : plan d'action
 
+> **Mis à jour le 2026-12-25** par [les trois modes](/docs/superpowers/specs/2026-12-25-trois-modes-design.md), qui l'emporte en cas de désaccord.
+
 > **Pour les agents :** sous-skill requis : superpowers:subagent-driven-development (recommandé) ou superpowers:executing-plans pour exécuter ce plan tâche par tâche. Les étapes utilisent des cases à cocher (`- [ ]`).
 
 **But :** remplacer le serveur loué par une grappe de PC de l'équipe (au moins 3 nœuds). Ces nœuds élisent un hôte à la majorité, gardent chacun une copie complète, et basculent seuls si l'hôte tombe.
