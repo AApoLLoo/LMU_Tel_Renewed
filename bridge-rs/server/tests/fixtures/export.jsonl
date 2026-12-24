@@ -1,0 +1,12 @@
+{"table":"users","row":{"id":1,"username":"max","password_hash":"$argon2id$v=19$m=19456,t=2,p=1$utCWOc27l8Uwwqa+I28EvQ$jEBCXQJHeHScPRPfyLdbuOwtE3sc0Igz64E5GhdSUFo","is_admin":false,"created_at":1798155885186}}
+{"table":"teams","row":{"id":"fbt","password_hash":"$argon2id$v=19$m=19456,t=2,p=1$eOf3Ing1jODOxABay9M4aw$r74Lbl9f4cJ0M9bE0+tx+Lt/Tnh7sYN9doHCuYAzjo0","created_at":1798155885202}}
+{"table":"team_members","row":{"team_id":"fbt","user_id":1,"role":"leader"}}
+{"table":"sessions","row":{"id":"fbt_RACE_1765400000","team_id":"fbt","kind":"race","track":"Spa","started_at":1765400000123}}
+{"table":"laps","row":{"session_id":"fbt_RACE_1765400000","lap":1,"driver":"max","lap_time":138.4567,"fuel_used":3.1,"ve_used":null,"invalidated":false,"pit_lap":true,"recorded_at":1765400139000,"sector1":null,"sector2":null,"sector3":null,"wear_fl":null,"wear_fr":null,"wear_rl":null,"wear_rr":null,"stationary_s":null}}
+{"table":"lap_traces","row":{"session_id":"fbt_RACE_1765400000","lap":1,"uploaded_by":1,"driver_name":"Max","lap_time":138.4567,"invalidated":false,"avg_speed_kmh":181.5,"sample_count":2,"samples_gz":"1f8b00ff","received_at":1765400140000}}
+{"table":"strategies","row":{"team_id":"fbt","version":3,"plan":{"notes": {"0": "départ"}, "schema": 1},"edited_by":"max","updated_at":1798155885202}}
+{"table":"chat_messages","row":{"id":1,"team_id":"fbt","author":"max","text":"box ce tour","at":1798155885255}}
+{"table":"track_outlines","row":{"team_id":"fbt","track":"Spa","lap_time":138.4567,"points":[{"d": 0, "x": 1.5, "z": -2}],"updated_at":1798155885257}}
+{"table":"field_laps","row":{"session_id":"fbt_RACE_1765400000","vehicle_id":7,"vehicle":"FBT #24","lap":1,"driver":"Max","class":"LMGT3","lap_time":138.4567,"pit":false}}
+{"table":"field_stops","row":{"id":1,"session_id":"fbt_RACE_1765400000","vehicle_id":7,"vehicle":"FBT #24","lap":1,"pit_in_s":130.5,"pit_out_s":null}}
+{"end":11}

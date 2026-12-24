@@ -28,7 +28,7 @@
 
 ---
 
-### Tâche 1 : relever ce que le jeu donne vraiment sur les setups
+### Task 1 : relever ce que le jeu donne vraiment sur les setups
 
 **Il faut Antoine et le jeu lancé.** Aujourd'hui, on sait lire trois valeurs du garage (`VM_STEER_LOCK`, `VM_FUEL_CAPACITY`, `VM_VIRTUAL_ENERGY`). Le reste est une hypothèse, et aucun fichier `.svm` n'existe sur ce PC. Les tâches 6 et 7 dépendent de cette mesure ; les tâches 2 à 5 n'en dépendent pas.
 
@@ -43,7 +43,7 @@
   - Le jeu charge « fbt-test-c » → tâche 7. Sinon → la tâche 7 est abandonnée, et on le dit à Antoine.
 - [ ] **Étape 6 :** commit « Docs: what LMU gives and accepts for car setups ».
 
-### Tâche 2 : le bridge annonce chaque départ des stands
+### Task 2 : le bridge annonce chaque départ des stands
 
 **Fichiers :** modifier `crates/protocol/src/bridge.rs`, `site.rs`, `app/src-tauri/src/race.rs`, `engine.rs`, `server/src/hub/team.rs`, `server/src/http/laps.rs` ; créer `server/migrations/0002_training.sql` ; tests dans `race.rs`, `server/tests/ws_bridge.rs`, `server/tests/laps.rs`.
 
@@ -72,7 +72,7 @@ pub struct RunStarted {            // BridgeMessage::RunStarted, SiteEvent::RunS
 - [ ] **Étape 4 :** `cargo test --workspace` → tout passe.
 - [ ] **Étape 5 :** commit « Bridge, Server: every run out of the pits is recorded with its car, tyres and fuel ».
 
-### Tâche 3 : mesurer et comparer les séries
+### Task 3 : mesurer et comparer les séries
 
 **Fichiers :** créer `site/src/engine/runs.ts` et `runs.test.ts` ; déplacer le calcul de pente de `tyreDeg.ts` dans une fonction exportée, réutilisée ici.
 
@@ -102,7 +102,7 @@ export function compareRuns(a: RunStats, b: RunStats): RunComparison
 - [ ] **Étape 4 :** `npm test` → tout passe, `tyreDeg` compris.
 - [ ] **Étape 5 :** commit « Site: runs measured and compared, with an honest verdict ».
 
-### Tâche 4 : l'onglet Entraînement et les essais
+### Task 4 : l'onglet Entraînement et les essais
 
 **Fichiers :** créer `site/src/views/TrainingView.tsx`, `site/src/views/training/{RunList,RunCompare,Tests}.tsx`, `server/src/http/training.rs` ; modifier `dashboard/DashboardShell.tsx`, `prefs.ts`, `dashboard/context.ts`, `api/client.ts`, `live/store.ts`, `live/demo.ts`, `views/TracesView.tsx` ; tests `site/src/views/training/training.test.tsx`, `server/tests/training.rs`.
 
@@ -130,7 +130,7 @@ export function compareRuns(a: RunStats, b: RunStats): RunComparison
 - [ ] **Étape 5 :** `cargo test -p fbt-server` ; dans `site/` : `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` → tout passe. Regarder l'onglet dans la démo, en large et à 900 px.
 - [ ] **Étape 6 :** commit « Site, Server: training tab with tests, runs and their comparison ».
 
-### Tâche 5 : une stratégie à partir de l'entraînement
+### Task 5 : une stratégie à partir de l'entraînement
 
 **Fichiers :** modifier `site/src/strategy/plan.ts`, `engine/scenario.ts`, `engine/runs.ts`, `views/training/RunCompare.tsx`, `views/strategy/Scenarios.tsx`, `views/StintsView.tsx` ; tests à côté.
 
@@ -148,7 +148,7 @@ export function compareRuns(a: RunStats, b: RunStats): RunComparison
 - [ ] **Étape 4 :** `npm test`, `npm run lint`, `npm run typecheck` → tout passe.
 - [ ] **Étape 5 :** commit « Site: race scenarios built from what practice measured ».
 
-### Tâche 6 : le setup de chaque série
+### Task 6 : le setup de chaque série
 
 Selon la décision de la tâche 1.
 
@@ -165,7 +165,7 @@ Selon la décision de la tâche 1.
 - [ ] **Étape 4 :** `cargo test --workspace` et `npm test` → tout passe.
 - [ ] **Étape 5 :** commit « Bridge, Site: each run keeps its setup, and shows what changed ».
 
-### Tâche 7 : créer un setup
+### Task 7 : créer un setup
 
 Seulement si le jeu charge un fichier modifié à la main (tâche 1, étape 5).
 

@@ -1,6 +1,6 @@
-# Runs everything on this PC, then opens the app: database, server, site. `-Stop` stops the three.
+# Runs everything on this PC, then opens the app: database, server, site. `-Stop` stops the three, `-Export` writes the whole database to export.jsonl.
 # Data and generated secrets stay in %LOCALAPPDATA%\FBT Local, never in the repository.
-param([switch]$Stop)
+param([switch]$Stop, [switch]$Export)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $local = "$env:LOCALAPPDATA\FBT Local"
@@ -52,6 +52,14 @@ if (-not (Test-Path "$data\PG_VERSION")) {
 if (-not (Test-Port $dbPort)) {
   Start-Process "$pg\pg_ctl.exe" -ArgumentList "-D `"$data`" -l `"$local\pg.log`" -o `"-p $dbPort -h 127.0.0.1`" start" -WindowStyle Hidden # no -Wait: it would wait for the database itself
   Wait-Port $dbPort 'La base'
+}
+if ($Export) {
+  $env:DATABASE_URL = "postgres://fbt:$dbSecret@127.0.0.1:$dbPort/postgres"
+  $env:JWT_SECRET = [IO.File]::ReadAllText("$local\jwt.secret")
+  $env:SITE_ORIGIN = 'http://127.0.0.1:4173'
+  try { & "$root\bridge-rs\target\release\fbt-server.exe" export "$local\export.jsonl" } finally { Remove-Item Env:DATABASE_URL, Env:JWT_SECRET, Env:SITE_ORIGIN }
+  if ($LASTEXITCODE) { throw 'Export impossible.' }
+  return
 }
 if (-not (Test-Port 8080)) {
   $env:DATABASE_URL = "postgres://fbt:$dbSecret@127.0.0.1:$dbPort/postgres"
