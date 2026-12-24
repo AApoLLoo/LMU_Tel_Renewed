@@ -68,7 +68,7 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
                     <span className="w-24 whitespace-nowrap font-mono">{duration(driven)}</span>
                     {max > 0 && (
                       <span className="h-1.5 w-24 overflow-hidden rounded-full bg-ink-raised">
-                        <i className={`block h-full ${driven > max ? 'bg-neg' : ''}`} style={{ width: `${Math.min(100, (driven / max) * 100)}%`, backgroundColor: driven > max ? undefined : s.driver.color }} />
+                        <i className={`glide block h-full ${driven > max ? 'bg-neg' : ''}`} style={{ width: `${Math.min(100, (driven / max) * 100)}%`, backgroundColor: driven > max ? undefined : s.driver.color }} />
                       </span>
                     )}
                   </span>

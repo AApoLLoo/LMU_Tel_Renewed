@@ -6,7 +6,7 @@ import { createLiveStore } from '../../live/store'
 import type { Field } from '../../protocol'
 import { mockFetch } from '../../test/fetch'
 import { TrackMap } from './TrackMap'
-import { bounds, loadSessionTrack, outlineAdd, outlineRuns, project, type Outline, type Point } from './track'
+import { bounds, lengths, loadSessionTrack, outlineAdd, outlineRuns, project, shareAlong, type Outline, type Point } from './track'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -51,6 +51,15 @@ test('outline_without_track_length_stays_open', () => {
   const lap = lapOf(500)
   const o = outlineAdd(new Map(), Array.from({ length: lap.length }, (_, d) => lap.at(d)))
   expect(outlineRuns(o, null).closed).toBe(false)
+})
+
+test('share_along_follows_the_drawing_not_the_lap_distance', () => {
+  const path = circle(100, 500)
+  const cum = lengths(path)
+  expect(shareAlong(path, cum, path[50]!, 0.46)).toBeCloseTo(0.5)
+  // Across the line, both ways.
+  expect(shareAlong(path, cum, path[99]!, 0.01)).toBeCloseTo(0.99)
+  expect(shareAlong(path, cum, path[1]!, 0.98)).toBeCloseTo(0.01)
 })
 
 test('project_keeps_aspect_ratio', () => {

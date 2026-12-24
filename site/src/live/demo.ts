@@ -54,7 +54,7 @@ const CARS: [string, string, number][] = [
   ['Proto #41', 'LMP2', 107.3],
   ['GT #46', 'LMGT3', 113.0],
   ['GT #54', 'LMGT3', 113.4],
-  ['GT #77', 'LMGT3', 113.9],
+  ['GT #77', 'LMGT3', 113.4],
   ['GT #92', 'LMGT3', 114.5],
 ]
 
@@ -100,7 +100,10 @@ const yellowPhaseAt = (t: number) => {
 }
 
 // Distance covered at mean pace; cars start a few metres apart on the grid.
-const distOf = (car: number, t: number) => Math.max(0, (t * TRACK_LENGTH) / CARS[car]![2] - car * 15)
+// GT #77 fights GT #54 all race: same pace, passing and passed again every few minutes.
+const FIGHTER = 10
+const distOf = (car: number, t: number) =>
+  Math.max(0, (t * TRACK_LENGTH) / CARS[car]![2] - car * 15 + (car === FIGHTER ? 60 * Math.sin(t / 60) : 0))
 /** Race time when a car has covered `d` metres (inverse of distOf). */
 const timeAtDist = (car: number, d: number) => ((d + car * 15) * CARS[car]![2]) / TRACK_LENGTH
 const myLaps = (t: number) => Math.floor(distOf(PLAYER, t) / TRACK_LENGTH)
@@ -213,7 +216,7 @@ function fieldAt(t: number): Field {
       position: rank + 1,
       class_position: order.slice(0, rank + 1).filter((o) => CARS[o.i]![1] === cls).length,
       laps,
-      best_lap_s: laps > 0 ? meanLap - 0.6 : null,
+      best_lap_s: laps > 0 ? meanLap - 0.6 - 0.01 * Math.floor(laps / 4) : null,
       last_lap_s: laps > 0 ? lapTimeOf(i, laps, t) : null,
       last_sectors_s: laps > 0 ? splitLap(lapTimeOf(i, laps, t)) : [null, null, null],
       estimated_lap_s: meanLap,
@@ -229,7 +232,7 @@ function fieldAt(t: number): Field {
       pit_stops: Math.floor(laps / stint),
       penalties: 0,
       stint_laps: laps % stint,
-      finish_status: 0,
+      finish_status: t >= RACE_SECONDS ? 1 : 0,
       fuel_fraction: null,
       ...trackXZ(frac),
     }
@@ -245,7 +248,7 @@ function fieldAt(t: number): Field {
       end_s: RACE_SECONDS,
       remaining_s: Math.max(0, RACE_SECONDS - t),
       max_laps: null,
-      game_phase: yellow > 0 ? 6 : 5,
+      game_phase: t >= RACE_SECONDS ? 8 : yellow > 0 ? 6 : 5,
       yellow_flag_state: yellow,
       sector_flags: [0, 0, 0],
       track_limits_steps_per_point: 1,
@@ -410,9 +413,12 @@ export function demoEvents(fromS: number, toS: number): SiteEvent[] {
   return events
 }
 
+/** Race time a minute before the flag. */
+export const DEMO_FINISH_S = RACE_SECONDS - 60
+
 /** Plays the race into the store at `speed` simulated seconds per real second. */
-export function startDemo(store: LiveStore, speed = 5): { stop(): void; editStrategy(baseVersion: number, plan: unknown): void } {
-  let t = START_S
+export function startDemo(store: LiveStore, speed = 5, startS = START_S): { stop(): void; editStrategy(baseVersion: number, plan: unknown): void } {
+  let t = startS
   store.apply({ t: 'welcome', role: 'leader' }, Date.now())
   store.apply({ t: 'snapshot', ...demoSnapshot(t) }, Date.now())
   store.setStatus('live')

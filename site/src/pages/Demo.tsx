@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import type { DashboardValue } from '../dashboard/context'
-import { DEMO_MEMBERS, DEMO_TEAM, demoTrack, demoTraces, startDemo } from '../live/demo'
+import { DEMO_FINISH_S, DEMO_MEMBERS, DEMO_TEAM, demoTrack, demoTraces, startDemo } from '../live/demo'
 import { createLiveStore } from '../live/store'
 import type { RacePlan } from '../strategy/plan'
 
+const link = 'rounded-lg px-3 py-2 text-sm font-bold text-fg-1 hover:bg-ink-raised'
+
 /** The dashboard on a simulated race: no account, no server; strategy edits stay in this tab. */
 export function Demo() {
+  const finish = useSearchParams()[0].has('arrivee')
+  return <DemoRace key={String(finish)} finish={finish} />
+}
+
+function DemoRace({ finish }: { finish: boolean }) {
   const [store] = useState(createLiveStore)
   const demo = useRef<ReturnType<typeof startDemo> | null>(null)
   useEffect(() => {
-    const d = startDemo(store)
+    const d = startDemo(store, undefined, finish ? DEMO_FINISH_S : undefined)
     demo.current = d
     return () => d.stop()
-  }, [store])
+  }, [store, finish])
   const editStrategy = useCallback((base: number, plan: RacePlan) => demo.current?.editStrategy(base, plan), [])
   const value = useMemo<DashboardValue>(
     () => ({
@@ -27,5 +34,10 @@ export function Demo() {
     }),
     [store, editStrategy],
   )
-  return <DashboardShell value={value} actions={<Link className="rounded-lg px-3 py-2 text-sm font-bold text-fg-1 hover:bg-ink-raised" to="/">Quitter la démo</Link>} />
+  return <DashboardShell value={value} actions={
+    <>
+      <Link className={link} to={finish ? '/demo' : '/demo?arrivee'}>{finish ? 'Revenir en course' : 'Voir l’arrivée'}</Link>
+      <Link className={link} to="/">Quitter la démo</Link>
+    </>
+  } />
 }

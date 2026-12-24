@@ -69,7 +69,7 @@ export default function StintsView() {
   const tyresPlanned = tyresUsed(data.stints)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="enter flex flex-col gap-4">
     {scenarios}
     <div className="flex flex-col gap-4 xl:flex-row">
       <div className="flex min-w-0 flex-1 flex-col gap-4">

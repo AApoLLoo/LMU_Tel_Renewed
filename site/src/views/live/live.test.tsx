@@ -96,3 +96,16 @@ test('classes_come_from_the_race', () => {
   expect(rowOf('Proto #22')).toBeTruthy()
   expect(screen.queryByRole('row', { name: /Proto #28/ })).toBeNull()
 })
+
+test('overtakes_and_a_new_best_lap_light_up_only_when_they_happen', () => {
+  const field = demoSnapshot(4500).field!
+  const { store } = setup(field)
+  expect(document.querySelector('.flash-won, .flash-lost, .flash-record')).toBeNull()
+  const change = (name: string, over: object) => (v: Field['vehicles'][number]) => (v.driver === name ? { ...v, ...over } : v)
+  act(() => store.apply({ t: 'field', ...field, vehicles: field.vehicles.map(change('Demo Team #7', { position: 1, best_lap_s: 90 })).map(change('Rival Hyper #5', { position: 2 })) }, 0))
+  expect(rowOf('Demo Team #7').className).toContain('flash-won')
+  expect(within(rowOf('Demo Team #7')).getByText(/1 place gagnée/)).toBeTruthy()
+  expect(rowOf('Rival Hyper #5 ').className).toContain('flash-lost')
+  expect(document.querySelectorAll('.flash-record')).toHaveLength(1)
+  expect(document.querySelector('.flash-record')!.textContent).toBe('1:30.000')
+})

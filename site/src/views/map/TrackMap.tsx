@@ -2,14 +2,17 @@
 import { useEffect, useState } from 'react'
 import { carClass, raceClasses } from '../../classes'
 import { useDashboard } from '../../dashboard/context'
+import { CAUTION_PHASE } from '../../live/history'
 import { useLive } from '../../live/useLive'
 import type { Field, FieldVehicle } from '../../protocol'
-import { bounds, outlineAdd, outlineRuns, project, type Outline, type Point, type TrackPoint } from './track'
+import { bounds, lengths, outlineAdd, outlineRuns, project, shareAlong, type Outline, type Point, type TrackPoint } from './track'
 
 const SIZE = 1000
 const PLAYER_COLOR = '#ffffff'
 /** Room around the circuit, for the cars and their names. */
 const MARGIN = 50
+/** Length of the trail behind a car, as a share of the lap. */
+const TRAIL = 0.022
 
 const position = (v: FieldVehicle): Point | null => (v.x !== null && v.z !== null ? { x: v.x, z: v.z } : null)
 /** Cars on the racing line: not in the pit lane or the garage, with a position and a distance along the lap. */
@@ -62,6 +65,7 @@ export function TrackMap() {
   const trackLength = field.session.track_length_m ?? null
   const { runs, closed } = outlineRuns(outline, trackLength)
   const path = runs.flat()
+  const cum = closed ? lengths(path) : []
   const share = trackLength ? Math.min(100, Math.round((outline.size * 1000) / trackLength)) : null
   const cars = field.vehicles.map((v) => ({ v, at: position(v) })).filter((c): c is { v: FieldVehicle; at: Point } => c.at !== null)
   const all = [...path, ...cars.map((c) => c.at)]
@@ -82,8 +86,17 @@ export function TrackMap() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {!closed && <p className="text-sm text-fg-2">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
       <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="min-h-0 w-full flex-1 basis-80" role="group" aria-label="Carte du circuit">
-        <path d={d} fill="none" stroke="#33466a" strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
-        <path data-testid="track" d={d} fill="none" stroke="#141d30" strokeWidth={17} strokeLinejoin="round" strokeLinecap="round" />
+        <path key={`edge${closed}`} d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke={field.session.game_phase === CAUTION_PHASE ? '#fbbf24' : '#33466a'} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
+        <path key={`road${closed}`} data-testid="track" d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke="#141d30" strokeWidth={17} strokeLinejoin="round" strokeLinecap="round" />
+        {closed && trackLength && ordered.map(({ v, at }) => {
+          if (v.in_pits || v.in_garage || v.lap_distance_m === null) return null
+          const lap = shareAlong(path, cum, at, v.lap_distance_m / trackLength)
+          return (
+            // One dash of the circuit's own line, sliding along it. A new path each half lap: at the line the dash would otherwise run the lap backwards.
+            <path key={`trail${v.id}${lap < 0.5 ? 'a' : 'b'}`} data-testid="trail" d={d} pathLength={1} fill="none" stroke={v.is_player ? '#4f86ff' : carClass(v.class).color} strokeOpacity={0.55} strokeWidth={8}
+              strokeDasharray={`${TRAIL} ${1 - TRAIL}`} style={{ strokeDashoffset: TRAIL - lap, transition: 'stroke-dashoffset 500ms linear' }} />
+          )
+        })}
         {ordered.map(({ v, at }) => {
           const q = toSvg(at)
           const labelled = v.is_player || selected.has(v.id)

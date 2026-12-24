@@ -63,7 +63,7 @@ function driversOf(s: LiveState, plan: RacePlan, team: TeamInfo): Driver[] {
 }
 
 /** Index of the stint being driven: the server's last one, or a new one right after a pit lap. */
-function currentStint(s: LiveState): number {
+export function currentStint(s: LiveState): number {
   const last = s.laps[s.laps.length - 1]
   if (!s.stints.length) return 0
   return last?.pit_lap ? s.stints.length : s.stints.length - 1

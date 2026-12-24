@@ -21,7 +21,7 @@ export function ConnectionIndicator() {
   const { tone, text } = indicatorText({ status, lastDataAt, activeDriver, presence }, now)
   return (
     <div role="status" className="flex items-center gap-2 text-sm text-fg-2">
-      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot[tone]}`} aria-hidden />
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full transition-colors duration-300 ${dot[tone]}`} aria-hidden />
       <span>{text}</span>
     </div>
   )

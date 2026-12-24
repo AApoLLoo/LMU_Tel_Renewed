@@ -29,7 +29,7 @@ export function TeamAdmin() {
 
   return (
     <div className="min-h-screen">
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-10">
+      <div className="enter mx-auto flex max-w-3xl flex-col gap-4 px-6 py-10">
         <div className="flex items-center justify-between gap-3">
           <h1 className="flex items-center gap-3 text-2xl font-semibold italic"><span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>{id}, les membres</h1>
           <Link className="text-sm font-bold text-fg-1 hover:underline" to={`/equipe/${encodeURIComponent(id)}`}>Tableau de bord</Link>

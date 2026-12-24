@@ -301,7 +301,7 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
                 <li key={d.user} className="text-sm">
                   <span className="flex justify-between gap-2"><span className="truncate">{d.user}</span><span className="font-mono">{duration(s)}</span></span>
                   <span className="relative mt-1 block h-2 rounded-full bg-ink-bg">
-                    <i className="block h-full rounded-full" style={{ width: `${(s / wheelMax) * 100}%`, backgroundColor: d.color }} />
+                    <i className="glide block h-full rounded-full" style={{ width: `${(s / wheelMax) * 100}%`, backgroundColor: d.color }} />
                     {[base.driveMinS, base.driveMaxS].map((m, k) => m > 0 && <i key={k} title={`${k ? 'Maximum' : 'Minimum'} ${duration(m)}`} className="absolute -inset-y-1 w-0.5 bg-fg-1" style={{ left: `calc(${Math.min(100, (m / wheelMax) * 100)}% - 1px)` }} />)}
                   </span>
                 </li>

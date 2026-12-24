@@ -151,7 +151,7 @@ export default function TracesView() {
   const label = (p: { session: string; lap: number }) => (p.session === current ? '' : ` (${KIND[sessions.find((s) => s.id === p.session)?.kind ?? ''] ?? 'autre séance'})`)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="enter flex flex-col gap-4">
       <section className="fbt-panel flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-2 text-sm text-fg-2"><i aria-hidden className="h-0.5 w-4 bg-us" />Tour</span>

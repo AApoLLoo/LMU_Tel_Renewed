@@ -5,6 +5,7 @@ import { advance, cornerLosses, reasonOf, type Aligned, type Corner, type Trace 
 import { usePrefs } from '../../prefs'
 import { Button } from '../../ui/Button'
 import { Curves } from './Curves'
+import { still } from '../../ui/motion'
 import { Relief } from './Relief'
 
 const MOVE_MS = 450
@@ -18,7 +19,6 @@ const signed = (v: number, digits: number) => {
   return `${r > 0 ? '+' : r < 0 ? '−' : '±'}${Math.abs(r).toFixed(digits)}`
 }
 const tone = (s: number) => (s > 0.005 ? 'text-neg' : s < -0.005 ? 'text-pos' : 'text-fg-2')
-const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 const chip = (on: boolean) => `min-h-8 rounded-md px-3 text-sm transition-colors duration-150 ${on ? 'bg-ink-hover text-fg-1' : 'text-fg-3 hover:text-fg-1'}`
 

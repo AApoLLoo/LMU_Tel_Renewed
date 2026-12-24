@@ -19,7 +19,7 @@ export default function AnalysisView() {
   const data = input ? calculateStrategy(input) : null
   const wear = tyreWear(wearFromLaps(state.laps))
   return (
-    <div className="flex flex-col gap-4">
+    <div className="enter flex flex-col gap-4">
       <div className="grid gap-4 lg:grid-cols-2">
         <DriverPaceCard rows={driverPace(state.laps)} />
         <SectorsCard rows={driverSectors(state.laps)} />

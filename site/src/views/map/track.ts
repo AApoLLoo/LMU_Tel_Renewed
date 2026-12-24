@@ -57,6 +57,28 @@ export function project(p: Point, b: Bounds, size: number, padding = size * 0.05
   return { x: offX + (p.x - b.minX) * scale, y: offY + (b.maxZ - p.z) * scale }
 }
 
+/** Where `p` is along the closed drawing of `path`, 0–1 of its length. Searched around `lap`, the car's share of the lap:
+ * the two differ by a few percent, and circuits that cross themselves have two nearest points. */
+export function shareAlong(path: Point[], cum: number[], p: Point, lap: number): number {
+  const n = path.length
+  const reach = Math.ceil(n * 0.08)
+  let best = 0
+  let bestD = Infinity
+  for (let k = -reach; k <= reach; k++) {
+    const i = (Math.round(lap * n) + k + n) % n
+    const d = (path[i]!.x - p.x) ** 2 + (path[i]!.z - p.z) ** 2
+    if (d < bestD) { bestD = d; best = i }
+  }
+  return cum[best]! / cum[n]!
+}
+
+/** Length of the closed path up to each of its points; one more entry than points, for the whole loop. */
+export function lengths(path: Point[]): number[] {
+  const cum = [0]
+  path.forEach((a, i) => { const b = path[(i + 1) % path.length]!; cum.push(cum[i]! + Math.hypot(b.x - a.x, b.z - a.z)) })
+  return cum
+}
+
 /** The circuit kept by the server for this track, else the positions of the session's last clean recorded lap
  * (or any lap with positions), or null when there is none. */
 export async function loadSessionTrack(client: Api, sessionId: string): Promise<TrackPoint[] | null> {

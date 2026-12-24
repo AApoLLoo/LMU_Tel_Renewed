@@ -23,15 +23,36 @@ test('caution_opens_and_closes', () => {
   const s = base()
   let h = EMPTY_HISTORY
   for (const [phase, elapsed] of [[5, 100], [6, 200], [6, 260], [5, 300]] as const) h = recordHistory(h, at(s, { phase, elapsed }))
-  expect(h.cautions).toEqual([{ from: 200, to: 300 }])
+  expect(h.cautions).toEqual([{ from: 200, to: 300, lap: 45 }])
   expect(h.inCaution).toBe(false)
 })
 
 test('open_caution_has_no_end', () => {
   const s = base()
   const h = recordHistory(recordHistory(EMPTY_HISTORY, at(s, { phase: 5, elapsed: 10 })), at(s, { phase: 6, elapsed: 20 }))
-  expect(h.cautions).toEqual([{ from: 20, to: null }])
+  expect(h.cautions).toEqual([{ from: 20, to: null, lap: 45 }])
   expect(h.inCaution).toBe(true)
+})
+
+test('another_session_starts_a_new_history', () => {
+  const s = base()
+  const h = recordHistory(EMPTY_HISTORY, at(s, { phase: 6, elapsed: 20 }))
+  expect(h.cautions).toHaveLength(1)
+  expect(recordHistory(h, at({ ...s, session: { ...s.session!, session_id: 'next' } }, { phase: 5, elapsed: 1 })).cautions).toEqual([])
+})
+
+test('pit_time_runs_from_the_entry_until_the_exit', () => {
+  const s = base()
+  const pits = (elapsed: number, in_pits: boolean, in_garage = false) => {
+    const x = at(s, { elapsed })
+    return { ...x, field: { ...x.field!, vehicles: x.field!.vehicles.map((v) => (v.is_player ? { ...v, in_pits, in_garage } : v)) } }
+  }
+  let h = recordHistory(EMPTY_HISTORY, pits(100, false))
+  expect(h.pitSince).toBeNull()
+  h = recordHistory(recordHistory(h, pits(110, true)), pits(140, true))
+  expect(h.pitSince).toBe(110)
+  expect(recordHistory(h, pits(170, false)).pitSince).toBeNull()
+  expect(recordHistory(h, pits(170, true, true)).pitSince).toBeNull()
 })
 
 test('gap_sampled_once_per_lap', () => {

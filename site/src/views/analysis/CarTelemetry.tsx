@@ -36,7 +36,7 @@ function Tyre({ car, i }: { car: Car; i: number }) {
       <div className={`font-mono text-2xl font-bold ${tyreTempColor(temp, car.tyres.optimal_c?.[i] ?? null)}`} title={car.tyres.optimal_c?.[i] != null ? `optimal ${celsius(car.tyres.optimal_c[i])}` : undefined}>{celsius(temp)}</div>
       <div className="flex justify-between text-sm text-fg-2"><span>Pression</span><span className="font-mono text-fg-1">{kpa(car.tyres.pressure_kpa[i])}</span></div>
       <div className="flex justify-between text-sm text-fg-2"><span>Usure</span><span className="font-mono text-fg-1">{fraction(wear)}</span></div>
-      <div className="h-1.5 overflow-hidden rounded bg-ink-raised"><div className={`h-full ${wearColor(wear)}`} style={{ width: `${(wear ?? 0) * 100}%` }} /></div>
+      <div className="h-1.5 overflow-hidden rounded bg-ink-raised"><div className={`glide h-full ${wearColor(wear)}`} style={{ width: `${(wear ?? 0) * 100}%` }} /></div>
       <div className="flex justify-between text-sm text-fg-2"><span>Frein</span><span className="font-mono text-fg-1">{celsius(car.brakes.temp_c[i])}</span></div>
       <div className="flex justify-between text-sm text-fg-2"><span>Usure frein</span><span className="font-mono text-fg-1">{fraction(car.brakes.wear[i])}</span></div>
       {(car.tyres.flat[i] || car.tyres.detached[i]) && <div className="text-sm font-bold text-neg">{car.tyres.detached[i] ? 'Roue détachée' : 'Crevaison'}</div>}

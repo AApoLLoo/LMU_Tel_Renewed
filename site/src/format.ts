@@ -26,6 +26,10 @@ export function gap(s: N): string {
   return `${s < 0 ? '-' : '+'}${Math.abs(s).toFixed(1)}`
 }
 
+/** Gap to a car: laps when a lap or more, seconds otherwise. */
+export const gapText = (seconds: N, lapsBehind: N): string =>
+  ok(lapsBehind) && lapsBehind > 0 ? `+${lapsBehind} T` : ok(seconds) && seconds > 0 ? gap(seconds) : WAITING
+
 /** 18190 → "5 h 03", 725 → "12 min 05", 42 → "42 s" */
 export function duration(s: N): string {
   if (!ok(s)) return WAITING

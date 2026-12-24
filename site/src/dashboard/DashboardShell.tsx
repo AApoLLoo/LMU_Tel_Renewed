@@ -1,11 +1,14 @@
 // The dashboard frame, shared by a team's live data and the demo: top bar with the tabs, then the view.
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { isOver } from '../engine/recap'
+import { Button } from '../ui/Button'
 import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
 import { useFreezePlan } from '../strategy/useFreezePlan'
 import { DashboardContext, useDashboard, type DashboardValue } from './context'
 import { RaceStrip } from '../views/wall/RaceStrip'
 import { useSharedWall, WallProvider } from '../views/wall/WallContext'
+import { Loading } from '../ui/Loading'
 import { Header } from './Header'
 
 // Each view's code loads when its tab is first opened.
@@ -16,6 +19,7 @@ const VIEWS: Record<TabId, ReturnType<typeof lazy>> = {
   analysis: lazy(() => import('../views/AnalysisView')),
   traces: lazy(() => import('../views/TracesView')),
   control: lazy(() => import('../views/ControlView')),
+  recap: lazy(() => import('../views/RecapView')),
 }
 
 const TABS: { id: TabId; label: string }[] = [
@@ -25,6 +29,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'standings', label: 'Classement' },
   { id: 'analysis', label: 'Analyse' },
   { id: 'control', label: 'Direction de course' },
+  { id: 'recap', label: 'Résumé' },
 ]
 
 const NOTICE_MS = 8000
@@ -39,7 +44,7 @@ function Notice({ value }: { value: DashboardValue }) {
   }, [notice])
   if (!notice || notice.at === dismissed) return null
   return (
-    <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(36rem,92vw)] -translate-x-1/2 items-start gap-3 rounded-[14px] border border-flag/50 bg-ink-raised p-4 text-flag shadow-xl">
+    <div role="alert" className="rise fixed bottom-4 left-1/2 z-50 flex w-[min(36rem,92vw)] -translate-x-1/2 items-start gap-3 rounded-[14px] border border-flag/50 bg-ink-raised p-4 text-flag shadow-xl">
       <span className="flex-1 text-sm font-bold">{notice.text}</span>
       <button type="button" className="text-flag" aria-label="Fermer" onClick={() => setDismissed(notice.at)}>✕</button>
     </div>
@@ -59,6 +64,19 @@ function RaceBand() {
   return wall && <RaceStrip wall={wall} selected={selected} onSelect={select} />
 }
 
+/** At the flag, the way to the race's summary. */
+function FinishBar({ onOpen }: { onOpen: () => void }) {
+  const over = useLive(useDashboard().store, (s) => s.field?.session.kind === 'race' && isOver(s.field))
+  if (!over) return null
+  return (
+    <div className="rise mx-4 mt-4 flex items-center justify-between gap-4 overflow-hidden fbt-panel pr-4">
+      <i aria-hidden className="chequer h-14 w-24 shrink-0" />
+      <p className="flex-1 font-semibold italic">La course est terminée</p>
+      <Button variant="primary" onClick={onOpen}>Voir le résumé</Button>
+    </div>
+  )
+}
+
 export function DashboardShell({ value, actions }: { value: DashboardValue; actions?: ReactNode }) {
   const [prefs, setPrefs] = usePrefs()
   const View = VIEWS[prefs.tab]
@@ -68,8 +86,9 @@ export function DashboardShell({ value, actions }: { value: DashboardValue; acti
         <div className="flex min-h-screen flex-col">
           <Header tabs={TABS} tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} actions={actions} />
           <RaceBand />
-          <main className="flex w-full min-w-0 flex-1 flex-col gap-4 p-4">
-            <Suspense fallback={<div className="p-4 text-fg-2">Chargement…</div>}>
+          {prefs.tab !== 'recap' && <FinishBar onOpen={() => setPrefs({ tab: 'recap' })} />}
+          <main className="enter flex w-full min-w-0 flex-1 flex-col gap-4 p-4">
+            <Suspense fallback={<Loading className="p-4" />}>
               <View />
             </Suspense>
           </main>

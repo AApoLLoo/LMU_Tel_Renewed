@@ -65,7 +65,7 @@ export function DriveTimeCard({ rows, minAtRisk, maxSeconds }: { rows: DriveTime
               <span className="ml-auto font-mono text-fg-1">{hm(r.driven)}</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded bg-ink-raised">
-              <div className="h-full" style={{ width: `${Math.min(100, (r.driven / base) * 100)}%`, backgroundColor: r.color }} />
+              <div className="glide h-full" style={{ width: `${Math.min(100, (r.driven / base) * 100)}%`, backgroundColor: r.color }} />
             </div>
             {r.status === 'NEAR_MAX' && <span className="text-xs font-bold text-flag">encore {hm(r.toMax ?? 0)} avant le max</span>}
             {r.status === 'OVER_MAX' && <span className="text-xs font-bold text-neg">max dépassé</span>}

@@ -1,6 +1,6 @@
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 
-const control = 'min-h-10 w-full rounded-[9px] border border-line bg-ink-bg px-3 text-fg-1'
+const control = 'min-h-10 w-full rounded-[9px] border border-line bg-ink-bg px-3 text-fg-1 hover:border-fg-3/60 focus:border-us'
 
 export function TextField({ label, ...rest }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (

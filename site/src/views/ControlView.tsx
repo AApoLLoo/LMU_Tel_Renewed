@@ -43,7 +43,7 @@ export default function ControlView() {
   const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="enter grid items-start gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">
         <Card title="Drapeaux" variant={yellow ? 'alert' : 'default'}>
           {session ? (

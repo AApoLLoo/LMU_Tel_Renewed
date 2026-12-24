@@ -91,12 +91,12 @@ export default function WallView() {
 
   const { state } = wall
   return (
-    <div className="flex flex-col gap-4">
+    <div className="enter flex flex-col gap-4">
       <DecisionBanner wall={wall} />
       {wall.stale && state.lastDataAt !== null
         ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
         : <Calls items={calls} />}
-      <div className={`flex flex-col gap-4 ${wall.stale ? 'opacity-45' : ''}`}>
+      <div className={`enter flex flex-col gap-4 transition-opacity duration-300 ${wall.stale ? 'opacity-45' : ''}`}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
           <section className="fbt-panel flex flex-col gap-5 p-5 xl:flex-row">
             <div className="flex flex-col gap-4 xl:w-56 xl:shrink-0">

@@ -1,7 +1,7 @@
 // Display preferences, kept in this browser only. Written on a user's change, never per packet.
 import { useCallback, useState } from 'react'
 
-export type TabId = 'wall' | 'stints' | 'traces' | 'standings' | 'analysis' | 'control'
+export type TabId = 'wall' | 'stints' | 'traces' | 'standings' | 'analysis' | 'control' | 'recap'
 
 export interface Prefs {
   tab: TabId
@@ -12,7 +12,7 @@ export interface Prefs {
 }
 
 const KEY = 'fbt.prefs'
-const TABS: TabId[] = ['wall', 'stints', 'traces', 'standings', 'analysis', 'control']
+const TABS: TabId[] = ['wall', 'stints', 'traces', 'standings', 'analysis', 'control', 'recap']
 /** Tab ids saved by earlier versions; the map is now part of the wall. */
 const OLD_TABS: Record<string, TabId> = { strategy: 'wall', live: 'standings', telemetry: 'analysis', race: 'control', map: 'wall' }
 export const DEFAULT_PREFS: Prefs = { tab: 'wall', classFilter: [], channels: ['speed_kmh', 'throttle', 'brake', 'tyre_carcass_c'] }

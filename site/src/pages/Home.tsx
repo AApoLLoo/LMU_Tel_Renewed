@@ -4,6 +4,7 @@ import { useAuth } from '../api/useAuth'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { TextField } from '../ui/Field'
+import { HomeCircuit } from './HomeCircuit'
 
 export function Home() {
   const { user, ready, login, register } = useAuth()
@@ -30,9 +31,10 @@ export function Home() {
   }
 
   return (
-    <div className="min-h-screen">
-      <div className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-12 px-6 py-10 lg:flex-row lg:items-center">
-        <div className="flex-1">
+    <div className="relative isolate min-h-screen overflow-hidden">
+      <HomeCircuit />
+      <div className="enter mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-12 px-6 py-10 lg:flex-row lg:items-center">
+        <div className="enter flex-1">
           <img src="/logo.svg" alt="" width={128} height={128} className="-ml-4 mb-4 size-32 object-cover" />
           <h1 className="text-5xl text-balance font-semibold italic text-fg-1">Stratégie de course</h1>
           <p className="mt-4 max-w-prose text-lg text-fg-2">

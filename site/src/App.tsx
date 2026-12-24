@@ -4,6 +4,7 @@ import { AuthProvider } from './api/auth'
 import { useAuth } from './api/useAuth'
 import type { WebSocketLike } from './live/connection'
 import { Home } from './pages/Home'
+import { Loading } from './ui/Loading'
 
 // Each page past the home one loads on demand, to keep the first download small.
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
@@ -11,7 +12,7 @@ const Demo = lazy(() => import('./pages/Demo').then((m) => ({ default: m.Demo })
 const TeamAdmin = lazy(() => import('./pages/TeamAdmin').then((m) => ({ default: m.TeamAdmin })))
 const Teams = lazy(() => import('./pages/Teams').then((m) => ({ default: m.Teams })))
 
-const loading = <div className="p-6 text-fg-2">Chargement…</div>
+const loading = <Loading className="p-6" />
 
 function SignedIn({ children }: { children: ReactNode }) {
   const { user, ready } = useAuth()

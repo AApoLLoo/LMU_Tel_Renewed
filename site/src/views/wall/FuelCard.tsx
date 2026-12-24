@@ -28,7 +28,7 @@ function Bars({ label, testId, values, target, unit }: { label: string; testId: 
         <i className="absolute inset-x-0 border-t border-dashed border-fg-2" style={{ bottom: h(target) }} aria-hidden />
         {values.map((x) => (
           <i key={x.lap} data-testid={testId} title={`Tour ${x.lap} : ${unit(x.v)}`}
-            className={`flex-1 rounded-t-sm ${x.v > target ? 'bg-flag' : 'bg-pos/70'}`} style={{ height: h(x.v) }} />
+            className={`glide grow flex-1 rounded-t-sm ${x.v > target ? 'bg-flag' : 'bg-pos/70'}`} style={{ height: h(x.v) }} />
         ))}
       </div>
     </div>
@@ -57,8 +57,8 @@ export function FuelCard({ wall }: { wall: WallData }) {
       {m ? (
         <>
           <div className="relative my-2 h-2 overflow-hidden rounded-full bg-ink-raised">
-            <i className="absolute inset-y-0 left-0" style={{ width: pct(Math.min(m.toStopL, fuelL!)), backgroundColor: current?.driver.color }} />
-            {m.marginL > 0 && <i className={`absolute inset-y-0 ${TONE[m.level].bg}`} style={{ left: pct(m.toStopL), width: pct(m.marginL) }} />}
+            <i className="glide absolute inset-y-0 left-0" style={{ width: pct(Math.min(m.toStopL, fuelL!)), backgroundColor: current?.driver.color }} />
+            {m.marginL > 0 && <i className={`glide absolute inset-y-0 ${TONE[m.level].bg}`} style={{ left: pct(m.toStopL), width: pct(m.marginL) }} />}
           </div>
           <div className="flex justify-between text-xs text-fg-3">
             <span>{liters(m.toStopL)} {next ? `jusqu'au ${next.startLap}` : "jusqu'à l'arrivée"}</span>
