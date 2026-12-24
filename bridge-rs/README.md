@@ -28,6 +28,11 @@ The header's license forbids redistribution: never commit it or the generated bi
 ## Everything on this PC
 
 The app shows the site from `site_url` and sends to `server_url` (Réglages → Avancé). By default both are local.
+
+Double-click `appli-locale.cmd` at the root of the repo to start the database, the server and the site, then open the installed app; `appli-locale.cmd -Stop` stops the three.
+It serves what is already built: `cargo build -p fbt-server --release` here, `npm run build` in `site/`. Data and secrets stay in `%LOCALAPPDATA%\FBT Local`.
+
+By hand:
 Each command below keeps running in its own PowerShell window.
 
 1. A PostgreSQL database.
