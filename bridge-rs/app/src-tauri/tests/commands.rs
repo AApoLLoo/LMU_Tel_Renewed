@@ -1,6 +1,6 @@
 use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
 use fbt_bridge_lib::commands::{Core, export_ui_bindings};
-use fbt_bridge_lib::config::Config;
+use fbt_bridge_lib::config::{Config, DEFAULT_SITE_URL};
 use std::sync::Arc;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -44,7 +44,7 @@ async fn login_errors_are_readable_french() {
     assert_eq!(core.login("max", "bad").await.unwrap_err(), "Pseudo ou mot de passe incorrect");
     assert_eq!(tokens.get(), None);
 
-    core.set_options(false, false, "http://127.0.0.1:1".into()).unwrap();
+    core.set_options(false, false, "http://127.0.0.1:1".into(), DEFAULT_SITE_URL.into()).unwrap();
     assert!(core.login("max", "x").await.unwrap_err().starts_with("Serveur injoignable"));
 }
 
@@ -93,11 +93,37 @@ async fn teams_then_choose_gives_engine_params() {
 fn set_options_rejects_bad_url() {
     let dir = tempfile::tempdir().unwrap();
     let (mut core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()));
-    assert!(core.set_options(true, true, "pas une url".into()).is_err());
-    core.set_options(true, true, "https://exemple.fr/".into()).unwrap();
+    assert!(core.set_options(true, true, "pas une url".into(), DEFAULT_SITE_URL.into()).unwrap_err().contains("serveur"));
+    assert!(core.set_options(true, true, "https://exemple.fr".into(), "ftp://x".into()).unwrap_err().contains("site"));
+    core.set_options(true, true, "https://exemple.fr/".into(), "http://127.0.0.1:4173/".into()).unwrap();
     let b = core.boot_state();
     assert!(b.config.record_laps && b.config.debug);
     assert_eq!(b.config.server_url, "https://exemple.fr");
+    assert_eq!(b.config.site_url, "http://127.0.0.1:4173");
+}
+
+#[test]
+fn site_opens_on_the_team_with_the_same_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = Arc::new(MemoryStore::default());
+    let (mut core, _) = Core::load(dir.path().to_path_buf(), tokens.clone());
+    core.choose_team("fbt".into(), "FBT".into()).unwrap();
+    let start = |c: &Core| {
+        let (url, token) = c.site_session();
+        (url.path().to_string(), token)
+    };
+    assert_eq!(start(&core), ("/".into(), None));
+    tokens.set("jwt").unwrap();
+    assert_eq!(start(&core), ("/equipe/fbt".into(), Some("jwt".into())));
+}
+
+/// config.json can be edited by hand: a bad address must not stop the app.
+#[test]
+fn unreadable_site_address_falls_back_to_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    Config { site_url: "n'importe quoi".into(), ..Config::default() }.save(dir.path()).unwrap();
+    let (core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()));
+    assert!(core.site_session().0.as_str().starts_with(DEFAULT_SITE_URL));
 }
 
 /// Writes the UI's TypeScript types (run with `--ignored` after changing a type).

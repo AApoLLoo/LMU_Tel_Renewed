@@ -3,15 +3,16 @@
 
 use crate::api::{ApiError, Lineup, ServerApi};
 use crate::auth_store::TokenStore;
-use crate::config::Config;
+use crate::config::{Config, DEFAULT_SITE_URL};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
+use crate::shell::site_start;
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, Url};
 use ts_rs::TS;
 
 #[derive(Serialize, TS, Debug, Clone, PartialEq)]
@@ -31,6 +32,14 @@ fn readable(e: ApiError) -> String {
         ApiError::Network(_) => "Serveur injoignable, vérifie ta connexion ou l'adresse du serveur".into(),
         ApiError::Rejected(reason) => reason,
         ApiError::Server(code, _) => format!("Le serveur a répondu par une erreur ({code}), réessaie plus tard"),
+    }
+}
+
+fn web_address(raw: &str, what: &str) -> Result<String, String> {
+    let url = raw.trim().trim_end_matches('/');
+    match Url::parse(url) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") => Ok(url.into()),
+        _ => Err(format!("Adresse du {what} invalide (attendu : https://…)")),
     }
 }
 
@@ -89,16 +98,21 @@ impl Core {
         self.save()
     }
 
-    pub fn set_options(&mut self, record_laps: bool, debug: bool, server_url: String) -> Result<(), String> {
-        let url = server_url.trim().trim_end_matches('/');
-        match reqwest::Url::parse(url) {
-            Ok(u) if matches!(u.scheme(), "http" | "https") => {}
-            _ => return Err("Adresse du serveur invalide (attendu : https://…)".into()),
-        }
+    pub fn set_options(&mut self, record_laps: bool, debug: bool, server_url: String, site_url: String) -> Result<(), String> {
+        let server_url = web_address(&server_url, "serveur")?;
+        let site_url = web_address(&site_url, "site")?;
         self.config.record_laps = record_laps;
         self.config.debug = debug;
-        self.config.server_url = url.into();
+        self.config.server_url = server_url;
+        self.config.site_url = site_url;
         self.save()
+    }
+
+    /// The page the site opens on, and the token that signs it in.
+    pub fn site_session(&self) -> (Url, Option<String>) {
+        let token = self.tokens.get();
+        let site = Url::parse(&self.config.site_url).unwrap_or_else(|_| Url::parse(DEFAULT_SITE_URL).expect("default site address"));
+        (site_start(&site, token.is_some(), self.config.team_id.as_deref()), token)
     }
 
     /// `None` until the user is logged in and has chosen a team.
@@ -202,9 +216,9 @@ pub async fn get_boot_state(state: State<'_, AppState>) -> Result<BootState, Str
 }
 
 #[tauri::command]
-pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, server_url: String) -> Result<(), String> {
+pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, server_url: String, site_url: String) -> Result<(), String> {
     let mut core = state.core.lock().await;
-    core.set_options(record_laps, debug, server_url)?;
+    core.set_options(record_laps, debug, server_url, site_url)?;
     if app.state::<AppState>().engine.lock().unwrap().is_some() {
         restart_engine(&app, &core);
     }

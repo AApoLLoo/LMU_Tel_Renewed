@@ -12,6 +12,7 @@ pub mod log;
 pub mod race;
 pub mod rates;
 pub mod recorder;
+pub mod shell;
 
 use auth_store::KeyringStore;
 use commands::{AppState, Core};

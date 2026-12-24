@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use ts_rs::TS;
 
-pub const DEFAULT_SERVER_URL: &str = "https://api.racetelemetrybyfbt.com";
+// shortcut: everything runs on this PC, replace both with the public addresses before handing the app to the team.
+pub const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:8080";
+pub const DEFAULT_SITE_URL: &str = "http://127.0.0.1:4173";
 const FILE: &str = "config.json";
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
@@ -17,11 +19,21 @@ pub struct Config {
     pub record_laps: bool,
     pub debug: bool,
     pub server_url: String,
+    /// The team site, shown beside the bridge.
+    pub site_url: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { team_id: None, team_label: None, username: None, record_laps: false, debug: false, server_url: DEFAULT_SERVER_URL.into() }
+        Self {
+            team_id: None,
+            team_label: None,
+            username: None,
+            record_laps: false,
+            debug: false,
+            server_url: DEFAULT_SERVER_URL.into(),
+            site_url: DEFAULT_SITE_URL.into(),
+        }
     }
 }
 
@@ -53,6 +65,7 @@ mod tests {
         let (c, err) = Config::load(dir.path());
         assert_eq!(c, Config::default());
         assert_eq!(c.server_url, DEFAULT_SERVER_URL);
+        assert_eq!(c.site_url, DEFAULT_SITE_URL);
         assert!(err.is_none());
     }
 
@@ -62,6 +75,16 @@ mod tests {
         let c = Config { team_id: Some("fbt".into()), team_label: Some("FBT 24h".into()), record_laps: true, ..Config::default() };
         c.save(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).0, c);
+    }
+
+    /// Bridges installed before the site setting keep their server.
+    #[test]
+    fn old_config_keeps_its_server() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config.json"), br#"{"server_url":"https://a"}"#).unwrap();
+        let (c, err) = Config::load(dir.path());
+        assert!(err.is_none());
+        assert_eq!((c.server_url.as_str(), c.site_url.as_str()), ("https://a", DEFAULT_SITE_URL));
     }
 
     #[test]
