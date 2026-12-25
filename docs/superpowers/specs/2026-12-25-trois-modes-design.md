@@ -5,6 +5,18 @@ Rédigé le 2026-12-25. Statut : **validé par Antoine le 2026-12-25**, sauf la 
 Ce document complète [la conception du 13 décembre](2026-12-13-hebergement-equipe-design.md), qui reste la référence pour le vote à la majorité, les tunnels et les commandes. En cas de désaccord entre les deux, celui-ci l'emporte.
 Les points marqués **(choix de Claude)** n'ont pas été tranchés par Antoine.
 
+## Liaison directe à la place des tunnels
+
+Ajouté le 2026-12-25, au début de l'étape 2 **(choix de Claude)**. Cette partie l'emporte sur tout ce qui parle de Cloudflare plus bas.
+
+Antoine a demandé un partage « sans avoir à passer par un serveur entre », et le [partage direct](2026-12-25-partage-direct-design.md) l'a montré possible. La course en équipe se sert donc de la même liaison (iroh), au lieu de tunnels Cloudflare.
+
+- **Ce qu'on gagne :** ni domaine, ni compte Cloudflare, ni préparation par un responsable, ni `cloudflared` à livrer.
+- **Ce qu'on perd :** il faut l'appli pour suivre la course, un simple navigateur ne suffit plus. Et une box très fermée empêche un pilote de rejoindre.
+- **Une adresse qui ne change pas** n'est plus utile : chaque appli parle à un relais sur son propre PC (`127.0.0.1`), qui trouve l'hôte. À l'étape 3, ce relais suivra le nouvel hôte.
+- **Le code d'équipe** contient l'identité du PC hôte et un secret. L'un et l'autre sont gardés : le même code sert pour toutes les courses que ce PC ouvre. « Nouveau code » rend l'ancien inutilisable et coupe les PC reliés.
+- **Pas de compte à créer :** un pilote donne son nom. Son PC est reconnu par sa clé, qui ne quitte pas la machine.
+
 ## Intention
 
 L'appli dépend d'un serveur en marche permanente, alors qu'elle sert surtout pour des courses longues, qui sont rares. Le partage en réseau devient donc une option, ouverte le temps d'une course et portée par les PC de l'équipe. Le reste du temps, l'appli marche seule.
