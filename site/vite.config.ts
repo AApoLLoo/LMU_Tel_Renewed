@@ -8,7 +8,9 @@ const protocol = fileURLToPath(new URL('../bridge-rs/crates/protocol/bindings', 
 // `--mode app`: the site inside the desktop app, served by the app's own server.
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
-  ...(mode === 'app' && { define: { 'import.meta.env.VITE_SERVER_URL': '"same-origin"' }, build: { outDir: 'dist-app' } }),
+  // Nothing inside the CSS: the page's security rules refuse fonts that are not files.
+  build: { assetsInlineLimit: 0, ...(mode === 'app' && { outDir: 'dist-app' }) },
+  ...(mode === 'app' && { define: { 'import.meta.env.VITE_SERVER_URL': '"same-origin"' } }),
   resolve: { alias: { '@protocol': protocol } },
   test: {
     environment: 'jsdom',

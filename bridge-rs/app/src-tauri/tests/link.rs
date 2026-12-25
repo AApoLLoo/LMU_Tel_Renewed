@@ -105,6 +105,20 @@ async fn presence_only_when_not_active() {
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Car(_)));
 }
 
+/// The server only knows who drives from the presence: before it, the driver's own data would be refused.
+#[tokio::test]
+async fn live_data_waits_for_the_presence() {
+    let (url, mut conns) = fake_server().await;
+    let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
+    let mut ws = conns.recv().await.unwrap();
+    next_msg(&mut ws).await;
+    for m in [car(), presence(), car()] {
+        link.tx.try_send(m).unwrap();
+    }
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Presence(_)));
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Car(_)));
+}
+
 #[tokio::test]
 async fn bad_token_stops_link() {
     let (url, mut conns) = fake_server().await;

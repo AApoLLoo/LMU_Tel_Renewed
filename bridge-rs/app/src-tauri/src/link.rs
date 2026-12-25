@@ -165,6 +165,8 @@ async fn session(
         return End::Retry;
     }
     let (mut active, mut presence_only) = (None::<String>, false);
+    // The server learns who drives from the presence, sent every second: live data before it would be refused.
+    let mut announced = false;
     loop {
         tokio::select! {
             out = rx.recv() => {
@@ -174,7 +176,8 @@ async fn session(
                     return End::Stop;
                 };
                 kept.session(&m);
-                if presence_only && !may_send_when_not_active(&m) {
+                announced |= matches!(m, BridgeMessage::Presence(_));
+                if (presence_only || !announced) && !may_send_when_not_active(&m) {
                     continue;
                 }
                 let text = serde_json::to_string(&m).expect("message serializes");
