@@ -95,7 +95,7 @@ export default function WallView() {
       {wall.planned && <DecisionBanner wall={wall} />}
       {wall.stale && state.lastDataAt !== null
         ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
-        : <Calls items={calls} />}
+        : (wall.planned || calls.length > 0) && <Calls items={calls} />}
       <div className={`enter flex flex-col gap-4 transition-opacity duration-300 ${wall.stale ? 'opacity-45' : ''}`}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
           <section className="nmfs-panel flex flex-col gap-5 p-5 xl:flex-row">

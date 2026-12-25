@@ -104,6 +104,13 @@ test('a_visit_shows_no_plan', async () => {
   expect(parseFloat(last.style.left) + parseFloat(last.style.width)).toBeCloseTo(now, 0)
 })
 
+test('a_visit_does_not_say_there_is_nothing_to_decide', async () => {
+  const { car, averages } = demoSnapshot(20_000)
+  await visited('wall', { env: null, car: { ...car!, track_limits_steps: 0 }, averages: { ...averages, lap_time: null } })
+  await screen.findByTestId('what-if')
+  expect(screen.queryByText('Rien à décider')).toBeNull()
+})
+
 test('a_visit_blames_no_plan_for_worn_tyres', async () => {
   // Worn out within a few laps: at home, the plan is told off for keeping them.
   const laps = demoSnapshot(20_000).laps.map((l) => ({ ...l, tyre_wear: l.tyre_wear.map((w) => w && 1 - (1 - w) * 5.5) as typeof l.tyre_wear }))
