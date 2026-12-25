@@ -52,6 +52,15 @@ pub struct GarageVisit {
     pub team_id: String,
 }
 
+/// A setup saved in the game.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct SetupFile {
+    /// `circuit/fichier.svm`
+    pub id: String,
+    pub track: String,
+    pub name: String,
+}
+
 /// Another garage of the Paddock.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct Garage {
@@ -65,6 +74,10 @@ pub struct Garage {
     pub seen_ms: i64,
     pub level: GarageLevel,
     pub live: Option<GarageLive>,
+    /// A visit shows the values of its car's setup.
+    pub setup: bool,
+    /// How many setup files it offers.
+    pub setups: u32,
     /// `None` when there is nothing to visit.
     pub visit: Option<GarageVisit>,
 }
@@ -75,6 +88,10 @@ pub struct MyGarage {
     pub team_id: String,
     pub name: String,
     pub level: GarageLevel,
+    /// Seen only alone and with the garage open.
+    pub show_setup: bool,
+    /// Setup files offered then, by id.
+    pub offered: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]

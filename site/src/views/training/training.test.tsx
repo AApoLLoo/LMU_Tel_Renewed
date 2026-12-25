@@ -308,11 +308,9 @@ test('solo_opens_on_training', async () => {
   expect(await shown()).toBe('Direct')
   localStorage.setItem('nmfs.solo', '1')
   expect(await shown()).toBe('Entraînement')
-  // A race with the team or a friend's session starts on the race.
-  for (const space of ['equipe', 'ami']) {
-    localStorage.setItem('nmfs.solo', space)
-    expect(await shown()).toBe('Direct')
-  }
+  // A race with the team starts on the race.
+  localStorage.setItem('nmfs.solo', 'equipe')
+  expect(await shown()).toBe('Direct')
   localStorage.setItem('nmfs.solo', '1')
   localStorage.setItem('nmfs.prefs', JSON.stringify({ tab: 'standings' }))
   expect(await shown()).toBe('Classement')

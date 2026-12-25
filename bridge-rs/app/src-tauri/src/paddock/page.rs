@@ -2,21 +2,27 @@
 
 use super::{House, Paddock, Room};
 use crate::peer::proxy::{as_data, inside};
-use crate::peer::{Invite, Kind, http};
+use crate::peer::{CONNECT_WAIT, Invite, Kind, http};
+use crate::setups;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use axum::{Json, Router};
 use iroh::endpoint::Connection;
 use nmfs_server::guest::VISITS;
-use protocol::PaddockState;
+use protocol::{PaddockState, SetupFile};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
+use tokio::time::timeout;
 
 type Home = State<Arc<Paddock>>;
+
+const GONE: &str = "Ce garage n'est plus là";
+const CUT: &str = "Liaison coupée avec ce garage";
+const LIST_LIMIT: usize = 256 * 1024;
 
 /// A Paddock to open, or the code of one to join.
 #[derive(Deserialize)]
@@ -24,6 +30,12 @@ struct Enter {
     me: String,
     name: Option<String>,
     code: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Offer {
+    show_setup: bool,
+    offered: Vec<String>,
 }
 
 fn refuse(code: StatusCode, why: &str) -> Response {
@@ -40,19 +52,26 @@ impl Paddock {
     pub fn router(self: &Arc<Self>) -> Router {
         Router::new()
             .route("/pc/paddock", get(state).put(enter).delete(leave))
+            .route("/pc/paddock/setups", get(my_setups).put(offer))
+            .route("/pc/garages/{garage}/setups", get(their_setups))
+            .route("/pc/garages/{garage}/setup", put(save_setup))
             .route_layer(from_fn_with_state(self.clone(), only_my_page))
             .route("/pc/garages/{garage}/api/{*rest}", get(visit))
             .route("/pc/garages/{garage}/ws/{*rest}", get(visit))
             .with_state(self.clone())
     }
+
+    fn way_to(&self, garage: &str) -> Option<(Connection, String)> {
+        self.current()?.way_to(garage)
+    }
 }
 
 impl Room {
-    /// The PC of a garage that answers best.
-    fn way_to(&self, garage: &str) -> Option<Connection> {
+    /// The PC of a garage that answers best, and the garage's name.
+    fn way_to(&self, garage: &str) -> Option<(Connection, String)> {
         let there = self.mesh.seen().into_iter().filter_map(|p| Some((p.id, p.rtt_ms, p.says?.garage))).filter(|(_, _, g)| g.id == garage);
-        let (id, ..) = there.min_by_key(|(_, rtt, g)| (g.lost, rtt.unwrap_or(u32::MAX)))?;
-        self.mesh.conn(id)
+        let (id, _, g) = there.min_by_key(|(_, rtt, g)| (g.lost, rtt.unwrap_or(u32::MAX)))?;
+        Some((self.mesh.conn(id)?, g.name))
     }
 }
 
@@ -88,9 +107,41 @@ async fn done<F: Future<Output = Result<(), String>> + Send + 'static>(p: Arc<Pa
     }
 }
 
+/// `null` when the game is not found on this PC.
+async fn my_setups(State(p): Home) -> Json<Option<Vec<SetupFile>>> {
+    Json(p.game.get().map(|dir| setups::list(dir)))
+}
+
+async fn offer(State(p): Home, Json(o): Json<Offer>) -> Response {
+    done(p, async move |p| p.offer(o.show_setup, &o.offered)).await
+}
+
+async fn their_setups(State(p): Home, Path(garage): Path<String>) -> Response {
+    let Some((conn, _)) = p.way_to(&garage) else { return refuse(StatusCode::NOT_FOUND, GONE) };
+    match timeout(CONNECT_WAIT, http::get(&conn, "/paddock/setups", LIST_LIMIT)).await {
+        Ok(Ok(list)) => as_data(list.into_response()),
+        _ => refuse(StatusCode::BAD_GATEWAY, CUT),
+    }
+}
+
+/// Saves a file of another garage in the game, always as a new one; answers its name there.
+async fn save_setup(State(p): Home, Path(garage): Path<String>, Json(file): Json<SetupFile>) -> Response {
+    let Some(dir) = p.game.get() else { return refuse(StatusCode::UNPROCESSABLE_ENTITY, "Le Mans Ultimate est introuvable sur ce PC") };
+    let Some((conn, from)) = p.way_to(&garage) else { return refuse(StatusCode::NOT_FOUND, GONE) };
+    let bytes = match timeout(CONNECT_WAIT, http::post(&conn, "/paddock/setup", file.id.clone().into(), setups::SIZE_MAX)).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => return refuse(StatusCode::NOT_FOUND, "Ce setup n'est plus proposé"),
+        Err(_) => return refuse(StatusCode::BAD_GATEWAY, CUT),
+    };
+    match setups::save_new(dir, &from, &file, &bytes) {
+        Ok(name) => Json(json!({ "name": name })).into_response(),
+        Err(why) => refuse(StatusCode::UNPROCESSABLE_ENTITY, &why),
+    }
+}
+
 /// Another garage. Its own server checks the token, and what may be seen.
 async fn visit(State(p): Home, Path((garage, _)): Path<(String, String)>, mut req: Request) -> Response {
-    let Some(conn) = p.current().and_then(|r| r.way_to(&garage)) else { return refuse(StatusCode::NOT_FOUND, "Ce garage n'est plus là") };
+    let Some((conn, _)) = p.way_to(&garage) else { return refuse(StatusCode::NOT_FOUND, GONE) };
     // After "/pc/garages/<garage>/".
     let asked = req.uri().path_and_query().and_then(|u| u.as_str().splitn(5, '/').nth(4));
     let Some(uri) = asked.and_then(|rest| format!("{VISITS}/{rest}").parse().ok()) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -98,5 +149,5 @@ async fn visit(State(p): Home, Path((garage, _)): Path<(String, String)>, mut re
     // This address was checked: a page from elsewhere has another origin.
     let own = req.headers().get(header::HOST).and_then(|h| HeaderValue::from_bytes(&[b"http://", h.as_bytes()].concat()).ok());
     inside(&mut req, &own.unwrap_or(HeaderValue::from_static("null")));
-    http::send(&conn, req).await.map_or_else(|_| refuse(StatusCode::BAD_GATEWAY, "Liaison coupée avec ce garage"), as_data)
+    http::send(&conn, req).await.map_or_else(|_| refuse(StatusCode::BAD_GATEWAY, CUT), as_data)
 }

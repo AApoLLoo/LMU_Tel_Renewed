@@ -1,8 +1,11 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { carClass } from '../classes'
 import { duration, lapTime, momentText, SESSION_KIND } from '../format'
 import type { Garage, GarageLive } from '../protocol'
 import { Badge } from '../ui/Badge'
+import { Button } from '../ui/Button'
+import { TheirSetups } from './Setups'
 
 /** What is not known is not shown. */
 function Live({ live }: { live: GarageLive }) {
@@ -34,16 +37,21 @@ function status(g: Garage, now: number): string | null {
 
 export function GarageCard({ garage: g, now }: { garage: Garage; now: number }) {
   const said = status(g, now)
+  const [reading, setReading] = useState(false)
   return (
     <section className={`nmfs-panel flex flex-col gap-1 p-4 text-sm text-fg-2 ${g.here ? '' : 'opacity-60'}`}>
       <h2 className="truncate text-lg font-semibold italic text-fg-1" title={g.name}>{g.name}</h2>
       {g.live && <Live live={g.live} />}
       {said && <p>{said}</p>}
       {g.visit && (
-        <Link to={`/paddock/${encodeURIComponent(g.id)}`} aria-label={`Visiter ${g.name}`} className="mt-auto flex min-h-10 items-center justify-center rounded-[9px] bg-ink-raised px-4 text-fg-1 hover:bg-ink-hover">
-          Visiter
-        </Link>
+        <div className="mt-auto flex gap-2 pt-2">
+          <Link to={`/paddock/${encodeURIComponent(g.id)}`} aria-label={`Visiter ${g.name}`} className="flex min-h-10 flex-1 items-center justify-center rounded-[9px] bg-ink-raised px-4 text-fg-1 hover:bg-ink-hover">
+            Visiter
+          </Link>
+          {g.setups > 0 && <Button variant="ghost" aria-label={`Setups de ${g.name} (${g.setups})`} onClick={() => setReading(true)}>Setups ({g.setups})</Button>}
+        </div>
       )}
+      {reading && <TheirSetups garage={g} onClose={() => setReading(false)} />}
     </section>
   )
 }

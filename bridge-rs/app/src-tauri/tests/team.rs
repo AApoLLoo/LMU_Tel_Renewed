@@ -454,8 +454,6 @@ async fn the_codes_do_not_mix() {
     let code = i.encode(Kind::Team);
     assert_eq!(max.state().borrow().code, code);
     assert_eq!(Invite::decode(&format!(" {code}\n"), Kind::Team).unwrap().secret, i.secret);
-    assert!(Invite::decode(&code, Kind::Share).unwrap_err().contains("Course en équipe"));
-    assert!(Invite::decode(&i.encode(Kind::Share), Kind::Team).unwrap_err().contains("Partage"));
     let paddock = i.encode(Kind::Paddock);
     assert!(paddock.starts_with("PADDOCK-"));
     assert_eq!(Invite::decode(&paddock, Kind::Paddock).unwrap().secret, i.secret);

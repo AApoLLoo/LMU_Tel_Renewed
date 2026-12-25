@@ -34,7 +34,7 @@ pub struct Config {
     pub server_url: String,
     /// The team site, shown beside the bridge.
     pub site_url: String,
-    /// The driver's name in a shared session and in a team race.
+    /// The driver's name in a team race, offered as the one to take in the Paddock.
     pub share_name: String,
     /// In a team race: this PC hosts it.
     pub hosting: bool,

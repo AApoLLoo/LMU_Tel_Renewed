@@ -16,6 +16,14 @@ here: boolean,
  */
 no_direct: boolean, seen_ms: number, level: GarageLevel, live: GarageLive | null, 
 /**
+ * A visit shows the values of its car's setup.
+ */
+setup: boolean, 
+/**
+ * How many setup files it offers.
+ */
+setups: number, 
+/**
  * `None` when there is nothing to visit.
  */
 visit: GarageVisit | null, };

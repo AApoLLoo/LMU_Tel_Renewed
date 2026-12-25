@@ -27,7 +27,7 @@ thiserror = "2"
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 ts-rs = { version = "11", features = ["no-serde-warnings"] }
 keyring = { version = "3", features = ["windows-native"] }
-# The direct links between friends' PCs, and HTTP inside them.
+# The direct links between PCs, and HTTP inside them.
 iroh = { version = "1.7", default-features = false, features = ["tls-ring", "portmapper"] }
 axum = "0.8"
 hyper = { version = "1", features = ["client", "server", "http1"] }

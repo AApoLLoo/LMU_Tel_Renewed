@@ -15,7 +15,6 @@ pub mod peer;
 pub mod race;
 pub mod rates;
 pub mod recorder;
-pub mod share;
 pub mod setups;
 pub mod shell;
 pub mod solo;
@@ -84,6 +83,9 @@ pub fn run() {
         Err(e) => return say(&format!("NMFS n'a pas pu reprendre les données de FBT Bridge, et ne démarre pas pour ne rien perdre.\n\nQuitte FBT Bridge (clic droit sur son icône près de l'heure, puis Quitter), puis relance NMFS.\n\n{e}")),
     };
     let (core, config_error) = Core::load(dir, Arc::new(KeyringStore::new(ACCOUNT_KEY)), Arc::new(KeyringStore::new(TEAM_KEY)), Arc::new(KeyringStore::new(PADDOCK_KEY)));
+    if let Some(dir) = setups::game_dir() {
+        let _ = core.paddock.game.set(dir);
+    }
     tauri::Builder::default()
         // Must be first: a second launch only brings the running one forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
@@ -101,12 +103,6 @@ pub fn run() {
             commands::retry_solo,
             commands::set_panel,
             commands::reload_site,
-            commands::share_start,
-            commands::share_stop,
-            commands::get_share,
-            commands::share_options,
-            commands::share_view,
-            commands::share_save_setup,
             commands::team_open,
             commands::team_join,
             commands::team_leave,

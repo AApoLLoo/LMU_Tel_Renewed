@@ -1,13 +1,14 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import type { Garage, GarageLive, PaddockInfo, PaddockState } from '../protocol'
+import type { Garage, GarageLive, MyGarage, PaddockInfo, PaddockState, SetupFile } from '../protocol'
 import { renderApp, server, type, where, type Routes } from '../test/app'
 
 const live: GarageLive = {
   track: 'Le Mans', kind: 'race', driver: 'Max', class: 'LMGT3', class_position: 5, class_cars: 14,
   remaining_s: 22320, in_pits: true, yellow: true, best_lap_s: 230.215, last_lap_s: null,
 }
-const garage = (g: Partial<Garage>): Garage => ({ id: 'v', name: 'Vortex', here: true, no_direct: false, seen_ms: Date.now(), level: 'open', live: null, visit: { token: 'visite', team_id: 'equipe' }, ...g })
-const info = (p: Partial<PaddockInfo> = {}): PaddockInfo => ({ name: 'Les potes', code: 'PADDOCK-abc', seen_by: 2, mine: { team_id: 'seul', name: 'Antoine', level: 'open' }, garages: [], ...p })
+const garage = (g: Partial<Garage>): Garage => ({ id: 'v', name: 'Vortex', here: true, no_direct: false, seen_ms: Date.now(), level: 'open', live: null, setup: false, setups: 0, visit: { token: 'visite', team_id: 'equipe' }, ...g })
+const mine = (m: Partial<MyGarage> = {}): MyGarage => ({ team_id: 'seul', name: 'Antoine', level: 'open', show_setup: false, offered: [], ...m })
+const info = (p: Partial<PaddockInfo> = {}): PaddockInfo => ({ name: 'Les potes', code: 'PADDOCK-abc', seen_by: 2, mine: mine(), garages: [], ...p })
 const state = (paddock: PaddockInfo | null, s: Partial<PaddockState> = {}): PaddockState => ({ me: 'Antoine', paddock, problem: null, ...s })
 
 function open(now: PaddockState, more: Routes = {}, role = 'leader') {
@@ -99,7 +100,7 @@ test('i_choose_what_the_others_see', async () => {
   // The app asks its own server once a second: its first answers are late.
   let late = 0
   const calls = open(state(null), {
-    'GET /pc/paddock': () => [200, state(info({ mine: { team_id: 'seul', name: 'Antoine', level: late-- > 0 ? 'open' : level as 'open' } }))],
+    'GET /pc/paddock': () => [200, state(info({ mine: mine({ level: late-- > 0 ? 'open' : level as 'open' }) }))],
     'PATCH /api/teams/seul/garage': (body) => {
       level = (body as { level: string }).level
       late = 2
@@ -119,7 +120,7 @@ test('i_choose_what_the_others_see', async () => {
 
 test('the_leader_decides_for_the_team', async () => {
   localStorage.setItem('nmfs.solo', 'equipe')
-  const team = state(info({ mine: { team_id: 'equipe', name: 'Équipe de Max', level: 'closed' } }))
+  const team = state(info({ mine: mine({ team_id: 'equipe', name: 'Équipe de Max', level: 'closed' }) }))
   open(team, {}, 'member')
   expect(await screen.findByText(/Le chef de l'équipe choisit/)).toBeTruthy()
   expect(screen.getByText('Fermé')).toBeTruthy()
@@ -130,6 +131,77 @@ test('the_leader_decides_for_the_team', async () => {
   type('Nom du garage', 'Vortex')
   fireEvent.click(screen.getByRole('button', { name: 'Renommer' }))
   await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name: 'Vortex' }))
+})
+
+const file = (track: string, name: string): SetupFile => ({ id: `${track}/${name}.svm`, track, name })
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+
+test('i_tick_the_setups_i_show', async () => {
+  let now = mine({ offered: ['Monza/course.svm'] })
+  const calls = open(state(null), {
+    'GET /pc/paddock': () => [200, state(info({ mine: now }))],
+    'GET /pc/paddock/setups': [200, [file('Monza', 'course'), file('Spa', 'pluie')]],
+    'PUT /pc/paddock/setups': (body) => {
+      now = { ...now, ...(body as Partial<MyGarage>) }
+      return [200, state(info({ mine: now }))]
+    },
+  })
+  const asked = () => calls.filter((c) => c.method === 'PUT').at(-1)?.body
+  const values = (await screen.findByLabelText('Montrer les réglages de ma voiture')) as HTMLInputElement
+  expect(values.checked).toBe(false)
+  fireEvent.click(values)
+  await waitFor(() => expect(asked()).toEqual({ show_setup: true, offered: ['Monza/course.svm'] }))
+  await waitFor(() => expect(values.checked).toBe(true))
+
+  fireEvent.click(button('Proposer des setups (1)'))
+  const box = async (name: RegExp) => (await screen.findByRole('checkbox', { name })) as HTMLInputElement
+  expect([(await box(/course/)).checked, (await box(/pluie/)).checked]).toEqual([true, false])
+  fireEvent.click(await box(/pluie/))
+  fireEvent.click(await box(/course/))
+  fireEvent.click(button('Valider'))
+  await waitFor(() => expect(asked()).toEqual({ show_setup: true, offered: ['Spa/pluie.svm'] }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('at_most_twenty_setups', async () => {
+  const all = Array.from({ length: 21 }, (_, n) => file('Spa', `s${n}`))
+  open(state(info({ mine: mine({ offered: all.slice(1).map((s) => s.id) }) })), { 'GET /pc/paddock/setups': [200, all] })
+  await screen.findByLabelText('Montrer les réglages de ma voiture')
+  fireEvent.click(button('Proposer des setups (20)'))
+  const first = (await screen.findByRole('checkbox', { name: /^s0 / })) as HTMLInputElement
+  expect(first.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox', { name: /^s7 / }))
+  expect(first.disabled).toBe(false)
+})
+
+test('without_the_game_there_is_no_setup', async () => {
+  open(state(info()), { 'GET /pc/paddock/setups': [200, null] })
+  await screen.findByLabelText('Montrer les réglages de ma voiture')
+  fireEvent.click(button('Proposer des setups'))
+  expect(await screen.findByText(/Le Mans Ultimate est introuvable/)).toBeTruthy()
+  cleanup()
+  // The setup of a team's car is never shown.
+  localStorage.setItem('nmfs.solo', 'equipe')
+  open(state(info({ mine: mine({ team_id: 'equipe', name: 'Équipe de Max' }) })))
+  await screen.findByRole('button', { name: 'Ouvert' })
+  expect(screen.queryByLabelText('Montrer les réglages de ma voiture')).toBeNull()
+  expect(screen.queryByRole('button', { name: /Proposer/ })).toBeNull()
+})
+
+test('a_setup_is_saved_from_another_garage', async () => {
+  let answer: [number, unknown] = [200, { name: 'course (Vortex)' }]
+  const calls = open(state(info({ garages: [garage({ setups: 2 }), garage({ id: 'x', name: 'Léa' })] })), {
+    'GET /pc/garages/v/setups': [200, [file('Monza', 'course'), file('Spa', 'pluie')]],
+    'PUT /pc/garages/v/setup': () => answer,
+  })
+  expect(within(await card('Léa')).queryByRole('button')).toBeNull()
+  fireEvent.click(within(await card('Vortex')).getByRole('button', { name: 'Setups de Vortex (2)' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer course' }))
+  expect((await screen.findByRole('status')).textContent).toContain('course (Vortex)')
+  expect(calls.find((c) => c.method === 'PUT')?.body).toEqual(file('Monza', 'course'))
+  answer = [422, { error: 'Le Mans Ultimate est introuvable sur ce PC' }]
+  fireEvent.click(button('Enregistrer pluie'))
+  expect((await screen.findByRole('alert')).textContent).toContain('introuvable')
 })
 
 test('the_code_is_shown_to_invite', async () => {

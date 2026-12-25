@@ -3,7 +3,6 @@ import { listen } from "@tauri-apps/api/event";
 import type { BootState } from "./bindings/BootState";
 import type { Lineup } from "./bindings/Lineup";
 import type { Mode } from "./bindings/Mode";
-import type { ShareInfo } from "./bindings/ShareInfo";
 import type { TeamInfo } from "./bindings/TeamInfo";
 
 export const api = {
@@ -19,13 +18,6 @@ export const api = {
   setPanel: (open: boolean) => invoke<void>("set_panel", { open }),
   reloadSite: () => invoke<void>("reload_site"),
   installUpdate: () => invoke<void>("install_update"),
-  getShare: () => invoke<ShareInfo>("get_share"),
-  shareStart: (name: string, code: string | null) => invoke<void>("share_start", { name, code }),
-  shareStop: () => invoke<void>("share_stop"),
-  shareOptions: (showSetup: boolean, offered: string[]) => invoke<void>("share_options", { showSetup, offered }),
-  /** Opens a friend's dashboard, or mine again with `null`. */
-  shareView: (friend: string | null) => invoke<void>("share_view", { friend }),
-  shareSaveSetup: (friend: string, id: string) => invoke<string>("share_save_setup", { friend, id }),
   getTeam: () => invoke<TeamInfo>("get_team"),
   teamOpen: (name: string) => invoke<void>("team_open", { name }),
   /** The last race left, without a code. False when this PC's copy holds something else: to ask first, then `replace`. */
@@ -44,7 +36,7 @@ export const api = {
 };
 
 /** Subscribes to a backend event; the returned function unsubscribes (safe to call before `listen` resolves). */
-export function on<T>(event: "ui-state" | "log" | "share" | "team" | "auth-expired" | "update-available", cb: (payload: T) => void): () => void {
+export function on<T>(event: "ui-state" | "log" | "team" | "auth-expired" | "update-available", cb: (payload: T) => void): () => void {
   let stop: (() => void) | null = null;
   let cancelled = false;
   listen<T>(event, (e) => cb(e.payload)).then((un) => (cancelled ? un() : (stop = un)));

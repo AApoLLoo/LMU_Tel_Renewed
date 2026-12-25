@@ -4,4 +4,12 @@ import type { GarageLevel } from "./GarageLevel";
 /**
  * The garage of this PC, as the others see it.
  */
-export type MyGarage = { team_id: string, name: string, level: GarageLevel, };
+export type MyGarage = { team_id: string, name: string, level: GarageLevel, 
+/**
+ * Seen only alone and with the garage open.
+ */
+show_setup: boolean, 
+/**
+ * Setup files offered then, by id.
+ */
+offered: Array<string>, };

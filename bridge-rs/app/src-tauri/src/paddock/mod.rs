@@ -9,6 +9,7 @@ use crate::log::{Level, LogSink};
 use crate::peer::mesh::{self, Net};
 use crate::peer::proxy::{self, Way};
 use crate::peer::{CONNECT_WAIT, DIRECT_WAIT, Invite, Kind, LinkState, TICK, clean_name, http};
+use crate::setups;
 use crate::team::{new_secret, pc_id};
 use crate::team_keys::{Joined, TeamKeys};
 use axum::body::{Body, to_bytes};
@@ -22,12 +23,12 @@ use iroh::{EndpointAddr, EndpointId};
 use nmfs_server::guest::{Door, VISITS};
 use nmfs_server::race::Pass;
 use nmfs_server::store::now_ms;
-use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, MyGarage, PaddockInfo, PaddockState};
+use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, MyGarage, PaddockInfo, PaddockState, SetupFile};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -55,6 +56,9 @@ const GOODBYE: Duration = Duration::from_secs(2);
 const GONE_MS: i64 = 60_000;
 
 type Mesh = mesh::Mesh<Says>;
+
+/// Setup files offered at once.
+const OFFERED_MAX: usize = 20;
 
 /// Where the garage of this PC is served.
 pub struct House {
@@ -92,6 +96,8 @@ struct Shown {
     name: String,
     level: GarageLevel,
     live: Option<GarageLive>,
+    setup: bool,
+    setups: u32,
     visit: Option<GarageVisit>,
     /// This PC has no news of its race: another one may know more.
     lost: bool,
@@ -112,6 +118,10 @@ pub struct Paddock {
     dir: PathBuf,
     keys: Arc<dyn TokenStore>,
     mine: Arc<Mutex<Mine>>,
+    /// Where the game keeps its setups, when it is on this PC.
+    pub game: Arc<OnceLock<PathBuf>>,
+    /// Read by the server of a driver alone, at each event it lets out.
+    pub show_setup: Arc<AtomicBool>,
     /// What the page of this PC signs in with.
     page: Mutex<Option<String>>,
     now: Mutex<Now>,
@@ -133,7 +143,7 @@ impl Paddock {
     /// `dir` is `%APPDATA%\NMFS`.
     pub fn new(dir: &Path, keys: Arc<dyn TokenStore>) -> Paddock {
         let now = Now { open: false, room: None, problem: None, me: String::new(), rendezvous: true, log: LogSink::discard() };
-        Paddock { dir: dir.into(), keys, mine: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
+        Paddock { dir: dir.into(), keys, mine: Arc::default(), game: Arc::default(), show_setup: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
     }
 
     /// Goes back to the Paddock this PC is in, if any. `me` is offered as a name the first time.
@@ -217,8 +227,24 @@ impl Paddock {
         keys.joined = None;
         keys.save(&*self.keys)?;
         self.now.lock().unwrap().room = None;
+        // Chosen for the garages of this Paddock.
+        self.show_setup.store(false, Ordering::Relaxed);
         room.leave().await;
         Book { me: room.book.lock().unwrap().me.clone(), ..Book::default() }.write(&self.dir)
+    }
+
+    /// What to show of my setups. It goes out only while I am alone, with my garage open.
+    pub fn offer(&self, show_setup: bool, ids: &[String]) -> Result<(), String> {
+        let room = self.current().ok_or("Tu n'es dans aucun Paddock")?;
+        let mut offered = self.game.get().map(|dir| setups::list(dir)).unwrap_or_default();
+        offered.retain(|s| ids.contains(&s.id));
+        if offered.len() > OFFERED_MAX {
+            return Err(format!("{OFFERED_MAX} fichiers au plus"));
+        }
+        let mut book = room.book.lock().unwrap();
+        (book.show_setup, book.offered) = (show_setup, offered);
+        self.show_setup.store(show_setup, Ordering::Relaxed);
+        book.write(&self.dir)
     }
 
     pub fn invite(&self) -> Option<Invite> {
@@ -262,7 +288,7 @@ impl Paddock {
         };
         let mesh = Mesh::new(NET, &keys.key, secret, book.me.clone(), rendezvous, log.clone()).await?;
         let to = to.map(|a| mesh.everywhere(a));
-        let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), book: Mutex::new(book), to, keeper: Mutex::default(), log });
+        let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), game: self.game.clone(), book: Mutex::new(book), to, keeper: Mutex::default(), log });
         // Weak: the links hold what they answer with, and the room holds the links.
         let weak = Arc::downgrade(&room);
         room.mesh.open(Box::new(move |from| weak.upgrade().map(|r| r.routes(from)).unwrap_or_default()));
@@ -287,7 +313,10 @@ impl Paddock {
             let mut now = self.now.lock().unwrap();
             if now.open && now.room.is_none() {
                 *room.keeper.lock().unwrap() = Some(tokio::spawn(room.clone().tend()));
-                (now.me, now.problem) = (room.book.lock().unwrap().me.clone(), None);
+                let book = room.book.lock().unwrap();
+                (now.me, now.problem) = (book.me.clone(), None);
+                self.show_setup.store(book.show_setup, Ordering::Relaxed);
+                drop(book);
                 now.room = Some(room);
                 return Ok(());
             }
@@ -302,6 +331,7 @@ struct Room {
     mesh: Arc<Mesh>,
     dir: PathBuf,
     mine: Arc<Mutex<Mine>>,
+    game: Arc<OnceLock<PathBuf>>,
     book: Mutex<Book>,
     /// The PC whose code was given.
     to: Option<EndpointAddr>,
@@ -400,15 +430,24 @@ impl Room {
 
     /// The garage of this PC. A driver with nothing to show is here all the same.
     fn shown(&self) -> Shown {
-        let me = self.book.lock().unwrap().me.clone();
+        let (me, show_setup, offered) = {
+            let book = self.book.lock().unwrap();
+            (book.me.clone(), book.show_setup, book.offered.len() as u32)
+        };
         let mine = self.mine.lock().unwrap();
-        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, visit: None, lost: true } };
+        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, lost: true } };
         let name = mine.card.as_ref().and_then(|(c, _)| c.name.clone()).unwrap_or(if h.id.is_some() { "Course en équipe".into() } else { me });
         let card = mine.card.as_ref().filter(|(_, at)| at.elapsed() < STALE).map(|(c, _)| c.clone());
         let lost = card.is_none();
         let card = card.unwrap_or_default();
         let visit = (card.level != GarageLevel::Closed).then(|| GarageVisit { token: h.token.clone(), team_id: h.team_id.clone() });
-        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, visit, lost }
+        // The setup of a team's car is never shown.
+        let mine_to_show = h.id.is_none() && card.level == GarageLevel::Open;
+        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, lost }
+    }
+
+    fn offered(&self) -> Vec<SetupFile> {
+        if self.shown().setups == 0 { Vec::new() } else { self.book.lock().unwrap().offered.clone() }
     }
 
     fn info(&self) -> PaddockInfo {
@@ -420,7 +459,7 @@ impl Room {
         // The passes that the PCs of a race give are all good, but not the same text: always that of the first one.
         present.sort_by(|a, b| (&a.id, a.lost).cmp(&(&b.id, b.lost)));
         present.dedup_by(|a, b| a.id == b.id);
-        let here = |g: Shown| Garage { id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, visit: g.visit };
+        let here = |g: Shown| Garage { id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit };
         let mut garages: Vec<Garage> = present.into_iter().map(here).collect();
         let book = self.book.lock().unwrap();
         for k in book.pcs.iter().filter(|k| !k.left) {
@@ -430,7 +469,7 @@ impl Room {
                 continue;
             }
             let no_direct = link.is_some_and(|p| p.link == LinkState::NotDirect);
-            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, visit: None });
+            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None });
         }
         garages.sort_by_cached_key(|g| (!g.here, g.live.is_none(), Reverse(if g.here { 0 } else { g.seen_ms }), g.name.to_lowercase()));
         let others = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.garage.id != mine.id)).count();
@@ -438,7 +477,7 @@ impl Room {
             name: book.name.clone(),
             code: if self.mesh.found() { self.mesh.invite().encode(Kind::Paddock) } else { String::new() },
             seen_by: others as u32,
-            mine: house.map(|team_id| MyGarage { team_id, name: mine.name, level: mine.level }),
+            mine: house.map(|team_id| MyGarage { team_id, name: mine.name, level: mine.level, show_setup: book.show_setup, offered: book.offered.iter().map(|s| s.id.clone()).collect() }),
             garages,
         }
     }
@@ -475,7 +514,13 @@ impl Room {
 
     fn routes(self: &Arc<Self>, from: EndpointId) -> Router {
         let at = At { room: self.clone(), from, asked: Arc::default() };
-        Router::new().route("/paddock/state", get(state)).route("/paddock/leave", post(gone)).route(&format!("{VISITS}/{{*rest}}"), any(visit)).with_state(at)
+        Router::new()
+            .route("/paddock/state", get(state))
+            .route("/paddock/leave", post(gone))
+            .route("/paddock/setups", get(files))
+            .route("/paddock/setup", post(file))
+            .route(&format!("{VISITS}/{{*rest}}"), any(visit))
+            .with_state(at)
     }
 }
 
@@ -505,6 +550,16 @@ async fn gone(State(at): State<At>) -> StatusCode {
     // Before anyone reads the book: a PC still linked would be put back in it.
     at.room.mesh.dismiss(at.from);
     StatusCode::OK
+}
+
+async fn files(State(at): State<At>) -> Json<Vec<SetupFile>> {
+    Json(at.room.offered())
+}
+
+/// One of the files offered, and no other.
+async fn file(State(at): State<At>, id: String) -> Result<Vec<u8>, StatusCode> {
+    let dir = at.room.game.get().filter(|_| at.room.offered().iter().any(|s| s.id == id));
+    dir.and_then(|d| setups::read(d, &id)).ok_or(StatusCode::NOT_FOUND)
 }
 
 /// A visitor. The server of the garage checks the token, and what may be seen.

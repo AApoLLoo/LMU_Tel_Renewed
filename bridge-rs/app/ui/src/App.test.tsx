@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { emit, invokeMock, uiState } from "./test-utils";
 import type { BootState } from "./bindings/BootState";
@@ -160,60 +160,26 @@ it("shows_why_an_update_cannot_install_from_the_bar", async () => {
   expect(lastPanel()).toEqual({ open: true });
 });
 
-it("share_tab_is_for_the_solo_mode", async () => {
-  boot = solo;
-  const peers = [{ id: "p1", name: "Léa", link: "direct", rtt_ms: 5, setups: [] }];
-  const info = { state: { code: "NMFS-a", peers }, show_setup: false, offered: [], my_setups: [], viewing: "p1" };
-  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_share" ? info : null));
-  render(<App />);
-  expect(await screen.findByText("Session de Léa")).toBeTruthy();
-  await click("Revenir à moi");
-  expect(invokeMock).toHaveBeenCalledWith("share_view", { friend: null });
-  await act(async () => emit("share", { code: "NMFS-a", peers: [] }));
-  expect(screen.queryByText("Session de Léa")).toBeNull();
-  await click("Bridge");
-  await click("Partage");
-  expect(screen.getByLabelText("Code du partage")).toBeTruthy();
-  await act(async () => emit("share", null));
-  expect(screen.getByRole("button", { name: "Partager ma session" })).toBeTruthy();
-});
-
-it("keeps_the_name_given_for_a_share", async () => {
-  boot = { ...solo, config: { ...solo.config, share_name: "", hosting: false } };
-  const none = { state: null, show_setup: false, offered: [], my_setups: [], viewing: null };
-  invokeMock.mockImplementation((cmd: string, args?: { name: string }) => {
-    if (cmd === "share_start") boot = { ...boot, config: { ...boot.config, share_name: args!.name } };
-    return Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_share" ? none : null);
-  });
-  render(<App />);
-  await screen.findByRole("button", { name: "Bridge" });
-  await click("Bridge");
-  await click("Partage");
-  await act(async () => fireEvent.change(screen.getByLabelText("Ton nom, vu par tes amis"), { target: { value: "Zoé" } }));
-  await click("Partager ma session");
-  await click("Course");
-  await click("Partage");
-  expect(screen.getByLabelText<HTMLInputElement>("Ton nom, vu par tes amis").value).toBe("Zoé");
-});
-
 it("settings_keep_the_tabs", async () => {
   boot = solo;
-  const none = { state: null, show_setup: false, offered: [], my_setups: [], viewing: null };
-  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_share" ? none : null));
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });
   await click("Bridge");
   await click("Réglages");
   expect(screen.getByRole("button", { name: "Course" }).getAttribute("aria-pressed")).toBe("false");
-  await click("Partage");
-  expect(screen.getByRole("button", { name: "Partager ma session" })).toBeTruthy();
+  await click("Journal");
+  expect(screen.getByRole("button", { name: "Journal" }).getAttribute("aria-pressed")).toBe("true");
 });
 
-it("no_share_tab_online", async () => {
-  render(<App />);
-  await screen.findByRole("button", { name: "Bridge" });
-  await click("Bridge");
-  expect(screen.queryByRole("button", { name: "Partage" })).toBeNull();
+it("no_team_tab_outside_a_race", async () => {
+  for (const mode of [online, solo]) {
+    boot = mode;
+    const { unmount } = render(<App />);
+    await screen.findByRole("button", { name: "Bridge" });
+    await click("Bridge");
+    expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Course", "Journal"]);
+    unmount();
+  }
 });
 
 it("a_race_opens_from_the_settings_and_has_its_tab", async () => {
@@ -234,7 +200,6 @@ it("a_race_opens_from_the_settings_and_has_its_tab", async () => {
   expect(invokeMock).not.toHaveBeenCalledWith("set_mode", expect.anything());
   await click("Ouvrir une course sur ce PC");
   expect(screen.getByRole("button", { name: "Équipe" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.queryByRole("button", { name: "Partage" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Se déconnecter" })).toBeNull();
   // The code comes once the rendezvous answers.
   await act(async () => emit("team", { role: "host", code: "EQUIPE-abc", pcs: [], takeover: "too_few", problem: null, other: null, newer: null, stopped_at: null }));

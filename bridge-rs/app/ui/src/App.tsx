@@ -3,8 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, on } from "./api";
 import type { BootState } from "./bindings/BootState";
 import type { LogLine } from "./bindings/LogLine";
-import type { ShareInfo } from "./bindings/ShareInfo";
-import type { ShareState } from "./bindings/ShareState";
 import type { TeamInfo } from "./bindings/TeamInfo";
 import type { TeamLink } from "./bindings/TeamLink";
 import type { UiState } from "./bindings/UiState";
@@ -13,12 +11,11 @@ import Login from "./screens/Login";
 import Logs, { MAX_LINES } from "./screens/Logs";
 import Race from "./screens/Race";
 import Settings from "./screens/Settings";
-import Share from "./screens/Share";
 import SoloError from "./screens/SoloError";
 import Team from "./screens/Team";
 import TeamPicker from "./screens/TeamPicker";
 
-type Screen = "loading" | "solo_error" | "login" | "teams" | "race" | "logs" | "share" | "team" | "settings";
+type Screen = "loading" | "solo_error" | "login" | "teams" | "race" | "logs" | "team" | "settings";
 
 const EMPTY_UI: UiState = {
   game: "not_running",
@@ -50,9 +47,6 @@ export default function App() {
   const [unfolded, setUnfolded] = useState(false);
   const [update, setUpdate] = useState<{ version: string; error?: string } | null>(null);
 
-  const [share, setShare] = useState<ShareInfo | null>(null);
-  const loadShare = useCallback(async () => setShare(await api.getShare()), []);
-
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const loadTeam = useCallback(async () => setTeam(await api.getTeam()), []);
 
@@ -67,8 +61,6 @@ export default function App() {
     const offs = [
       on<UiState>("ui-state", setUi),
       on<LogLine>("log", (l) => setLogs((prev) => [...prev.slice(-(MAX_LINES - 1)), l])),
-      // A friend who left is no longer watched: the app went back to my dashboard.
-      on<ShareState | null>("share", (state) => setShare((s) => s && { ...s, state, viewing: state?.peers.some((p) => p.id === s.viewing) ? s.viewing : null })),
       on<TeamLink>("team", (state) => {
         setTeam((t) => (t?.state ? { ...t, state } : t));
         // Nothing is recorded any more.
@@ -85,15 +77,10 @@ export default function App() {
   }, [refresh]);
 
   const mode = boot?.config.mode;
-  const solo = mode === "solo";
-  useEffect(() => {
-    if (solo) loadShare();
-  }, [solo, loadShare]);
   useEffect(() => {
     if (mode === "team") loadTeam();
   }, [mode, loadTeam]);
-  const watched = share?.state?.peers.find((p) => p.id === share.viewing);
-  const inRace = screen === "race" || screen === "logs" || screen === "share" || (screen === "team" && mode === "team");
+  const inRace = screen === "race" || screen === "logs" || (screen === "team" && mode === "team");
   // Signing in and choosing a team need the full column; after that the user folds it at will.
   const foldable = inRace || screen === "settings" || screen === "team";
   const open = !foldable || unfolded;
@@ -127,7 +114,7 @@ export default function App() {
     refresh("login");
   }
 
-  if (!open) return <Bar state={ui} watched={watched?.name} onBackToMe={() => api.shareView(null).then(loadShare)} update={update} onInstall={installUpdate} onOpen={() => setUnfolded(true)} />;
+  if (!open) return <Bar state={ui} update={update} onInstall={installUpdate} onOpen={() => setUnfolded(true)} />;
   return (
     <div className="flex h-screen flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
@@ -185,7 +172,6 @@ export default function App() {
           />}
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
-        {screen === "share" && boot && share && <Share info={share} name={boot.config.share_name} onChanged={() => Promise.all([loadShare(), api.bootState().then(setBoot)])} />}
         {screen === "team" && boot && team && (
           <Team
             info={team}
@@ -213,17 +199,6 @@ export default function App() {
             {mode === "team" && (
               <button aria-pressed={screen === "team"} onClick={openTeam}>
                 Équipe
-              </button>
-            )}
-            {solo && (
-              <button
-                aria-pressed={screen === "share"}
-                onClick={() => {
-                  loadShare();
-                  setScreen("share");
-                }}
-              >
-                Partage
               </button>
             )}
           </div>

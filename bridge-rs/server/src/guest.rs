@@ -25,13 +25,6 @@ pub const VISITORS: usize = 4;
 const VISITING: &str = "Lecture seule : c'est le garage d'un autre";
 const OVER: &str = "Lecture seule : la course est terminée";
 
-/// How far back the sessions show.
-pub enum Since {
-    /// The last one and those that follow.
-    LastSession,
-    Always,
-}
-
 /// What this door lets through.
 #[derive(Clone)]
 pub struct Guest {
@@ -276,23 +269,18 @@ pub(crate) fn routes(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// `main` is the driver's own server: same data, another key, so that no token opens both.
-pub(crate) async fn door(main: &AppState, user_id: i64, username: &str, team_id: &str, since: Since, show_setup: Arc<AtomicBool>) -> anyhow::Result<Door> {
-    let (since_ms, visit) = match since {
-        Since::Always => (i64::MIN, None),
-        Since::LastSession => {
-            // Whole seconds, like the names of the sessions.
-            let last = sqlx::query_scalar("SELECT COALESCE(max(started_at), unixepoch() * 1000) FROM sessions WHERE team_id = $1 AND track <> ''").bind(team_id).fetch_one(&main.db).await?;
-            (last, Some(Visit::new(team_id, true)))
-        }
-    };
-    let state = visited(main, crate::embedded::new_secret()?, since_ms, show_setup, visit);
+/// Shows the last session and those that follow. `main` is the driver's own server: same data,
+/// another key, so that no token opens both.
+pub(crate) async fn door(main: &AppState, user_id: i64, username: &str, team_id: &str, show_setup: Arc<AtomicBool>) -> anyhow::Result<Door> {
+    // Whole seconds, like the names of the sessions.
+    let since_ms = sqlx::query_scalar("SELECT COALESCE(max(started_at), unixepoch() * 1000) FROM sessions WHERE team_id = $1 AND track <> ''").bind(team_id).fetch_one(&main.db).await?;
+    let state = visited(main, crate::embedded::new_secret()?, since_ms, show_setup, Visit::new(team_id, true));
     let token = auth::issue(&state.config, user_id, username);
     Ok(Door { router: routes(state), token, team_id: team_id.into() })
 }
 
 /// The server that `main` describes, as its visitors reach it: same data and same live race.
-pub(crate) fn visited(main: &AppState, jwt_secret: Vec<u8>, since_ms: i64, show_setup: Arc<AtomicBool>, visit: Option<Visit>) -> AppState {
+pub(crate) fn visited(main: &AppState, jwt_secret: Vec<u8>, since_ms: i64, show_setup: Arc<AtomicBool>, visit: Visit) -> AppState {
     let config = Config {
         db_path: main.config.db_path.clone(),
         jwt_secret,
@@ -304,7 +292,7 @@ pub(crate) fn visited(main: &AppState, jwt_secret: Vec<u8>, since_ms: i64, show_
         retention_days: main.config.retention_days,
         hello_timeout: main.config.hello_timeout,
     };
-    AppState { config: Arc::new(config), guest: Some(Guest { since_ms, show_setup, visit, why: VISITING }), ..main.clone() }
+    AppState { config: Arc::new(config), guest: Some(Guest { since_ms, show_setup, visit: Some(visit), why: VISITING }), ..main.clone() }
 }
 
 #[cfg(test)]

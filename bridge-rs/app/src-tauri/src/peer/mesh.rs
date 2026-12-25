@@ -347,7 +347,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
     /// Asks a PC each second what it sees.
     async fn listen(self: Arc<Self>, conn: Connection) {
         while conn.close_reason().is_none() {
-            let state = tokio::time::timeout(TICK * 2, http::get(&conn, self.net.state, "", SAYS_LIMIT)).await;
+            let state = tokio::time::timeout(TICK * 2, http::get(&conn, self.net.state, SAYS_LIMIT)).await;
             if let Ok(Ok(bytes)) = state
                 && let Ok(says) = serde_json::from_slice::<S>(&bytes)
                 && let Some(p) = self.peers.lock().unwrap().get_mut(&conn.remote_id())

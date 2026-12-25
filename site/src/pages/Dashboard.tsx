@@ -7,7 +7,7 @@ import type { DashboardValue, SavedSource, TrainingSource } from '../dashboard/c
 import { traceSource } from '../dashboard/sources'
 import { connectLive, type Connection, type WebSocketLike } from '../live/connection'
 import { createLiveStore } from '../live/store'
-import { isFriend, isSolo } from '../solo'
+import { isSolo } from '../solo'
 import type { RacePlan } from '../strategy/plan'
 import { loadSessionTrack } from '../views/map/track'
 import { useTeam } from './useTeam'
@@ -51,12 +51,12 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
     addTest: (t) => client.addTest(id, t),
   }), [client, id])
   const saved = useMemo<SavedSource | undefined>(
-    () => (isSolo() && !isFriend() ? { list: client.strategies, save: client.saveStrategy, remove: client.removeStrategy } : undefined),
+    () => (isSolo() ? { list: client.strategies, save: client.saveStrategy, remove: client.removeStrategy } : undefined),
     [client],
   )
   const role = lineup?.myRole ?? null
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, saved, readOnly: isFriend() }),
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, saved }),
     [store, id, role, members, editStrategy, loadTrack, traces, training, saved],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
@@ -64,7 +64,7 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   return (
     <DashboardShell
       value={value}
-      actions={isSolo() ? !isFriend() && <Link className={action} to="/paddock">Paddock</Link> : (
+      actions={isSolo() ? <Link className={action} to="/paddock">Paddock</Link> : (
         <>
           {canManage && <Link className={action} to={`/equipe/${encodeURIComponent(id)}/membres`}>Membres</Link>}
           <Link className={action} to="/equipes">Équipes</Link>

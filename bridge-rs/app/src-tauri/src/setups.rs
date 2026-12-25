@@ -1,18 +1,13 @@
-//! The game's setup files: `UserData\player\Settings\<circuit>\*.svm`. Read to offer them to
-//! friends; a friend's one is always written to a new file.
+//! The game's setup files: `UserData\player\Settings\<circuit>\*.svm`. Read to offer them in
+//! the Paddock; another garage's one is always written to a new file.
 
 use crate::peer::clean_name;
-use crate::share::{SETUP_LIMIT, SetupFile};
-use axum::extract::Query;
-use axum::http::StatusCode;
-use axum::routing::get;
-use axum::{Json, Router};
-use std::collections::BTreeSet;
+use protocol::SetupFile;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 const EXT: &str = "svm";
+pub const SIZE_MAX: usize = 256 * 1024;
 
 /// One folder or file name, that Windows takes as it is.
 fn plain(name: &str) -> bool {
@@ -45,32 +40,10 @@ pub fn list(dir: &Path) -> Vec<SetupFile> {
 pub fn read(dir: &Path, id: &str) -> Option<Vec<u8>> {
     list(dir).iter().find(|s| s.id == id)?;
     let path = dir.join(id);
-    (std::fs::metadata(&path).ok()?.len() <= SETUP_LIMIT as u64).then(|| std::fs::read(path).ok())?
+    (std::fs::metadata(&path).ok()?.len() <= SIZE_MAX as u64).then(|| std::fs::read(path).ok())?
 }
 
-/// Names of the files offered to the friends, changed at will.
-pub type Offered = Arc<Mutex<BTreeSet<String>>>;
-
-#[derive(serde::Deserialize)]
-struct Wanted {
-    id: String,
-}
-
-/// What friends read: the offered files, and no other.
-pub fn router(dir: PathBuf, offered: Offered) -> Router {
-    let (dir2, offered2) = (dir.clone(), offered.clone());
-    let shown = async move || {
-        let names = offered.lock().unwrap().clone();
-        Json(list(&dir).into_iter().filter(|s| names.contains(&s.id)).collect::<Vec<_>>())
-    };
-    let one = async move |Query(w): Query<Wanted>| {
-        let asked = offered2.lock().unwrap().contains(&w.id);
-        if asked { read(&dir2, &w.id) } else { None }.ok_or(StatusCode::NOT_FOUND)
-    };
-    Router::new().route("/partage/setups", get(shown)).route("/partage/setup", get(one))
-}
-
-/// Writes a friend's setup beside mine and returns its name in the game. Never replaces a file.
+/// Writes another garage's setup beside mine and returns its name in the game. Never replaces a file.
 pub fn save_new(dir: &Path, from: &str, file: &SetupFile, bytes: &[u8]) -> Result<String, String> {
     if !dir.is_dir() {
         return Err("Dossier des setups du jeu introuvable".into());
@@ -80,7 +53,7 @@ pub fn save_new(dir: &Path, from: &str, file: &SetupFile, bytes: &[u8]) -> Resul
     if !plain(&file.track) || !plain(&file.name) || !plain(&base) {
         return Err("Nom de setup refusé".into());
     }
-    if bytes.is_empty() || bytes.len() > SETUP_LIMIT {
+    if bytes.is_empty() || bytes.len() > SIZE_MAX {
         return Err("Ce fichier n'est pas un setup".into());
     }
     let folder = dir.join(&file.track);
@@ -152,7 +125,7 @@ mod tests {
             assert!(save_new(dir.path(), "Max", &file(track, name), b"x").is_err(), "{track} / {name}");
         }
         assert_eq!(list(dir.path()).len(), 3);
-        assert!(save_new(dir.path(), "Max", &file("Spa", "gros"), &vec![0; SETUP_LIMIT + 1]).is_err());
+        assert!(save_new(dir.path(), "Max", &file("Spa", "gros"), &vec![0; SIZE_MAX + 1]).is_err());
         assert!(save_new(&dir.path().join("absent"), "Max", &file("Spa", "a"), b"x").is_err());
     }
 
@@ -166,22 +139,6 @@ mod tests {
         assert_eq!((at("course.svm"), at("course (Max).svm"), at("course (Max) 2.svm")), (b"course.svm".to_vec(), b"1".to_vec(), b"2".to_vec()));
         // A circuit never driven here.
         assert_eq!(save_new(dir.path(), "Léa", &file("Fuji", "a"), b"3").unwrap(), "a (Léa)");
-    }
-
-    #[tokio::test]
-    async fn friends_read_the_offered_files_only() {
-        use tower::ServiceExt;
-        let dir = game();
-        let offered = Offered::default();
-        let ask = async |path: &str| {
-            let r = router(dir.path().into(), offered.clone()).oneshot(axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap()).await.unwrap();
-            (r.status().as_u16(), axum::body::to_bytes(r.into_body(), 10_000).await.unwrap())
-        };
-        assert_eq!(ask("/partage/setups").await.1, "[]");
-        offered.lock().unwrap().insert("Monza/course.svm".into());
-        assert!(ask("/partage/setups").await.1.starts_with(b"[{\"id\":\"Monza/course.svm\""));
-        assert_eq!(ask("/partage/setup?id=Monza%2Fcourse%2Esvm").await, (200, "course.svm".into()));
-        assert_eq!(ask("/partage/setup?id=Spa%2Fb%2Esvm").await.0, 404);
     }
 
     #[test]

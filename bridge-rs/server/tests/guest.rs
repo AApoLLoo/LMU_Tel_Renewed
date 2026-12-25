@@ -4,7 +4,7 @@ mod common;
 
 use common::{FakeBridge, FakeSite, TestApp, temp_dir};
 use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
-use nmfs_server::guest::{Door, ORIGIN, Since};
+use nmfs_server::guest::{Door, ORIGIN};
 use protocol::*;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -70,7 +70,7 @@ async fn guest_reads_the_last_session_only() {
     trace(&e, LAST).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     let (_, list) = call(&at, "GET", "/api/teams/seul/sessions", &door.token, None).await;
     assert_eq!(list.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), [LAST]);
@@ -79,8 +79,7 @@ async fn guest_reads_the_last_session_only() {
         assert_eq!(call(&at, "GET", &format!("/api/sessions/{OLD}/{path}"), &door.token, None).await.0, 404, "{path}");
     }
 
-    let mine = e.door(Since::Always, Arc::default()).await.unwrap();
-    let (_, list) = call(&serve(&mine).await, "GET", "/api/teams/seul/sessions", &mine.token, None).await;
+    let (_, list) = call(e.origin.trim_start_matches("http://"), "GET", "/api/teams/seul/sessions", &e.token, None).await;
     assert_eq!(list.as_array().unwrap().len(), 2, "my own laps, to compare");
     e.stop().await;
 }
@@ -90,7 +89,7 @@ async fn guest_reads_the_last_session_only() {
 async fn the_first_session_shows_even_when_seen_at_once() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let id = format!("seul_RACE_{now}");
     trace(&e, &id).await;
@@ -103,7 +102,7 @@ async fn guest_cannot_write() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
     let _b = drive(&e, LAST).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     for (method, path) in [
         ("DELETE", format!("/api/sessions/{LAST}")),
@@ -149,7 +148,7 @@ async fn guest_never_gets_strategy_chat_or_hidden_setup() {
     me.wait_for(|m| matches!(m, SiteEvent::Chat(_))).await;
 
     let show = Arc::new(AtomicBool::new(false));
-    let door = e.door(Since::LastSession, show.clone()).await.unwrap();
+    let door = e.door(show.clone()).await.unwrap();
     let (mut s, snap) = watch(&serve(&door).await, &door).await;
     assert_eq!(snap.session.unwrap().session_id, LAST);
     assert_eq!((snap.strategy, snap.chat), (StrategyDoc::default(), vec![]));
@@ -179,7 +178,7 @@ async fn guest_sees_the_runs_and_their_setup_only_if_shown() {
     b.send(BridgeMessage::RunStarted(RunStarted { session_id: LAST.into(), fuel_l: Some(50.0), setup: vec![SetupValue::default()], ..RunStarted::default() })).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let show = Arc::new(AtomicBool::new(false));
-    let door = e.door(Since::LastSession, show.clone()).await.unwrap();
+    let door = e.door(show.clone()).await.unwrap();
     let at = serve(&door).await;
     let runs = async || -> Vec<Run> {
         let (s, v) = call(&at, "GET", &format!("/api/sessions/{LAST}/training"), &door.token, None).await;
@@ -201,7 +200,7 @@ async fn guest_never_sees_the_tests_planned() {
     let mine = e.origin.trim_start_matches("http://");
     let test = json!({ "goal": "saving", "name": "Économie", "laps": 8 });
     assert_eq!(call(mine, "POST", "/api/teams/seul/tests", &e.token, Some(test)).await.0, 201);
-    let door = e.door(Since::LastSession, Arc::new(true.into())).await.unwrap();
+    let door = e.door(Arc::new(true.into())).await.unwrap();
     assert_eq!(call(&serve(&door).await, "GET", "/api/teams/seul/tests", &door.token, None).await.0, 403);
     e.stop().await;
 }
@@ -210,7 +209,7 @@ async fn guest_never_sees_the_tests_planned() {
 async fn guest_token_is_refused_by_the_main_server() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     assert_eq!(call(e.origin.trim_start_matches("http://"), "GET", "/api/me", &door.token, None).await.0, 401);
     assert_eq!(call(&serve(&door).await, "GET", "/api/teams/seul/sessions", &e.token, None).await.0, 401);
     e.stop().await;
@@ -251,7 +250,7 @@ async fn alone_is_open_until_closed() {
     let mut b = drive(&e, LAST).await;
     b.send(lap(LAST)).await;
     trace(&e, LAST).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     let laps = async || call(&at, "GET", &format!("/api/sessions/{LAST}/laps/1"), &door.token, None).await.0;
     assert_eq!(laps().await, 200);
@@ -269,8 +268,7 @@ async fn alone_is_open_until_closed() {
     show(&e, "closed").await;
     assert_eq!(laps().await, 403);
     assert_eq!(refused(&at, &door).await, "Ce garage est fermé");
-    let mine = e.door(Since::Always, Arc::default()).await.unwrap();
-    assert_eq!(call(&serve(&mine).await, "GET", &format!("/api/sessions/{LAST}/laps/1"), &mine.token, None).await.0, 200, "I still read my own laps");
+    assert_eq!(call(e.origin.trim_start_matches("http://"), "GET", &format!("/api/sessions/{LAST}/laps/1"), &e.token, None).await.0, 200, "I still read my own laps");
     e.stop().await;
 }
 
@@ -279,7 +277,7 @@ async fn closing_cuts_the_visits() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
     let mut b = drive(&e, LAST).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     let (mut s, _) = watch(&at, &door).await;
     b.send(BridgeMessage::Car(Car::default())).await;
@@ -303,7 +301,7 @@ async fn closing_cuts_the_visits() {
 async fn the_fifth_visitor_waits() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     let mut inside = Vec::new();
     for _ in 0..4 {
@@ -321,7 +319,7 @@ async fn visitors_get_fewer_packets() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
     let mut b = drive(&e, LAST).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let (mut s, _) = watch(&serve(&door).await, &door).await;
     let sending = tokio::spawn(async move {
         for n in 0..60 {
@@ -370,7 +368,7 @@ async fn only_the_leader_sets_the_garage() {
 async fn the_card_says_how_the_race_goes() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
-    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     let card = async || -> GarageCard { reqwest::get(format!("http://{at}/carte")).await.unwrap().json().await.unwrap() };
     assert_eq!(card().await, GarageCard { level: GarageLevel::Open, name: None, live: None }, "alone, the name is the driver's");

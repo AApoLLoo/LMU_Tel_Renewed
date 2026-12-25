@@ -14,7 +14,7 @@ username: string | null, record_laps: boolean, debug: boolean, server_url: strin
  */
 site_url: string, 
 /**
- * The driver's name in a shared session and in a team race.
+ * The driver's name in a team race, offered as the one to take in the Paddock.
  */
 share_name: string, 
 /**

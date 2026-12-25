@@ -38,9 +38,11 @@ Réglages → Mode:
   `%APPDATA%\NMFS\equipe\nmfs.db` and `journal.db`; replaced copies are kept in `equipe\copies`. Design: `docs/superpowers/specs/2026-12-25-trois-modes-design.md`.
 - **Serveur en ligne**: the app sends to `server_url` and shows the site from `site_url` (Réglages → Avancé), with the user's account.
 
-In **Seul**, the « Partage » tab links the PCs of up to 8 friends directly (iroh, encrypted, no telemetry through a server):
-whoever pastes the code sees the others' last session live, read only, and saves the setup files they offer. Design:
-`docs/superpowers/specs/2026-12-25-partage-direct-design.md`.
+In **Seul** and **Course en équipe**, the « Paddock » page of the dashboard links the PCs of up to 24 people directly (iroh,
+encrypted, no telemetry through a server). Each team, or driver alone, has a garage there: closed, discreet (what the game's
+standings show everyone) or open (the dashboard, read only, from the last session on). A driver alone may also offer setup files.
+Data: `%APPDATA%\NMFS\paddock.json`; the secret of the code is in Windows' credentials. Design:
+`docs/superpowers/specs/2026-12-25-paddock-design.md`.
 
 Laps waiting to be sent stay in their own mode (`laps\solo`, `laps\online`, `laps\equipe*`).
 

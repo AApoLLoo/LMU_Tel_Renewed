@@ -2,7 +2,7 @@
 
 use crate::auth;
 use crate::config::{Config, ProxyMode};
-use crate::guest::{self, Door, Since};
+use crate::guest::{self, Door};
 use crate::AppState;
 use crate::store::{Stmt, Store, StoreError, now_ms};
 use anyhow::Context;
@@ -119,8 +119,8 @@ impl Embedded {
         self.state.db.close().await;
     }
 
-    /// A read-only way in, for friends. It works as long as this server runs.
-    pub async fn door(&self, since: Since, show_setup: Arc<AtomicBool>) -> anyhow::Result<Door> {
-        guest::door(&self.state, self.user_id, &self.username, &self.team_id, since, show_setup).await
+    /// A read-only way in, for the other garages of the Paddock. It works as long as this server runs.
+    pub async fn door(&self, show_setup: Arc<AtomicBool>) -> anyhow::Result<Door> {
+        guest::door(&self.state, self.user_id, &self.username, &self.team_id, show_setup).await
     }
 }

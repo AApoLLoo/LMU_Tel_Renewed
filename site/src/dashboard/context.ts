@@ -6,7 +6,7 @@ import type { TabId } from '../prefs'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
 
-export interface TraceSession { id: string; kind: string; track: string; started_at_ms: number; laps: number; /** On a friend's screen: one of my own sessions. */ mine?: boolean }
+export interface TraceSession { id: string; kind: string; track: string; started_at_ms: number; laps: number; /** During a visit: one of my own sessions. */ mine?: boolean }
 
 /** Where recorded lap traces come from: the server, or the demo's. */
 export interface TraceSource {
@@ -67,7 +67,7 @@ export interface DashboardValue {
   openLaps?: (pair: LapPair) => void
   /** The two laps Telemetry was opened on. */
   opened?: LapPair | null
-  /** A friend's session: their plan stays with them, and nothing is written. */
+  /** A visit: their plan stays with them, and nothing is written. */
   readOnly?: boolean
   /** Those that have something to show; all of them when absent. */
   tabs?: TabId[]

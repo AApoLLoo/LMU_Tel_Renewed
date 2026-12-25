@@ -4,6 +4,7 @@ import type { GarageLevel, MyGarage as Mine } from '../protocol'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { TextField } from '../ui/Field'
+import { MySetups, type Offer } from './Setups'
 
 const LEVELS: { id: GarageLevel; label: string; shows: string }[] = [
   { id: 'closed', label: 'Fermé', shows: "Les autres voient ton garage, et rien de ce qui s'y passe." },
@@ -12,11 +13,12 @@ const LEVELS: { id: GarageLevel; label: string; shows: string }[] = [
 ]
 
 /** What the others see of this PC. In a team, the leader decides for all. */
-export function MyGarage({ mine, seenBy, canChange, change }: {
+export function MyGarage({ mine, seenBy, canChange, change, offer }: {
   mine: Mine
   seenBy: number
   canChange: boolean
   change: (g: { name?: string; level?: GarageLevel }) => Promise<unknown>
+  offer: Offer
 }) {
   // What was just asked, until it is known to be so.
   const [asked, setAsked] = useState<GarageLevel | null>(null)
@@ -46,6 +48,7 @@ export function MyGarage({ mine, seenBy, canChange, change }: {
         ) : <p className="font-medium text-fg-1">{level.label}</p>}
       </div>
       <p className="mt-3 text-sm text-fg-2">{level.shows}{!canChange && " Le chef de l'équipe choisit."}</p>
+      {isAlone() && <MySetups mine={mine} offer={offer} />}
       {canChange && !isAlone() && (
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={async (e) => {
           e.preventDefault()

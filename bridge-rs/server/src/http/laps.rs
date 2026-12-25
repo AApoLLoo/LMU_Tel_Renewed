@@ -119,7 +119,7 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
     Ok(StatusCode::CREATED)
 }
 
-/// A friend sees no session older than this.
+/// A visitor sees no session older than this.
 fn since(s: &AppState) -> i64 {
     s.guest.as_ref().map_or(i64::MIN, |g| g.since_ms)
 }

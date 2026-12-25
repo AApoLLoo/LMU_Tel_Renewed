@@ -1,5 +1,5 @@
-//! Links from PC to PC, encrypted and direct or not at all: what a share, a team race and the
-//! Paddock have in common.
+//! Links from PC to PC, encrypted and direct or not at all: what a team race and the Paddock have
+//! in common.
 
 pub(crate) mod code;
 pub(crate) mod http;

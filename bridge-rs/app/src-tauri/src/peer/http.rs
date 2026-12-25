@@ -11,7 +11,7 @@ use iroh::endpoint::Connection;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// Answers a friend's requests until the link closes.
+/// Answers the other PC's requests until the link closes.
 pub async fn serve(conn: Connection, router: Router) {
     while let Ok((send, recv)) = conn.accept_bi().await {
         let service = TowerToHyperService::new(router.clone());
@@ -50,8 +50,8 @@ pub async fn send_until(conn: &Connection, mut req: Request<Body>, cut: impl Fut
 }
 
 /// A whole answer of at most `limit` bytes.
-pub async fn get(conn: &Connection, path: &str, token: &str, limit: usize) -> Result<Bytes, BoxError> {
-    let req = Request::get(path).header("host", super::proxy::HOST).header("authorization", format!("Bearer {token}")).body(Body::empty())?;
+pub async fn get(conn: &Connection, path: &str, limit: usize) -> Result<Bytes, BoxError> {
+    let req = Request::get(path).header("host", super::proxy::HOST).body(Body::empty())?;
     whole(send(conn, req).await?, limit).await
 }
 

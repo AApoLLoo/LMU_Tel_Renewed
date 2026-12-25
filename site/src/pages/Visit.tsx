@@ -20,7 +20,7 @@ const MINE = 'moi~'
 /** A garage that starts again gives a new pass: it is waited for this long. */
 const NEW_PASS_MS = 5000
 const TIMING: TabId[] = ['standings', 'control', 'recap']
-const OPEN: TabId[] = ['wall', 'training', 'traces', 'standings', 'analysis', 'control', 'recap']
+const OPEN: TabId[] = ['wall', 'training', 'traces', 'standings', 'analysis', 'control', 'setup', 'recap']
 
 type Visited = Garage & { visit: GarageVisit }
 
@@ -71,8 +71,8 @@ function VisitedDashboard({ garage, away, makeSocket }: { garage: Visited; away:
   }, [at])
   const value = useMemo<DashboardValue>(() => ({
     store, team: { id: garage.name, role: null }, members: [], editStrategy: () => {}, loadTrack, traces, training,
-    readOnly: true, tabs: garage.level === 'timing' ? TIMING : OPEN,
-  }), [store, garage.name, garage.level, loadTrack, traces, training])
+    readOnly: true, tabs: garage.level === 'timing' ? TIMING : garage.setup ? OPEN : OPEN.filter((t) => t !== 'setup'),
+  }), [store, garage.name, garage.level, garage.setup, loadTrack, traces, training])
 
   return (
     <DashboardShell
@@ -90,7 +90,7 @@ export function Visit({ makeSocket }: { makeSocket?: (url: string) => WebSocketL
   const now = state?.paddock?.garages.find((g) => g.id === id)
   // As it was when it last answered: a race changes host, an app starts again.
   const [open, setOpen] = useState<Visited | null>(null)
-  if (now?.visit && (now.visit.token !== open?.visit.token || now.level !== open.level || now.name !== open.name)) setOpen({ ...now, visit: now.visit })
+  if (now?.visit && (now.visit.token !== open?.visit.token || now.level !== open.level || now.name !== open.name || now.setup !== open.setup)) setOpen({ ...now, visit: now.visit })
   const over = !state ? null : !now ? "Ce garage n'est plus là" : now.here && !now.visit ? `${now.name} a fermé son garage` : null
   useEffect(() => {
     if (over) navigate('/paddock', { replace: true, state: { message: over } })

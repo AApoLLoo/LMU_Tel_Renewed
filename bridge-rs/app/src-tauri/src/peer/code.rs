@@ -6,8 +6,6 @@ use iroh::{EndpointAddr, EndpointId, RelayUrl};
 /// What a code opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A session shared with friends.
-    Share,
     /// A team race.
     Team,
     /// The Paddock, where teams meet.
@@ -17,7 +15,6 @@ pub enum Kind {
 impl Kind {
     fn prefix(self) -> &'static str {
         match self {
-            Kind::Share => "NMFS-",
             Kind::Team => "EQUIPE-",
             Kind::Paddock => "PADDOCK-",
         }
@@ -26,12 +23,14 @@ impl Kind {
     /// For a code pasted in the wrong place.
     fn belongs(self) -> &'static str {
         match self {
-            Kind::Share => "C'est un code de partage : il se colle dans l'onglet Partage du mode Seul",
             Kind::Team => "C'est un code d'équipe : va dans Réglages, « Course en équipe »",
             Kind::Paddock => "C'est un code de Paddock : ouvre ton tableau de bord et colle-le dans « Paddock »",
         }
     }
 }
+
+/// Sent by the versions that shared a session between friends.
+const OLD: &str = "NMFS-";
 
 #[derive(Debug, Clone)]
 pub struct Invite {
@@ -45,7 +44,7 @@ fn sum(bytes: &[u8]) -> [u8; 2] {
 }
 
 impl Invite {
-    /// The friend's address list stays out of it: the rendezvous is enough.
+    /// The PC's address list stays out of it: the rendezvous is enough.
     pub fn encode(&self, kind: Kind) -> String {
         let mut b = [&self.secret[..], self.addr.id.as_bytes()].concat();
         if let Some(relay) = self.addr.relay_urls().next() {
@@ -57,7 +56,10 @@ impl Invite {
 
     pub fn decode(code: &str, kind: Kind) -> Result<Invite, String> {
         let code = code.trim();
-        if let Some(other) = [Kind::Share, Kind::Team, Kind::Paddock].into_iter().find(|k| *k != kind && code.starts_with(k.prefix())) {
+        if code.starts_with(OLD) {
+            return Err("Les codes de partage ne marchent plus : retrouvez-vous dans un Paddock, depuis ton tableau de bord".into());
+        }
+        if let Some(other) = [Kind::Team, Kind::Paddock].into_iter().find(|k| *k != kind && code.starts_with(k.prefix())) {
             return Err(other.belongs().into());
         }
         Self::parse(code, kind).ok_or_else(|| format!("Code illisible : recopie-le en entier, de {} jusqu'à la fin", kind.prefix()))

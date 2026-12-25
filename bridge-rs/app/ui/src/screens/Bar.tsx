@@ -15,10 +15,10 @@ function Light({ label, link }: { label: string; link: Link }) {
   );
 }
 
-type Props = { state: UiState; watched?: string; onBackToMe?: () => void; update: { version: string } | null; onInstall: () => void; onOpen: () => void };
+type Props = { state: UiState; update: { version: string } | null; onInstall: () => void; onOpen: () => void };
 
 /** The folded bridge: one line above the site. */
-export default function Bar({ state, watched, onBackToMe, update, onInstall, onOpen }: Props) {
+export default function Bar({ state, update, onInstall, onOpen }: Props) {
   const st = bridgeStatus(state);
   return (
     <header className="flex h-screen items-center gap-5 overflow-hidden border-b border-line pr-2 pl-4">
@@ -26,14 +26,6 @@ export default function Bar({ state, watched, onBackToMe, update, onInstall, onO
       <Light label="Jeu" link={st.game} />
       <Light label="Serveur" link={st.server} />
       {state.lap != null && <span className="font-mono whitespace-nowrap">{`Tour ${state.lap}`}</span>}
-      {watched && (
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-us">Session de {watched}</span>
-          <button className="btn h-8 px-3 whitespace-nowrap" onClick={onBackToMe}>
-            Revenir à moi
-          </button>
-        </span>
-      )}
       <div className="ml-auto flex items-center gap-1">
         {update && (
           <button className="btn h-8 px-3 whitespace-nowrap" onClick={onInstall}>

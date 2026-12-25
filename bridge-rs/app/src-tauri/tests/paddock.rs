@@ -6,11 +6,10 @@ use nmfs_bridge_lib::commands::Core;
 use nmfs_bridge_lib::config::Mode;
 use nmfs_bridge_lib::log::{LogLine, LogSink};
 use nmfs_bridge_lib::paddock::{House, Paddock};
-use nmfs_bridge_lib::peer::Invite;
+use nmfs_bridge_lib::peer::{Invite, Kind};
 use nmfs_bridge_lib::team::{Race, RaceConfig, Takeover};
 use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
-use nmfs_server::guest::Since;
-use protocol::{Garage, GarageLevel, LapSample, LapUpload, PaddockInfo, PaddockState};
+use protocol::*;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -40,7 +39,7 @@ impl Pc {
         let server = solo(dir.path()).await;
         let (log, lines) = LogSink::collect();
         let paddock = Paddock::new(dir.path(), keys.clone());
-        paddock.house(Some(House::alone(server.door(Since::LastSession, Arc::default()).await.unwrap())));
+        paddock.house(Some(House::alone(server.door(Arc::default()).await.unwrap())));
         paddock.open(false, "", log).await;
         Pc { paddock, server, keys, dir, lines }
     }
@@ -272,11 +271,15 @@ type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStre
 
 impl App {
     async fn new() -> App {
+        Self::start(false).await
+    }
+
+    async fn start(rendezvous: bool) -> App {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("index.html"), "<p>le site</p>").unwrap();
         let (mut core, err) = Core::load(dir.path().into(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
         assert_eq!(err, None);
-        core.rendezvous = false;
+        core.rendezvous = rendezvous;
         core.open_space(dir.path()).await;
         App { core, dir }
     }
@@ -350,9 +353,191 @@ impl App {
         (ws, first)
     }
 
+    /// Its own game, where the driver is in a car.
+    async fn game_on(&self) -> Socket {
+        let (at, token) = self.page();
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("{}/ws/bridge", at.replacen("http", "ws", 1))).await.unwrap();
+        for m in [
+            BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "test".into(), team_id: "seul".into(), token }),
+            BridgeMessage::Presence(Presence { state: DriverState::Driving, driver_name: "Max".into(), vehicle_index: Some(0), session_kind: SessionKind::Race }),
+            BridgeMessage::SessionStarted(SessionStarted { session_id: SEEN.into(), kind: SessionKind::Race, track: "Monza".into(), driver_name: "Max".into(), elapsed_s: None }),
+            BridgeMessage::Env(Env { time_scale: Some(1), setup: vec![SetupValue::default()], ..Env::default() }),
+        ] {
+            ws.send(Message::text(serde_json::to_string(&m).unwrap())).await.unwrap();
+        }
+        ws
+    }
+
+    /// How many values of the car's setup this garage lets a visitor read.
+    async fn setup_values(&self, g: &Garage) -> usize {
+        for _ in 0..50 {
+            let (mut ws, _) = self.watch(g, &self.page().0).await;
+            let snapshot: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            if let Some(values) = snapshot["env"]["setup"].as_array() {
+                return values.len();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the game was never seen");
+    }
+
     async fn close(mut self) {
         self.core.close().await;
     }
+}
+
+/// The setups of a game, each file holding `text`.
+fn game(text: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["Monza/course.svm", "Spa/pluie.svm"] {
+        let file = dir.path().join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    dir
+}
+
+fn one() -> SetupFile {
+    SetupFile { id: "Monza/course.svm".into(), track: "Monza".into(), name: "course".into() }
+}
+
+fn shows(s: &PaddockState, name: &str, setup: bool, files: u32) -> bool {
+    s.paddock.as_ref().is_some_and(|p| p.garages.iter().any(|g| g.name == name && g.here && (g.setup, g.setups) == (setup, files)))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn setups_only_when_ticked_open_and_alone() {
+    let mut max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    assert_eq!(max.own("GET", "/pc/paddock/setups", None).await, (200, Value::Null), "no game on this PC");
+    let dir = game("de Max");
+    max.core.paddock.game.set(dir.path().into()).unwrap();
+    let (_, all) = max.own("GET", "/pc/paddock/setups", None).await;
+    assert_eq!((all.as_array().unwrap().len(), &all[0]), (2, &json!(one())));
+    let _game = max.game_on().await;
+    let (g, _) = lea.visited("Max").await;
+    assert!(!g.setup && g.setups == 0 && lea.setup_values(&g).await == 0, "nothing goes out by itself");
+    let theirs = format!("/pc/garages/{}/setups", g.id);
+    assert_eq!(lea.own("GET", &theirs, None).await, (200, json!([])));
+
+    let wanted = json!({ "show_setup": true, "offered": ["Monza/course.svm", "../secret.svm", "Spa/absent.svm"] });
+    let (status, s) = max.own("PUT", "/pc/paddock/setups", Some(wanted.clone())).await;
+    assert_eq!((status, &s["paddock"]["mine"]["show_setup"], &s["paddock"]["mine"]["offered"]), (200, &json!(true), &json!(["Monza/course.svm"])));
+    lea.until("the setup", |s| shows(s, "Max", true, 1)).await;
+    assert_eq!(lea.setup_values(&g).await, 1);
+    assert_eq!(lea.own("GET", &theirs, None).await, (200, json!([one()])));
+    for (path, verb) in [("/pc/paddock/setups", "GET"), ("/pc/paddock/setups", "PUT"), (theirs.as_str(), "GET"), (&theirs[..theirs.len() - 1], "PUT")] {
+        assert_eq!(lea.ask(verb, path, "faux", Some(wanted.clone())).await.0, 401, "{verb} {path}");
+    }
+
+    for level in ["timing", "closed"] {
+        assert_eq!(max.own("PATCH", "/api/teams/seul/garage", Some(json!({ "level": level }))).await.0, 200);
+        lea.until("no setup", |s| shows(s, "Max", false, 0)).await;
+        assert_eq!(lea.own("GET", &theirs, None).await, (200, json!([])), "{level}");
+    }
+    assert_eq!(max.own("PATCH", "/api/teams/seul/garage", Some(json!({ "level": "open" }))).await.0, 200);
+    lea.until("the setup again", |s| shows(s, "Max", true, 1)).await;
+
+    max.open_race("Max").await;
+    assert_eq!(max.own("PATCH", "/api/teams/equipe/garage", Some(json!({ "level": "open" }))).await.0, 200);
+    let (team, _) = lea.visited("Équipe de Max").await;
+    assert_eq!((team.setup, team.setups), (false, 0), "never in a race");
+    assert_eq!(lea.own("GET", &format!("/pc/garages/{}/setups", team.id), None).await, (200, json!([])));
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_is_saved_beside_mine() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    let (his, hers) = (game("de Max"), game("de Léa"));
+    max.core.paddock.game.set(his.path().into()).unwrap();
+    assert_eq!(max.own("PUT", "/pc/paddock/setups", Some(json!({ "show_setup": false, "offered": ["Monza/course.svm"] }))).await.0, 200);
+    let g = lea.until("the setup", |s| shows(s, "Max", false, 1)).await.paddock.unwrap().garages.remove(0);
+    let save = async |file: SetupFile| lea.own("PUT", &format!("/pc/garages/{}/setup", g.id), Some(json!(file))).await;
+    let (status, e) = save(one()).await;
+    assert!(status == 422 && e["error"].as_str().unwrap().contains("introuvable"), "{e}");
+    lea.core.paddock.game.set(hers.path().into()).unwrap();
+    assert_eq!(save(one()).await, (200, json!({ "name": "course (Max)" })));
+    assert_eq!(save(one()).await, (200, json!({ "name": "course (Max) 2" })));
+    let read = |file: &str| std::fs::read_to_string(hers.path().join(file)).unwrap();
+    assert_eq!([read("Monza/course.svm"), read("Monza/course (Max).svm"), read("Monza/course (Max) 2.svm")], ["de Léa", "de Max", "de Max"]);
+    for id in ["Spa/pluie.svm", "../../secret.svm", "Monza/absent.svm"] {
+        let (status, e) = save(SetupFile { id: id.into(), ..one() }).await;
+        assert!(status == 404 && e["error"].as_str().unwrap().contains("plus proposé"), "{id}: {e}");
+    }
+    assert_eq!(save(SetupFile { track: "..".into(), ..one() }).await.0, 422);
+    assert_eq!(std::fs::read_dir(hers.path().join("Monza")).unwrap().count(), 3);
+    assert_eq!(std::fs::read_to_string(his.path().join("Monza/course.svm")).unwrap(), "de Max");
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_choice_of_setups_lasts_until_i_leave() {
+    let max = Pc::create("Max").await;
+    let lea = Pc::join("Léa", &max).await;
+    let dir = game("de Max");
+    assert!(max.paddock.offer(false, &["Monza/course.svm".into()]).is_ok() && max.info().mine.unwrap().offered.is_empty(), "no game");
+    max.paddock.game.set(dir.path().into()).unwrap();
+    max.paddock.offer(true, &["Monza/course.svm".into()]).unwrap();
+    let max = max.restarted().await;
+    let mine = max.info().mine.unwrap();
+    assert_eq!((mine.show_setup, mine.offered), (true, vec!["Monza/course.svm".to_string()]));
+    lea.until("the setup", |s| shows(s, "Max", true, 1)).await;
+    max.paddock.leave().await.unwrap();
+    assert!(max.paddock.offer(true, &[]).is_err(), "nowhere to show them");
+    max.paddock.create("Max", "Un autre").await.unwrap();
+    let mine = max.info().mine.unwrap();
+    assert!(!mine.show_setup && mine.offered.is_empty(), "chosen for the friends of before");
+    for n in 0..21 {
+        std::fs::write(dir.path().join(format!("Spa/{n}.svm")), "x").unwrap();
+    }
+    max.paddock.game.set(dir.path().into()).unwrap();
+    let many: Vec<_> = (0..21).map(|n| format!("Spa/{n}.svm")).collect();
+    assert!(max.paddock.offer(false, &many).unwrap_err().contains("20"));
+    assert!(max.paddock.offer(false, &many[1..]).is_ok());
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_codes_are_refused() {
+    let max = Pc::create("Max").await;
+    let i = max.paddock.invite().unwrap();
+    let code = i.encode(Kind::Paddock);
+    let back = Invite::decode(&format!("  {code}\n"), Kind::Paddock).unwrap();
+    assert_eq!((back.addr.id, back.secret), (i.addr.id, i.secret));
+    for bad in ["", "bonjour", "PADDOCK-", &code[..30], &code.replacen("PADDOCK-", "", 1), "PADDOCK-é"] {
+        assert!(Invite::decode(bad, Kind::Paddock).is_err(), "{bad}");
+    }
+    let old = Invite::decode("NMFS-abc", Kind::Paddock).unwrap_err();
+    assert!(old.contains("ne marchent plus"), "{old}");
+    max.close().await;
+}
+
+/// Through the public rendezvous, with the code as a friend pastes it. Needs the Internet: `--ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_pasted_code_links_directly() {
+    let (max, lea) = (App::start(true).await, App::start(true).await);
+    let enter = async |app: &App, body: Value| app.own("PUT", "/pc/paddock", Some(body)).await;
+    assert_eq!(enter(&max, json!({ "me": "Max", "name": "Les potes" })).await.0, 200);
+    let code = max.until("the code", |s| s.paddock.as_ref().is_some_and(|p| !p.code.is_empty())).await.paddock.unwrap().code;
+    println!("code of {} characters", code.len());
+    max.drive(SEEN, "Max").await;
+    let t = Instant::now();
+    let (status, s) = enter(&lea, json!({ "me": "Léa", "code": code })).await;
+    assert_eq!(status, 200, "{s}");
+    println!("linked in {:?}", t.elapsed());
+    let (g, token) = lea.visited("Max").await;
+    let t = Instant::now();
+    assert_eq!(lea.ask("GET", &format!("/pc/garages/{}/api/sessions/{SEEN}/laps/1", g.id), &token, None).await.1["driver_name"], "Max");
+    println!("a lap in {:?}", t.elapsed());
+    max.close().await;
+    lea.until("Max away", |s| s.paddock.as_ref().is_some_and(|p| p.garages.iter().all(|g| !g.here))).await;
+    lea.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

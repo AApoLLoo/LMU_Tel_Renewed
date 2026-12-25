@@ -100,7 +100,7 @@ async fn load_tests(db: &SqlitePool, team: &str) -> ApiResult<Json<Vec<PracticeT
     Ok(Json(rows.into_iter().map(read).collect::<ApiResult<_>>()?))
 }
 
-/// What is planned is the team's own: a friend does not see it.
+/// What is planned is the team's own: a visitor does not see it.
 async fn may_plan(s: &AppState, user: &AuthUser, team: &str) -> ApiResult<()> {
     if s.guest.as_ref().is_some_and(|g| g.visit.is_some()) || !can_read(user, membership(&s.db, team, user.id).await?) {
         return Err(ApiError::Forbidden);

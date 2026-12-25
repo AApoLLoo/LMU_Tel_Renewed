@@ -106,7 +106,7 @@ function Garages({ info, team, run }: { info: PaddockInfo; team: Lineup | null; 
   return (
     <>
       {info.mine
-        ? <MyGarage mine={info.mine} seenBy={info.seen_by} canChange={team?.myRole === 'leader'} change={change} />
+        ? <MyGarage mine={info.mine} seenBy={info.seen_by} canChange={team?.myRole === 'leader'} change={change} offer={(show, offered) => run(() => client.offerSetups(show, offered))} />
         : <Card title="Mon garage">Fermé tant que tu relis une ancienne course.</Card>}
       {info.garages.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

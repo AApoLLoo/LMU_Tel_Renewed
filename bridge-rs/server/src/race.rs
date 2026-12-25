@@ -122,7 +122,7 @@ impl Seat {
         let since_ms = sqlx::query_scalar("SELECT COALESCE(max(started_at), 0) FROM sessions WHERE track <> ''").fetch_one(&db).await;
         let state = app_state(path, Store::replicated(db.clone(), replica.clone()), db, replica.race());
         // The setup of a team's car is never shown.
-        let visited = guest::visited(&state, print_of(replica.race(), "nmfs visite").into_bytes(), since_ms.unwrap_or(i64::MAX), Arc::default(), Some(Visit::new(TEAM, false)));
+        let visited = guest::visited(&state, print_of(replica.race(), "nmfs visite").into_bytes(), since_ms.unwrap_or(i64::MAX), Arc::default(), Visit::new(TEAM, false));
         Ok(Seat { replica, state, visited, hosting: Arc::default(), dir: c.dir, me: c.me })
     }
 

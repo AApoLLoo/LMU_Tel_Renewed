@@ -44,7 +44,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limiter: Arc<client_ip::LoginLimiter>,
     pub hub: hub::Hub,
-    /// Set for the friends' door only.
+    /// Set for the visitors' door only.
     pub guest: Option<guest::Guest>,
 }
 

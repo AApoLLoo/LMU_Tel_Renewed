@@ -58,8 +58,6 @@ pub enum Space {
     Online,
     /// A driver alone: no team to manage.
     Mine,
-    /// A friend's session: read only.
-    Friend,
     /// A team race: the app chooses the team.
     Team,
 }
@@ -75,7 +73,6 @@ pub fn session_script(site_url: &Url, token: Option<&str>, space: Space) -> Stri
     let solo = match space {
         Space::Online => r#"localStorage.removeItem("nmfs.solo")"#,
         Space::Mine => r#"localStorage.setItem("nmfs.solo","1")"#,
-        Space::Friend => r#"localStorage.setItem("nmfs.solo","ami")"#,
         Space::Team => r#"localStorage.setItem("nmfs.solo","equipe")"#,
     };
     let origin = js(&site_url.origin().ascii_serialization());
@@ -162,8 +159,6 @@ mod tests {
         assert!(js.contains(r#"location.origin==="http://127.0.0.1:4173""#), "{js}");
         assert!(js.contains(r#"localStorage.setItem("nmfs.token","a\"b")"#), "{js}");
         assert!(js.contains(r#"localStorage.setItem("nmfs.solo","1")"#), "{js}");
-        // Read only: the page must know.
-        assert!(session_script(&site(), Some("a"), Space::Friend).contains(r#"localStorage.setItem("nmfs.solo","ami")"#));
     }
 
     #[test]

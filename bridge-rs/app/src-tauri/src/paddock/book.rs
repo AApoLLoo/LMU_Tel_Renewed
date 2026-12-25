@@ -3,6 +3,7 @@
 use crate::config::replace_file;
 use crate::peer::clean_name;
 use iroh::EndpointId;
+use protocol::SetupFile;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::path::Path;
@@ -38,6 +39,9 @@ pub struct Book {
     pub me: String,
     /// The latest seen first, then those who left.
     pub pcs: Vec<Known>,
+    /// The values of the car's setup go to those who visit.
+    pub show_setup: bool,
+    pub offered: Vec<SetupFile>,
 }
 
 impl Book {
@@ -118,7 +122,7 @@ mod tests {
     }
 
     fn book(pcs: Vec<Known>) -> Book {
-        Book { name: "Les potes".into(), me: "Max".into(), pcs }
+        Book { name: "Les potes".into(), me: "Max".into(), pcs, ..Book::default() }
     }
 
     #[test]
