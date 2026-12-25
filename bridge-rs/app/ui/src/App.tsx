@@ -5,6 +5,8 @@ import type { BootState } from "./bindings/BootState";
 import type { LogLine } from "./bindings/LogLine";
 import type { ShareInfo } from "./bindings/ShareInfo";
 import type { ShareState } from "./bindings/ShareState";
+import type { TeamInfo } from "./bindings/TeamInfo";
+import type { TeamLink } from "./bindings/TeamLink";
 import type { UiState } from "./bindings/UiState";
 import Bar from "./screens/Bar";
 import Login from "./screens/Login";
@@ -13,9 +15,10 @@ import Race from "./screens/Race";
 import Settings from "./screens/Settings";
 import Share from "./screens/Share";
 import SoloError from "./screens/SoloError";
+import Team from "./screens/Team";
 import TeamPicker from "./screens/TeamPicker";
 
-type Screen = "loading" | "solo_error" | "login" | "teams" | "race" | "logs" | "share" | "settings";
+type Screen = "loading" | "solo_error" | "login" | "teams" | "race" | "logs" | "share" | "team" | "settings";
 
 const EMPTY_UI: UiState = {
   game: "not_running",
@@ -50,6 +53,9 @@ export default function App() {
   const [share, setShare] = useState<ShareInfo | null>(null);
   const loadShare = useCallback(async () => setShare(await api.getShare()), []);
 
+  const [team, setTeam] = useState<TeamInfo | null>(null);
+  const loadTeam = useCallback(async () => setTeam(await api.getTeam()), []);
+
   const refresh = useCallback(async (next?: Screen) => {
     const b = await api.bootState();
     setBoot(b);
@@ -63,6 +69,7 @@ export default function App() {
       on<LogLine>("log", (l) => setLogs((prev) => [...prev.slice(-(MAX_LINES - 1)), l])),
       // A friend who left is no longer watched: the app went back to my dashboard.
       on<ShareState | null>("share", (state) => setShare((s) => s && { ...s, state, viewing: state?.peers.some((p) => p.id === s.viewing) ? s.viewing : null })),
+      on<TeamLink>("team", (state) => setTeam((t) => (t?.state ? { ...t, state } : t))),
       on<{ version: string }>("update-available", (u) => setUpdate(u)),
       on<null>("auth-expired", () => {
         setUi(EMPTY_UI);
@@ -73,14 +80,18 @@ export default function App() {
     return () => offs.forEach((off) => off());
   }, [refresh]);
 
-  const solo = boot?.config.mode === "solo";
+  const mode = boot?.config.mode;
+  const solo = mode === "solo";
   useEffect(() => {
     if (solo) loadShare();
   }, [solo, loadShare]);
+  useEffect(() => {
+    if (mode === "team") loadTeam();
+  }, [mode, loadTeam]);
   const watched = share?.state?.peers.find((p) => p.id === share.viewing);
-  const inRace = screen === "race" || screen === "logs" || screen === "share";
+  const inRace = screen === "race" || screen === "logs" || screen === "share" || (screen === "team" && mode === "team");
   // Signing in and choosing a team need the full column; after that the user folds it at will.
-  const foldable = inRace || screen === "settings";
+  const foldable = inRace || screen === "settings" || screen === "team";
   const open = !foldable || unfolded;
   useEffect(() => {
     api.setPanel(open);
@@ -95,9 +106,14 @@ export default function App() {
     }
   }
 
-  async function modeChanged() {
+  async function modeChanged(next?: Screen) {
     setUi(EMPTY_UI);
-    await refresh();
+    await refresh(next);
+  }
+
+  async function openTeam() {
+    await loadTeam();
+    setScreen("team");
   }
 
   async function logout() {
@@ -115,7 +131,7 @@ export default function App() {
         {inRace && boot?.team ? (
           <>
             <h1 className="truncate text-[15px] font-semibold italic">{boot.team[1]}</h1>
-            {!solo && boot.config.username && <span className="truncate text-fg-3">{boot.config.username}</span>}
+            {mode === "online" && boot.config.username && <span className="truncate text-fg-3">{boot.config.username}</span>}
           </>
         ) : (
           <h1 className="text-[15px] font-semibold italic">FBT Bridge</h1>
@@ -132,7 +148,7 @@ export default function App() {
               <button className="icon-btn" aria-label="Réglages" title="Réglages" onClick={() => setScreen("settings")}>
                 <SettingsIcon size={16} strokeWidth={1.5} aria-hidden />
               </button>
-              {!solo && (
+              {mode === "online" && (
                 <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={logout}>
                   <LogOut size={16} strokeWidth={1.5} aria-hidden />
                 </button>
@@ -153,8 +169,8 @@ export default function App() {
       )}
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {screen === "loading" && <p className="p-6 text-fg-3">Démarrage…</p>}
-        {boot?.solo.kind === "failed" && screen === "solo_error" && <SoloError message={boot.solo.message} onChanged={modeChanged} />}
-        {screen === "login" && boot && <Login config={boot.config} onLoggedIn={() => refresh()} onSolo={modeChanged} onChanged={() => refresh("login")} />}
+        {boot?.solo.kind === "failed" && screen === "solo_error" && <SoloError message={boot.solo.message} team={mode === "team"} onChanged={modeChanged} />}
+        {screen === "login" && boot && <Login config={boot.config} onLoggedIn={() => refresh()} onSolo={() => modeChanged()} onChanged={() => refresh("login")} />}
         {screen === "teams" && <TeamPicker
             onChosen={() => {
               setUnfolded(false);
@@ -166,8 +182,19 @@ export default function App() {
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
         {screen === "share" && boot && share && <Share info={share} name={boot.config.share_name} onChanged={() => Promise.all([loadShare(), api.bootState().then(setBoot)])} />}
+        {screen === "team" && boot && team && (
+          <Team
+            info={team}
+            name={boot.config.share_name}
+            onBack={() => setScreen("settings")}
+            onMoved={async (inRace) => {
+              await loadTeam();
+              await modeChanged(inRace ? "team" : undefined);
+            }}
+          />
+        )}
         {screen === "settings" && boot && (
-          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
+          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onTeam={openTeam} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}
       </main>
       {inRace && (
@@ -179,6 +206,11 @@ export default function App() {
             <button aria-pressed={screen === "logs"} onClick={() => setScreen("logs")}>
               Journal
             </button>
+            {mode === "team" && (
+              <button aria-pressed={screen === "team"} onClick={openTeam}>
+                Équipe
+              </button>
+            )}
             {solo && (
               <button
                 aria-pressed={screen === "share"}

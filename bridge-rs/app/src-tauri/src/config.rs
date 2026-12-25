@@ -15,6 +15,8 @@ const FILE: &str = "config.json";
 pub enum Mode {
     /// This PC runs its own server.
     Solo,
+    /// A race hosted by one PC of the team.
+    Team,
     Online,
 }
 
@@ -32,8 +34,10 @@ pub struct Config {
     pub server_url: String,
     /// The team site, shown beside the bridge.
     pub site_url: String,
-    /// The name friends see in a shared session.
+    /// The driver's name in a shared session and in a team race.
     pub share_name: String,
+    /// In a team race: this PC hosts it.
+    pub hosting: bool,
 }
 
 impl Default for Config {
@@ -48,6 +52,7 @@ impl Default for Config {
             server_url: DEFAULT_SERVER_URL.into(),
             site_url: DEFAULT_SITE_URL.into(),
             share_name: String::new(),
+            hosting: false,
         }
     }
 }

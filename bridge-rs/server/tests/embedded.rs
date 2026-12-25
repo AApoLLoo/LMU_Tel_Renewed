@@ -3,13 +3,13 @@
 mod common;
 
 use common::temp_dir;
-use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
+use fbt_server::embedded::{Embedded, EmbeddedConfig, HostKeys, start};
 use protocol::{LapSample, LapUpload};
 use serde_json::{Value, json};
 use std::path::Path;
 
 fn config(dir: &Path, port: u16) -> EmbeddedConfig {
-    EmbeddedConfig { db_path: dir.join("solo").join("fbt.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into() }
+    EmbeddedConfig { db_path: dir.join("solo").join("fbt.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into(), host: None }
 }
 
 async fn get(e: &Embedded, path: &str) -> (u16, Value) {
@@ -146,5 +146,56 @@ async fn only_answers_to_its_own_address() {
     let ask = async |host: String| reqwest::Client::new().get(format!("{}/health", e.origin)).header("host", host).send().await.unwrap().status().as_u16();
     assert_eq!(ask(format!("127.0.0.1:{}", port(&e))).await, 200);
     assert_eq!(ask(format!("piege.test:{}", port(&e))).await, 421);
+    e.stop().await;
+}
+
+fn hosting(dir: &Path) -> EmbeddedConfig {
+    EmbeddedConfig { username: "Max".into(), team_id: "equipe".into(), host: Some(HostKeys { pc: "pc-max".into(), jwt_secret: vec![7; 32] }), ..config(dir, 0) }
+}
+
+/// Members answer through the link: called here without one.
+async fn as_member(e: &Embedded, token: &str, path: &str) -> (u16, Value) {
+    use tower::ServiceExt;
+    let req = axum::http::Request::get(path).header("authorization", format!("Bearer {token}")).body(axum::body::Body::empty()).unwrap();
+    let r = e.members().router().oneshot(req).await.unwrap();
+    let status = r.status().as_u16();
+    (status, serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 100_000).await.unwrap()).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn a_pc_keeps_its_account_when_renamed() {
+    let dir = temp_dir();
+    let e = start(hosting(dir.path())).await.unwrap();
+    let first = e.members().enroll("pc-lea", "Lea").await.unwrap();
+    let again = e.members().enroll("pc-lea", "Léa B").await.unwrap();
+    assert_eq!((again.username.as_str(), again.team_id.as_str()), ("Léa B", "equipe"));
+    let members = json!([{ "username": "Léa B", "role": "member" }, { "username": "Max", "role": "leader" }]);
+    // The older token is the same account's.
+    assert_eq!(as_member(&e, &first.token, "/api/teams/equipe/members").await, (200, members));
+    e.stop().await;
+}
+
+#[tokio::test]
+async fn a_driver_on_a_new_pc_keeps_the_account() {
+    let dir = temp_dir();
+    let e = start(hosting(dir.path())).await.unwrap();
+    let old = e.members().enroll("pc-lea", "Lea").await.unwrap();
+    e.members().enroll("pc-neuf", "Autre").await.unwrap();
+    e.members().enroll("pc-neuf", "Lea").await.unwrap();
+    assert_eq!(as_member(&e, &old.token, "/api/me").await.0, 200, "the same account");
+    assert_eq!(get(&e, "/api/teams/equipe/members").await.1.as_array().unwrap().len(), 3);
+    e.stop().await;
+}
+
+/// The members' apps come back by themselves after the host's app restarts.
+#[tokio::test]
+async fn a_kept_secret_keeps_the_tokens() {
+    let dir = temp_dir();
+    let e = start(hosting(dir.path())).await.unwrap();
+    let lea = e.members().enroll("pc-lea", "Lea").await.unwrap();
+    e.stop().await;
+    let e = start(hosting(dir.path())).await.unwrap();
+    assert_eq!(as_member(&e, &lea.token, "/api/me").await.0, 200);
+    assert_eq!(get(&e, "/api/my-lineups").await.1, json!([{ "id": "equipe", "myRole": "leader" }]));
     e.stop().await;
 }

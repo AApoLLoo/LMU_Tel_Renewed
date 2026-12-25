@@ -60,6 +60,8 @@ pub enum Space {
     Mine,
     /// A friend's session: read only.
     Friend,
+    /// A team race: the app chooses the team.
+    Team,
 }
 
 /// Runs before the site's own code: signs it in with the bridge's account, or out. Once per page
@@ -74,6 +76,7 @@ pub fn session_script(site_url: &Url, token: Option<&str>, space: Space) -> Stri
         Space::Online => r#"localStorage.removeItem("fbt.solo")"#,
         Space::Mine => r#"localStorage.setItem("fbt.solo","1")"#,
         Space::Friend => r#"localStorage.setItem("fbt.solo","ami")"#,
+        Space::Team => r#"localStorage.setItem("fbt.solo","equipe")"#,
     };
     let origin = js(&site_url.origin().ascii_serialization());
     format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("fbt.session")){{sessionStorage.setItem("fbt.session","1");{set};{solo}}}"#)

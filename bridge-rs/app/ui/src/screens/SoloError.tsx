@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, errorText } from "../api";
 
 /** This PC's own server did not start: the data are still there, nothing is shown without it. */
-export default function SoloError({ message, onChanged }: { message: string; onChanged: () => Promise<void> }) {
+export default function SoloError({ message, team, onChanged }: { message: string; team: boolean; onChanged: () => Promise<void> }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -21,7 +21,7 @@ export default function SoloError({ message, onChanged }: { message: string; onC
 
   return (
     <div className="flex min-h-full flex-col gap-4 px-8 pt-10 pb-8">
-      <h2 className="text-2xl leading-8 font-medium">Le mode Seul n'a pas démarré</h2>
+      <h2 className="text-2xl leading-8 font-medium">{team ? "La course en équipe n'a pas démarré" : "Le mode Seul n'a pas démarré"}</h2>
       <p role="alert" className="rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs break-words">
         {error ?? message}
       </p>
@@ -29,8 +29,8 @@ export default function SoloError({ message, onChanged }: { message: string; onC
       <button className="btn-primary" disabled={busy} onClick={() => run(api.retrySolo)}>
         {busy ? "Démarrage…" : "Réessayer"}
       </button>
-      <button className="btn h-10" disabled={busy} onClick={() => run(() => api.setMode("online"))}>
-        Passer au serveur en ligne
+      <button className="btn h-10" disabled={busy} onClick={() => run(() => api.setMode(team ? "solo" : "online"))}>
+        {team ? "Revenir au mode Seul" : "Passer au serveur en ligne"}
       </button>
     </div>
   );

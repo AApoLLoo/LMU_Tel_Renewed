@@ -14,6 +14,10 @@ username: string | null, record_laps: boolean, debug: boolean, server_url: strin
  */
 site_url: string, 
 /**
- * The name friends see in a shared session.
+ * The driver's name in a shared session and in a team race.
  */
-share_name: string, };
+share_name: string, 
+/**
+ * In a team race: this PC hosts it.
+ */
+hosting: boolean, };

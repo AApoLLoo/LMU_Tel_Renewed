@@ -1,4 +1,4 @@
-//! A friend's dashboard on this PC: my own copy of the site, their data through the link.
+//! Another PC's dashboard on this one: my own copy of the site, their data through the link.
 
 use super::http;
 use axum::body::{Body, to_bytes};
@@ -27,10 +27,12 @@ pub struct Mine {
     pub team_id: String,
 }
 
+/// `None` while the link is down.
+pub type Link = Arc<Mutex<Option<Connection>>>;
+
 #[derive(Clone)]
 struct Ctx {
-    /// `None` while the link is down.
-    link: Arc<Mutex<Option<Connection>>>,
+    link: Link,
     mine: Mine,
     /// What the page sends to sign in.
     page: HeaderValue,
@@ -41,22 +43,35 @@ fn unreachable() -> Response {
     (StatusCode::BAD_GATEWAY, Json(json!({ "error": "Liaison coupée avec ce pilote" }))).into_response()
 }
 
+/// Sends a request of my own page, at `origin`, to the other PC.
+async fn forward(link: &Link, origin: &HeaderValue, mut req: Request) -> Response {
+    let conn = link.lock().unwrap().clone();
+    let Some(conn) = conn else { return unreachable() };
+    let headers = req.headers_mut();
+    headers.insert(header::HOST, HeaderValue::from_static(HOST));
+    // Another page's origin goes through as it is, and is refused at the other end.
+    if headers.get(header::ORIGIN) == Some(origin) {
+        headers.insert(header::ORIGIN, HeaderValue::from_static(ORIGIN));
+    }
+    let Ok(mut res) = http::send(&conn, req).await else { return unreachable() };
+    if res.status() != StatusCode::SWITCHING_PROTOCOLS {
+        // Nothing the other PC sends is ever run as a page.
+        res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    }
+    res
+}
+
+/// The host's whole server, as if it ran on this PC: for the PCs of a team.
+pub fn whole(link: Link, site_dir: &Path, origin: &str) -> Router {
+    let mine = HeaderValue::from_str(origin).expect("local origin");
+    let pass = any(move |req: Request| async move { forward(&link, &mine, req).await });
+    let app = Router::new().route("/api/{*rest}", pass.clone()).route("/ws/{*rest}", pass).fallback_service(fbt_server::site_files::files(site_dir, origin));
+    fbt_server::site_files::only_at(origin, app)
+}
+
 impl Ctx {
-    async fn friend(&self, mut req: Request) -> Response {
-        let conn = self.link.lock().unwrap().clone();
-        let Some(conn) = conn else { return unreachable() };
-        let headers = req.headers_mut();
-        headers.insert(header::HOST, HeaderValue::from_static(HOST));
-        // Another page's origin goes through as it is, and is refused at the other end.
-        if headers.get(header::ORIGIN) == Some(&self.origin) {
-            headers.insert(header::ORIGIN, HeaderValue::from_static(ORIGIN));
-        }
-        let Ok(mut res) = http::send(&conn, req).await else { return unreachable() };
-        if res.status() != StatusCode::SWITCHING_PROTOCOLS {
-            // Nothing a friend sends is ever run as a page.
-            res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        }
-        res
+    async fn friend(&self, req: Request) -> Response {
+        forward(&self.link, &self.origin, req).await
     }
 
     async fn mine(&self, path: &str) -> Response {
@@ -102,7 +117,7 @@ async fn other(State(c): State<Ctx>, req: Request) -> Response {
 }
 
 /// `page` is the friend's token, as the page sends it.
-pub fn router(link: Arc<Mutex<Option<Connection>>>, mine: Mine, page: HeaderValue, site_dir: &Path, origin: &str) -> Router {
+pub fn router(link: Link, mine: Mine, page: HeaderValue, site_dir: &Path, origin: &str) -> Router {
     let ctx = Ctx { link, mine, page, origin: HeaderValue::from_str(origin).expect("local origin") };
     let app = Router::new()
         .route("/api/teams/{id}/sessions", get(sessions))

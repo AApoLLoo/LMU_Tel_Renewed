@@ -4,6 +4,7 @@ import type { BootState } from "./bindings/BootState";
 import type { Lineup } from "./bindings/Lineup";
 import type { Mode } from "./bindings/Mode";
 import type { ShareInfo } from "./bindings/ShareInfo";
+import type { TeamInfo } from "./bindings/TeamInfo";
 
 export const api = {
   bootState: () => invoke<BootState>("get_boot_state"),
@@ -25,10 +26,16 @@ export const api = {
   /** Opens a friend's dashboard, or mine again with `null`. */
   shareView: (friend: string | null) => invoke<void>("share_view", { friend }),
   shareSaveSetup: (friend: string, id: string) => invoke<string>("share_save_setup", { friend, id }),
+  getTeam: () => invoke<TeamInfo>("get_team"),
+  teamOpen: (name: string) => invoke<void>("team_open", { name }),
+  /** The last race joined, without a code. */
+  teamJoin: (name: string, code: string | null) => invoke<void>("team_join", { name, code }),
+  teamLeave: () => invoke<void>("team_leave"),
+  teamNewCode: () => invoke<void>("team_new_code"),
 };
 
 /** Subscribes to a backend event; the returned function unsubscribes (safe to call before `listen` resolves). */
-export function on<T>(event: "ui-state" | "log" | "share" | "auth-expired" | "update-available", cb: (payload: T) => void): () => void {
+export function on<T>(event: "ui-state" | "log" | "share" | "team" | "auth-expired" | "update-available", cb: (payload: T) => void): () => void {
   let stop: (() => void) | null = null;
   let cancelled = false;
   listen<T>(event, (e) => cb(e.payload)).then((un) => (cancelled ? un() : (stop = un)));

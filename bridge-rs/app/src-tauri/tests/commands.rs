@@ -9,7 +9,7 @@ async fn core_with(server: &MockServer) -> (Core, Arc<MemoryStore>, tempfile::Te
     let dir = tempfile::tempdir().unwrap();
     Config { mode: Mode::Online, server_url: server.uri(), ..Config::default() }.save(dir.path()).unwrap();
     let tokens = Arc::new(MemoryStore::default());
-    let (core, err) = Core::load(dir.path().to_path_buf(), tokens.clone());
+    let (core, err) = Core::load(dir.path().to_path_buf(), tokens.clone(), Arc::new(MemoryStore::default()));
     assert!(err.is_none());
     (core, tokens, dir)
 }
@@ -92,7 +92,7 @@ async fn teams_then_choose_gives_engine_params() {
 #[test]
 fn set_options_rejects_bad_url() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()));
+    let (mut core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
     assert!(core.set_options(true, true, "pas une url".into(), DEFAULT_SITE_URL.into()).unwrap_err().contains("serveur"));
     assert!(core.set_options(true, true, "https://exemple.fr".into(), "ftp://x".into()).unwrap_err().contains("site"));
     core.set_options(true, true, "https://exemple.fr/".into(), "http://127.0.0.1:4173/".into()).unwrap();
@@ -107,7 +107,7 @@ fn site_opens_on_the_team_with_the_same_token() {
     let dir = tempfile::tempdir().unwrap();
     Config { mode: Mode::Online, ..Config::default() }.save(dir.path()).unwrap();
     let tokens = Arc::new(MemoryStore::default());
-    let (mut core, _) = Core::load(dir.path().to_path_buf(), tokens.clone());
+    let (mut core, _) = Core::load(dir.path().to_path_buf(), tokens.clone(), Arc::new(MemoryStore::default()));
     core.choose_team("fbt".into(), "FBT".into()).unwrap();
     let start = |c: &Core| {
         let (url, token) = c.site_session().unwrap();
@@ -123,7 +123,7 @@ fn site_opens_on_the_team_with_the_same_token() {
 fn unreadable_site_address_falls_back_to_the_default() {
     let dir = tempfile::tempdir().unwrap();
     Config { mode: Mode::Online, site_url: "n'importe quoi".into(), ..Config::default() }.save(dir.path()).unwrap();
-    let (core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()));
+    let (core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
     assert!(core.site_session().unwrap().0.as_str().starts_with(DEFAULT_SITE_URL));
 }
 

@@ -1,9 +1,11 @@
-//! The server inside the desktop app, for a driver alone: this PC only, one account, one team.
+//! The server inside the desktop app: for a driver alone, or for the team race this PC hosts.
 
 use crate::auth;
 use crate::config::{Config, ProxyMode};
-use crate::guest::{self, Door, Since};
+use crate::guest::{self, Door, ORIGIN, Since};
 use crate::AppState;
+use axum::Router;
+use protocol::TeamRole;
 use anyhow::Context;
 use sqlx::SqlitePool;
 use std::net::Ipv4Addr;
@@ -25,12 +27,30 @@ pub struct EmbeddedConfig {
     pub port: u16,
     pub username: String,
     pub team_id: String,
+    /// Set when this PC hosts a team race.
+    pub host: Option<HostKeys>,
+}
+
+/// Kept from one race to the next.
+pub struct HostKeys {
+    /// Who this PC is, like `pc` in `enroll`.
+    pub pc: String,
+    /// Signs the tokens: the members' ones still work after a restart.
+    pub jwt_secret: Vec<u8>,
+}
+
+/// What lets a PC of the team in.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Pass {
+    pub token: String,
+    pub username: String,
+    pub team_id: String,
 }
 
 pub struct Embedded {
     /// Address of both the API and the site.
     pub origin: String,
-    /// Valid until the server stops: its secret is never stored.
+    /// Alone, valid until the server stops: its secret is never stored.
     pub token: String,
     pub username: String,
     pub team_id: String,
@@ -55,7 +75,13 @@ pub async fn start(c: EmbeddedConfig) -> anyhow::Result<Embedded> {
 }
 
 async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
-    let user_id = local_leader(&db, &c.username, &c.team_id).await?;
+    let user_id = match &c.host {
+        Some(h) => {
+            create_team(&db, &c.team_id).await?;
+            enroll(&db, &c.team_id, &h.pc, &c.username, TeamRole::Leader).await?
+        }
+        None => local_leader(&db, &c.username, &c.team_id).await?,
+    };
     crate::hub::team::check(&db, &c.team_id).await?;
     let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, c.port)).await {
         Ok(l) => l,
@@ -65,7 +91,7 @@ async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
     let origin = format!("http://{listen_addr}");
     let config = Config {
         db_path: c.db_path,
-        jwt_secret: new_secret()?,
+        jwt_secret: c.host.map_or_else(new_secret, |h| Ok(h.jwt_secret))?,
         site_origin: origin.clone(),
         site_dir: Some(c.site_dir),
         listen_addr,
@@ -88,12 +114,33 @@ pub(crate) fn new_secret() -> anyhow::Result<Vec<u8>> {
 
 /// Creates what is missing, and returns the account's id.
 async fn local_leader(db: &SqlitePool, username: &str, team_id: &str) -> sqlx::Result<i64> {
+    create_team(db, team_id).await?;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("INSERT INTO users (username, password_hash) VALUES ($1, $2) ON CONFLICT (lower(username)) DO NOTHING").bind(username).bind(NO_PASSWORD).execute(&mut *tx).await?;
     let (id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE lower(username) = lower($1)").bind(username).fetch_one(&mut *tx).await?;
-    sqlx::query("INSERT INTO teams (id, password_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(team_id).bind(NO_PASSWORD).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'leader') ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'leader'").bind(team_id).bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn create_team(db: &SqlitePool, team_id: &str) -> sqlx::Result<()> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("INSERT INTO teams (id, password_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(team_id).bind(NO_PASSWORD).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO strategies (team_id, version, plan) VALUES ($1, 0, '{}') ON CONFLICT DO NOTHING").bind(team_id).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
+/// The account of the PC `pc`, created or renamed as needed, in the team. A name known from
+/// another PC is the same driver, who changed PC.
+async fn enroll(db: &SqlitePool, team_id: &str, pc: &str, name: &str, role: TeamRole) -> sqlx::Result<i64> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let other: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE lower(username) = lower($1) AND pc IS NOT $2").bind(name).bind(pc).fetch_optional(&mut *tx).await?;
+    if let Some(other) = other {
+        sqlx::query("UPDATE users SET pc = NULL WHERE pc = $1").bind(pc).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET pc = $1 WHERE id = $2").bind(pc).bind(other).execute(&mut *tx).await?;
+    }
+    let id: i64 = sqlx::query_scalar("INSERT INTO users (username, password_hash, pc) VALUES ($1, $2, $3) ON CONFLICT (pc) DO UPDATE SET username = excluded.username RETURNING id").bind(name).bind(NO_PASSWORD).bind(pc).fetch_one(&mut *tx).await?;
+    sqlx::query("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT (team_id, user_id) DO UPDATE SET role = excluded.role").bind(team_id).bind(id).bind(crate::teams::role_str(role)).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -106,8 +153,47 @@ impl Embedded {
         self.state.db.close().await;
     }
 
+    /// The way in for the other PCs of the team. It works as long as this server runs.
+    pub fn members(&self) -> Members {
+        Members { state: self.state.clone(), team_id: self.team_id.clone() }
+    }
+
     /// A read-only way in, for friends. It works as long as this server runs.
     pub async fn door(&self, since: Since, show_setup: Arc<AtomicBool>) -> anyhow::Result<Door> {
         guest::door(&self.state, self.user_id, &self.username, &self.team_id, since, show_setup).await
+    }
+}
+
+/// Lets the PCs of a team in; the app serves it inside its encrypted links.
+#[derive(Clone)]
+pub struct Members {
+    state: AppState,
+    team_id: String,
+}
+
+impl Members {
+    /// Whoever calls has checked that the PC knows the team's code, and that no PC there has its name.
+    pub async fn enroll(&self, pc: &str, name: &str) -> sqlx::Result<Pass> {
+        let id = enroll(&self.state.db, &self.team_id, pc, name, TeamRole::Member).await?;
+        Ok(Pass { token: auth::issue(&self.state.config, id, name), username: name.into(), team_id: self.team_id.clone() })
+    }
+
+    /// The whole server, without the site: what the PCs of the team reach through their link.
+    pub fn router(&self) -> Router {
+        let c = &self.state.config;
+        let config = Config {
+            db_path: c.db_path.clone(),
+            jwt_secret: c.jwt_secret.clone(),
+            site_origin: ORIGIN.into(),
+            site_dir: None,
+            listen_addr: c.listen_addr,
+            proxy_mode: c.proxy_mode,
+            cloudflare_ranges: Vec::new(),
+            retention_days: c.retention_days,
+            hello_timeout: c.hello_timeout,
+        };
+        // The routes that limit the attempts of an address want one: every PC of the team knows its code.
+        let from = axum::Extension(axum::extract::ConnectInfo(c.listen_addr));
+        crate::router(AppState { config: Arc::new(config), ..self.state.clone() }).layer(from)
     }
 }

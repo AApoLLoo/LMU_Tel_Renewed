@@ -10,6 +10,8 @@ type Props = {
   update: { version: string } | null;
   onChanged: () => void;
   onModeChanged: () => void;
+  /** The team race has its own screen: open one, or join one. */
+  onTeam: () => void;
   onInstall: () => void;
   onChangeTeam: () => void;
   onBack: () => void;
@@ -17,6 +19,7 @@ type Props = {
 
 const MODES: { mode: Mode; label: string; help: string }[] = [
   { mode: "solo", label: "Seul", help: "Tout reste sur ce PC" },
+  { mode: "team", label: "Course en équipe", help: "Hébergée par le PC d'un pilote" },
   { mode: "online", label: "Serveur en ligne", help: "Partagé avec l'équipe" },
 ];
 
@@ -34,7 +37,7 @@ function Switch({ label, help, on, onToggle }: { label: string; help: string; on
   );
 }
 
-export default function Settings({ boot, update, onChanged, onModeChanged, onInstall, onChangeTeam, onBack }: Props) {
+export default function Settings({ boot, update, onChanged, onModeChanged, onTeam, onInstall, onChangeTeam, onBack }: Props) {
   const [recordLaps, setRecordLaps] = useState(boot.config.record_laps);
   const [debug, setDebug] = useState(boot.config.debug);
   const [switching, setSwitching] = useState(false);
@@ -54,6 +57,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onIns
     }
   }
   async function changeMode(mode: Mode) {
+    if (mode === "team") return onTeam();
     setSwitching(true);
     setError(null);
     try {
@@ -65,7 +69,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onIns
       setSwitching(false);
     }
   }
-  const solo = boot.config.mode === "solo";
+  const online = boot.config.mode === "online";
   const saved = { serverUrl: boot.config.server_url, siteUrl: boot.config.site_url };
   const toggleRecord = () => {
     setRecordLaps(!recordLaps);
@@ -106,7 +110,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onIns
             <Switch label="Journal détaillé" help="À activer si on te le demande pour un bug" on={debug} onToggle={toggleDebug} />
           </div>
         </section>
-        {!solo && <section>
+        {online && <section>
           <h3 className="mb-2 ml-1 text-xs text-fg-3">Équipe</h3>
           <button onClick={onChangeTeam} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-[14px] border border-line bg-ink-card px-4 text-left hover:bg-ink-raised">
             <span className="flex-1">{boot.team?.[1] ?? "Aucune"}</span>
@@ -114,7 +118,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onIns
             <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
           </button>
         </section>}
-        {!solo && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ recordLaps, debug, serverUrl, siteUrl }, () => {})} />}
+        {online && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ recordLaps, debug, serverUrl, siteUrl }, () => {})} />}
         {error && (
           <p role="alert" className="rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs">
             {error}

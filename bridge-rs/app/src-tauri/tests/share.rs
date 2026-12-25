@@ -2,7 +2,7 @@
 
 use axum::Router;
 use fbt_bridge_lib::log::LogSink;
-use fbt_bridge_lib::share::{Invite, LinkState, Share, ShareConfig, ShareState};
+use fbt_bridge_lib::share::{Invite, Kind, LinkState, Share, ShareConfig, ShareState};
 use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
 use fbt_server::guest::Since;
 use protocol::{LapSample, LapUpload};
@@ -22,7 +22,7 @@ struct Pc {
 async fn solo(dir: &Path) -> Embedded {
     std::fs::create_dir_all(dir.join("site")).unwrap();
     std::fs::write(dir.join("site/index.html"), "<p>le site</p>").unwrap();
-    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
+    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into(), host: None }).await.unwrap()
 }
 
 /// `name`'s app, with one lap recorded in `LAST` on both PCs: same session name, other data.
@@ -174,11 +174,11 @@ async fn others_stay_when_the_first_leaves() {
 async fn bad_codes_are_refused() {
     let max = pc("Max").await;
     let i = max.share.invite();
-    let code = i.encode();
-    let back = Invite::decode(&format!("  {code}\n")).unwrap();
+    let code = i.encode(Kind::Share);
+    let back = Invite::decode(&format!("  {code}\n"), Kind::Share).unwrap();
     assert_eq!((back.addr.id, back.secret), (i.addr.id, i.secret));
     for bad in ["", "bonjour", "NMFS-", &code[..30], &code.replacen("NMFS-", "", 1), "NMFS-é"] {
-        assert!(Invite::decode(bad).is_err(), "{bad}");
+        assert!(Invite::decode(bad, Kind::Share).is_err(), "{bad}");
     }
     let own = max.share.join(i).await.unwrap_err();
     assert!(own.contains("propre code"), "{own}");
@@ -193,7 +193,7 @@ async fn a_pasted_code_links_directly() {
     let code = max.share.state().borrow().code.clone();
     println!("code of {} characters", code.len());
     let t = std::time::Instant::now();
-    lea.share.join(Invite::decode(&code).unwrap()).await.unwrap();
+    lea.share.join(Invite::decode(&code, Kind::Share).unwrap()).await.unwrap();
     println!("linked in {:?}", t.elapsed());
     let s = lea.until("a time of travel", |s| s.peers.iter().any(|p| p.link == LinkState::Direct && p.rtt_ms.is_some())).await;
     println!("direct, {:?} ms", s.peers[0].rtt_ms);

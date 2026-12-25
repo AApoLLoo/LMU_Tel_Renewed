@@ -7,7 +7,7 @@ import App from "./App";
 const online: BootState = {
   logged_in: true,
   team: ["fbt", "FBT 24h"],
-  config: { mode: "online", team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max" },
+  config: { mode: "online", team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
   solo: { kind: "off" },
   version: "0.1.0",
 };
@@ -179,7 +179,7 @@ it("share_tab_is_for_the_solo_mode", async () => {
 });
 
 it("keeps_the_name_given_for_a_share", async () => {
-  boot = { ...solo, config: { ...solo.config, share_name: "" } };
+  boot = { ...solo, config: { ...solo.config, share_name: "", hosting: false } };
   const none = { state: null, show_setup: false, offered: [], my_setups: [], viewing: null };
   invokeMock.mockImplementation((cmd: string, args?: { name: string }) => {
     if (cmd === "share_start") boot = { ...boot, config: { ...boot.config, share_name: args!.name } };
@@ -201,4 +201,37 @@ it("no_share_tab_online", async () => {
   await screen.findByRole("button", { name: "Bridge" });
   await click("Bridge");
   expect(screen.queryByRole("button", { name: "Partage" })).toBeNull();
+});
+
+it("a_race_opens_from_the_settings_and_has_its_tab", async () => {
+  boot = solo;
+  let link: unknown = null;
+  invokeMock.mockImplementation((cmd: string) => {
+    if (cmd === "team_open") {
+      boot = { ...solo, team: ["equipe", "Course en équipe"], config: { ...solo.config, mode: "team", hosting: true } };
+      link = { hosting: true, code: "", pcs: [], problem: null };
+    }
+    return Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_team" ? { state: link, last_host: null } : null);
+  });
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await click("Bridge");
+  await click("Réglages");
+  await act(async () => fireEvent.click(screen.getByRole("radio", { name: /Course en équipe/ })));
+  expect(invokeMock).not.toHaveBeenCalledWith("set_mode", expect.anything());
+  await click("Ouvrir une course sur ce PC");
+  expect(screen.getByRole("button", { name: "Équipe" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Partage" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Se déconnecter" })).toBeNull();
+  // The code comes once the rendezvous answers.
+  await act(async () => emit("team", { hosting: true, code: "EQUIPE-abc", pcs: [], problem: null }));
+  expect(screen.getByLabelText<HTMLInputElement>("Code de l'équipe").value).toBe("EQUIPE-abc");
+});
+
+it("a_race_that_does_not_start_leads_back_to_solo", async () => {
+  boot = { ...failed, config: { ...failed.config, mode: "team" } };
+  render(<App />);
+  await screen.findByRole("button", { name: "Revenir au mode Seul" });
+  await click("Revenir au mode Seul");
+  expect(invokeMock).toHaveBeenCalledWith("set_mode", { mode: "solo" });
 });

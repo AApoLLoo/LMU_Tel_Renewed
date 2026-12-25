@@ -7,14 +7,14 @@ import Settings from "./Settings";
 const boot: BootState = {
   logged_in: true,
   team: ["fbt", "FBT #24"],
-  config: { mode: "online", team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s", share_name: "" },
+  config: { mode: "online", team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s", share_name: "", hosting: false },
   solo: { kind: "off" },
   version: "0.4.2",
 };
 
 function setup() {
   const onChanged = vi.fn();
-  render(<Settings boot={boot} update={null} onChanged={onChanged} onModeChanged={() => {}} onInstall={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
+  render(<Settings boot={boot} update={null} onChanged={onChanged} onModeChanged={() => {}} onTeam={() => {}} onInstall={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
   return { onChanged };
 }
 

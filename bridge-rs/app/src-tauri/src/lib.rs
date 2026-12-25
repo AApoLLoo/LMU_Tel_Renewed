@@ -16,6 +16,8 @@ pub mod share;
 pub mod setups;
 pub mod shell;
 pub mod solo;
+pub mod team;
+pub mod team_keys;
 pub mod track;
 
 use auth_store::KeyringStore;
@@ -39,7 +41,7 @@ fn show_main(app: &AppHandle) {
 }
 
 pub fn run() {
-    let (core, config_error) = Core::load(data_dir(), Arc::new(KeyringStore::new("fbt-bridge")));
+    let (core, config_error) = Core::load(data_dir(), Arc::new(KeyringStore::new("fbt-bridge")), Arc::new(KeyringStore::new("fbt-bridge-equipe")));
     tauri::Builder::default()
         // Must be first: a second launch only brings the running one forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
@@ -62,7 +64,12 @@ pub fn run() {
             commands::get_share,
             commands::share_options,
             commands::share_view,
-            commands::share_save_setup
+            commands::share_save_setup,
+            commands::team_open,
+            commands::team_join,
+            commands::team_leave,
+            commands::team_new_code,
+            commands::get_team
         ])
         .setup(move |app| {
             shell::build_window(app)?;
@@ -91,7 +98,10 @@ pub fn run() {
             let _ = tracing::subscriber::set_global_default(log::server_errors(commands::app_log(&handle)));
             // Before the page can ask for the boot state.
             tauri::async_runtime::block_on(async {
-                handle.state::<AppState>().core.lock().await.open_space(&commands::site_dir(&handle)).await;
+                let state = handle.state::<AppState>();
+                let mut core = state.core.lock().await;
+                core.log = commands::app_log(&handle);
+                core.open_space(&commands::site_dir(&handle)).await;
             });
             tauri::async_runtime::spawn(async move {
                 if let Some(e) = config_error {
@@ -99,6 +109,7 @@ pub fn run() {
                 }
                 let state = handle.state::<AppState>();
                 let core = state.core.lock().await;
+                commands::follow_race(&handle, &core);
                 commands::restart_engine(&handle, &core);
                 shell::open_site(&handle, &core);
                 drop(core);

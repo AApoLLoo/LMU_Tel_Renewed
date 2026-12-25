@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 fn load(dir: &Path) -> (Core, Arc<MemoryStore>) {
     let tokens = Arc::new(MemoryStore::default());
-    let (core, err) = Core::load(dir.to_path_buf(), tokens.clone());
+    let (core, err) = Core::load(dir.to_path_buf(), tokens.clone(), Arc::new(MemoryStore::default()));
     assert_eq!(err, None);
     (core, tokens)
 }
