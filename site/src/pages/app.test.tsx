@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { AuthProvider } from '../api/auth'
 import { AppRoutes } from '../App'
@@ -167,4 +167,28 @@ test('demo_runs_without_account', async () => {
   expect(await screen.findByText(/Demo Circuit/)).toBeTruthy()
   expect(screen.getAllByText(/demo-martin/).length).toBeGreaterThan(0)
   expect(calls.filter((c) => c.auth !== null)).toEqual([])
+})
+
+test('solo_hides_teams_and_members_links', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  server({
+    'GET /api/my-lineups': [200, [{ id: 'seul', myRole: 'leader' }]],
+    'GET /api/teams/seul/members': [200, [{ username: 'pilote', role: 'leader' }]],
+  })
+  renderApp('/equipe/seul')
+  // Online, the leader has both links.
+  expect(await screen.findByRole('link', { name: 'Membres' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Équipes' })).toBeTruthy()
+  cleanup()
+
+  localStorage.setItem('fbt.solo', '1')
+  const calls = server({
+    'GET /api/my-lineups': [200, [{ id: 'seul', myRole: 'leader' }]],
+    'GET /api/teams/seul/members': [200, [{ username: 'pilote', role: 'leader' }]],
+  })
+  renderApp('/equipe/seul')
+  await waitFor(() => expect(calls.some((c) => c.url.endsWith('/api/teams/seul/members'))).toBe(true))
+  await act(async () => {})
+  expect(screen.queryByRole('link', { name: 'Membres' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Équipes' })).toBeNull()
 })

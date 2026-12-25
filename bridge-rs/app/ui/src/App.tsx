@@ -9,9 +9,10 @@ import Login from "./screens/Login";
 import Logs, { MAX_LINES } from "./screens/Logs";
 import Race from "./screens/Race";
 import Settings from "./screens/Settings";
+import SoloError from "./screens/SoloError";
 import TeamPicker from "./screens/TeamPicker";
 
-type Screen = "loading" | "login" | "teams" | "race" | "logs" | "settings";
+type Screen = "loading" | "solo_error" | "login" | "teams" | "race" | "logs" | "settings";
 
 const EMPTY_UI: UiState = {
   game: "not_running",
@@ -33,7 +34,7 @@ const EMPTY_UI: UiState = {
   last_packet_age_ms: null,
 };
 
-const screenFor = (b: BootState): Screen => (!b.logged_in ? "login" : b.team ? "race" : "teams");
+const screenFor = (b: BootState): Screen => (b.solo.kind === "failed" ? "solo_error" : !b.logged_in ? "login" : b.team ? "race" : "teams");
 
 export default function App() {
   const [boot, setBoot] = useState<BootState | null>(null);
@@ -58,12 +59,13 @@ export default function App() {
       on<null>("auth-expired", () => {
         setUi(EMPTY_UI);
         setUnfolded(false);
-        setScreen("login");
+        refresh();
       }),
     ];
     return () => offs.forEach((off) => off());
   }, [refresh]);
 
+  const solo = boot?.config.mode === "solo";
   const inRace = screen === "race" || screen === "logs";
   // Signing in and choosing a team need the full column; after that the user folds it at will.
   const foldable = inRace || screen === "settings";
@@ -79,6 +81,11 @@ export default function App() {
       setUpdate((u) => u && { ...u, error: errorText(e) });
       setUnfolded(true);
     }
+  }
+
+  async function modeChanged() {
+    setUi(EMPTY_UI);
+    await refresh();
   }
 
   async function logout() {
@@ -98,7 +105,7 @@ export default function App() {
         {inRace && boot?.team ? (
           <>
             <h1 className="truncate text-[15px] font-semibold italic">{boot.team[1]}</h1>
-            {boot.config.username && <span className="truncate text-fg-3">{boot.config.username}</span>}
+            {!solo && boot.config.username && <span className="truncate text-fg-3">{boot.config.username}</span>}
           </>
         ) : (
           <h1 className="text-[15px] font-semibold italic">FBT Bridge</h1>
@@ -115,9 +122,11 @@ export default function App() {
               <button className="icon-btn" aria-label="Réglages" title="Réglages" onClick={() => setScreen("settings")}>
                 <SettingsIcon size={16} strokeWidth={1.5} aria-hidden />
               </button>
-              <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={logout}>
-                <LogOut size={16} strokeWidth={1.5} aria-hidden />
-              </button>
+              {!solo && (
+                <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={logout}>
+                  <LogOut size={16} strokeWidth={1.5} aria-hidden />
+                </button>
+              )}
             </>
           )}
           {foldable && (
@@ -134,7 +143,8 @@ export default function App() {
       )}
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {screen === "loading" && <p className="p-6 text-fg-3">Démarrage…</p>}
-        {screen === "login" && <Login onLoggedIn={() => refresh()} />}
+        {boot?.solo.kind === "failed" && screen === "solo_error" && <SoloError message={boot.solo.message} onChanged={modeChanged} />}
+        {screen === "login" && <Login onLoggedIn={() => refresh()} onSolo={modeChanged} />}
         {screen === "teams" && <TeamPicker
             onChosen={() => {
               setUnfolded(false);
@@ -146,7 +156,7 @@ export default function App() {
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
         {screen === "settings" && boot && (
-          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
+          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}
       </main>
       {inRace && (

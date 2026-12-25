@@ -7,13 +7,14 @@ import Settings from "./Settings";
 const boot: BootState = {
   logged_in: true,
   team: ["fbt", "FBT #24"],
-  config: { team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s" },
+  config: { mode: "online", team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s" },
+  solo: { kind: "off" },
   version: "0.4.2",
 };
 
 function setup() {
   const onChanged = vi.fn();
-  render(<Settings boot={boot} update={null} onChanged={onChanged} onInstall={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
+  render(<Settings boot={boot} update={null} onChanged={onChanged} onModeChanged={() => {}} onInstall={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
   return { onChanged };
 }
 
@@ -34,6 +35,17 @@ it("toggle_reverts_on_error", async () => {
   fireEvent.click(sw);
   expect(await screen.findByText("Écriture impossible")).toBeTruthy();
   expect(sw.getAttribute("aria-checked")).toBe("false");
+});
+
+it("mode_error_is_shown_and_choice_reverts", async () => {
+  invokeMock.mockRejectedValueOnce("Reviens au garage avant de changer de mode");
+  setup();
+  const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
+  expect(radio(/Serveur en ligne/).checked).toBe(true);
+  await act(async () => fireEvent.click(radio(/Seul/)));
+  expect(invokeMock).toHaveBeenCalledWith("set_mode", { mode: "solo" });
+  expect(await screen.findByText("Reviens au garage avant de changer de mode")).toBeTruthy();
+  expect(radio(/Serveur en ligne/).checked).toBe(true);
 });
 
 it("server_url_needs_apply", async () => {

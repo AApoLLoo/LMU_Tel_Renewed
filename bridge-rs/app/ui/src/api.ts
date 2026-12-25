@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { BootState } from "./bindings/BootState";
 import type { Lineup } from "./bindings/Lineup";
+import type { Mode } from "./bindings/Mode";
 
 export const api = {
   bootState: () => invoke<BootState>("get_boot_state"),
@@ -11,6 +12,8 @@ export const api = {
   chooseTeam: (teamId: string, label: string) => invoke<void>("choose_team", { teamId, label }),
   setOptions: (recordLaps: boolean, debug: boolean, serverUrl: string, siteUrl: string) =>
     invoke<void>("set_options", { recordLaps, debug, serverUrl, siteUrl }),
+  setMode: (mode: Mode) => invoke<void>("set_mode", { mode }),
+  retrySolo: () => invoke<void>("retry_solo"),
   setPanel: (open: boolean) => invoke<void>("set_panel", { open }),
   reloadSite: () => invoke<void>("reload_site"),
   installUpdate: () => invoke<void>("install_update"),

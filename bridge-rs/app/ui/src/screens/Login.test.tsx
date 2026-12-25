@@ -7,7 +7,7 @@ beforeEach(() => invokeMock.mockReset());
 
 it("shows the server error and clears the password", async () => {
   invokeMock.mockRejectedValueOnce("Mauvais mot de passe");
-  render(<Login onLoggedIn={() => {}} />);
+  render(<Login onLoggedIn={() => {}} onSolo={() => {}} />);
   fireEvent.change(screen.getByLabelText("Pseudo"), { target: { value: "Max" } });
   const pw = screen.getByLabelText("Mot de passe") as HTMLInputElement;
   fireEvent.change(pw, { target: { value: "secret" } });

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, errorText } from "../api";
 
-export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
+export default function Login({ onLoggedIn, onSolo }: { onLoggedIn: () => void; onSolo: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +18,19 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
       setError(errorText(err));
     } finally {
       setPassword("");
+      setBusy(false);
+    }
+  }
+
+  async function goSolo() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setMode("solo");
+      onSolo();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
       setBusy(false);
     }
   }
@@ -47,6 +60,9 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
         )}
         <button type="submit" className="btn-primary" disabled={busy}>
           {busy ? "Connexion…" : "Se connecter"}
+        </button>
+        <button type="button" className="btn h-10" disabled={busy} onClick={goSolo}>
+          Utiliser l'appli seul, sans compte
         </button>
       </div>
       <p className="mt-auto text-xs text-fg-3">Pas de compte ? Crée-le sur le site, à côté.</p>

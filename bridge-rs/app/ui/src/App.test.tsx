@@ -1,20 +1,24 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { emit, invokeMock, uiState } from "./test-utils";
+import type { BootState } from "./bindings/BootState";
 import App from "./App";
 
+const online: BootState = {
+  logged_in: true,
+  team: ["fbt", "FBT 24h"],
+  config: { mode: "online", team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max" },
+  solo: { kind: "off" },
+  version: "0.1.0",
+};
+const solo: BootState = { ...online, team: ["seul", "Seul"], config: { ...online.config, mode: "solo" }, solo: { kind: "ready" } };
+const failed: BootState = { ...solo, logged_in: false, team: null, solo: { kind: "failed", message: "Impossible d'ouvrir tes données sur ce PC : fbt.db" } };
+
+let boot: BootState;
 beforeEach(() => {
+  boot = online;
   invokeMock.mockReset();
-  invokeMock.mockImplementation((cmd: string) => {
-    if (cmd === "get_boot_state")
-      return Promise.resolve({
-        logged_in: true,
-        team: ["fbt", "FBT 24h"],
-        config: { team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max" },
-        version: "0.1.0",
-      });
-    return Promise.resolve(null);
-  });
+  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : null));
 });
 
 const lastPanel = () => invokeMock.mock.calls.filter(([cmd]) => cmd === "set_panel").at(-1)?.[1];
@@ -45,9 +49,76 @@ it("reloads_the_site", async () => {
   expect(invokeMock).toHaveBeenCalledWith("reload_site");
 });
 
+it("solo_opens_without_login", async () => {
+  boot = solo;
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  expect(lastPanel()).toEqual({ open: false });
+});
+
+it("solo_hides_team_and_logout", async () => {
+  boot = solo;
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await click("Bridge");
+  expect(screen.queryByRole("button", { name: "Se déconnecter" })).toBeNull();
+  expect(screen.queryByText("Max")).toBeNull();
+  await click("Réglages");
+  expect(screen.queryByText("Équipe")).toBeNull();
+  expect(screen.queryByLabelText("Adresse du serveur")).toBeNull();
+});
+
+it("online_without_token_shows_login", async () => {
+  boot = { ...online, logged_in: false };
+  render(<App />);
+  await screen.findByRole("button", { name: "Se connecter" });
+  boot = solo;
+  await click("Utiliser l'appli seul, sans compte");
+  expect(invokeMock).toHaveBeenCalledWith("set_mode", { mode: "solo" });
+  expect(await screen.findByRole("button", { name: "Bridge" })).toBeTruthy();
+});
+
+it("switching_to_online_without_account_asks_to_sign_in", async () => {
+  boot = solo;
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await click("Bridge");
+  await click("Réglages");
+  boot = { ...online, logged_in: false };
+  await act(async () => fireEvent.click(screen.getByRole("radio", { name: /Serveur en ligne/ })));
+  expect(invokeMock).toHaveBeenCalledWith("set_mode", { mode: "online" });
+  expect(await screen.findByRole("button", { name: "Se connecter" })).toBeTruthy();
+});
+
+it("solo_error_is_shown", async () => {
+  boot = failed;
+  render(<App />);
+  expect(await screen.findByText(/Impossible d'ouvrir tes données/)).toBeTruthy();
+  expect(lastPanel()).toEqual({ open: true });
+  await click("Réessayer");
+  expect(invokeMock).toHaveBeenCalledWith("retry_solo");
+  expect(screen.getByText(/Impossible d'ouvrir tes données/)).toBeTruthy();
+  await click("Passer au serveur en ligne");
+  expect(invokeMock).toHaveBeenCalledWith("set_mode", { mode: "online" });
+  boot = solo;
+  await click("Réessayer");
+  expect(await screen.findByRole("button", { name: "Bridge" })).toBeTruthy();
+});
+
+it("expired_solo_session_offers_to_retry", async () => {
+  boot = solo;
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  boot = failed;
+  await act(async () => emit("auth-expired", null));
+  expect(await screen.findByRole("button", { name: "Réessayer" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Se connecter" })).toBeNull();
+});
+
 it("opens_the_column_when_the_session_expires", async () => {
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });
+  boot = { ...online, logged_in: false };
   await act(async () => emit("auth-expired", null));
   expect(await screen.findByRole("button", { name: "Se connecter" })).toBeTruthy();
   expect(lastPanel()).toEqual({ open: true });
@@ -59,6 +130,7 @@ it("goes back to the login screen when the session expires", async () => {
   await screen.findByRole("button", { name: "Bridge" });
   await click("Bridge");
   expect(await screen.findByText(/FBT 24h/)).toBeTruthy();
+  boot = { ...online, logged_in: false };
   await act(async () => emit("auth-expired", null));
   expect(await screen.findByRole("button", { name: "Se connecter" })).toBeTruthy();
 });
