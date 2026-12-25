@@ -1,22 +1,35 @@
-//! Direct links between all the PCs of a team. Each one calls and answers; inside a link, both ends
-//! can ask the other for something.
+//! Direct links between all the PCs of a group. Each one calls and answers; inside a link, both
+//! ends can ask the other for something.
 
-use super::Says;
+use super::{CONNECT_WAIT, DIRECT_WAIT, HELLO_LIMIT, INDIRECT_MAX, Invite, LinkState, NOT_DIRECT, TICK, clean_name, closed_with, http, is_direct, wait_direct};
 use crate::log::{Level, LogSink};
-use crate::share::{CONNECT_WAIT, DIRECT_WAIT, HELLO_LIMIT, INDIRECT_MAX, LinkState, NOT_DIRECT, RETRY, TICK, clean_name, closed_with, http, is_direct, wait_direct};
 use axum::Router;
-use nmfs_server::replica::{PcInfo, Peers, Reply};
 use iroh::endpoint::{Connection, VarInt, default_relay_mode, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
-/// Changes when two versions of the app no longer understand each other.
-const ALPN: &[u8] = b"nmfs/equipe/2";
+/// What a group of PCs is linked for.
+pub(crate) struct Net {
+    /// Changes when two versions of the app no longer understand each other.
+    pub alpn: &'static [u8],
+    /// Where each PC says, once a second, what it sees.
+    pub state: &'static str,
+    /// Before its lines in the log.
+    pub label: &'static str,
+    /// To the driver, when the PC of the code does not answer.
+    pub away: &'static str,
+    /// Before calling again a PC that does not answer.
+    pub retry: Duration,
+    /// PCs at most, this one included.
+    pub max: usize,
+}
+
 /// A PC that says nothing for this long is not counted on…
 const SILENT: Duration = Duration::from_secs(4);
 /// …and for this long, its link is dead: another one is needed.
@@ -24,10 +37,10 @@ const DEAD: Duration = Duration::from_secs(10);
 /// Before calling again a PC that refused the code.
 const REFUSED: Duration = Duration::from_secs(60);
 const SAYS_LIMIT: usize = 256 * 1024;
-const RAFT_LIMIT: usize = 16 * 1024 * 1024;
 
 // Why a link was closed, told to the other end. 0 is an app that quits.
 const BAD_CODE: u32 = 1;
+const FULL: u32 = 2;
 const INDIRECT: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
@@ -43,27 +56,21 @@ struct Welcome {
 
 /// Why a PC could not be linked.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Refusal {
+pub(crate) enum Refusal {
     /// Trying again may work.
     Away,
     NotDirect,
     BadCode,
+    Full,
 }
 
 impl Refusal {
     fn closed(conn: &Connection) -> Refusal {
         match closed_with(conn) {
             Some(BAD_CODE) => Refusal::BadCode,
+            Some(FULL) => Refusal::Full,
             Some(INDIRECT) => Refusal::NotDirect,
             _ => Refusal::Away,
-        }
-    }
-
-    pub fn text(self) -> &'static str {
-        match self {
-            Refusal::Away => "Ce PC ne répond pas : vérifie que la course y est ouverte",
-            Refusal::NotDirect => NOT_DIRECT,
-            Refusal::BadCode => "Ce code n'est plus bon : demande le code actuel",
         }
     }
 }
@@ -73,21 +80,21 @@ struct Line {
     bad_since: Option<Instant>,
 }
 
-struct Peer {
+struct Peer<S> {
     name: String,
     addr: EndpointAddr,
     /// Both ends may call at the same time: the last link is used.
     lines: Vec<Line>,
     rtt_ms: Option<u32>,
     heard: Instant,
-    says: Option<Says>,
+    says: Option<S>,
     calling: bool,
     next_call: Instant,
     refused: Option<Refusal>,
 }
 
-impl Peer {
-    fn new(addr: EndpointAddr) -> Peer {
+impl<S> Peer<S> {
+    fn new(addr: EndpointAddr) -> Peer<S> {
         let now = Instant::now();
         Peer { name: String::new(), addr, lines: Vec::new(), rtt_ms: None, heard: now, says: None, calling: false, next_call: now, refused: None }
     }
@@ -103,25 +110,27 @@ impl Peer {
 
 /// A PC as the others see it at the moment.
 #[derive(Clone)]
-pub(super) struct Seen {
+pub(crate) struct Seen<S> {
     pub id: EndpointId,
     pub name: String,
     pub link: LinkState,
     pub rtt_ms: Option<u32>,
     /// It answers. What it said last.
-    pub says: Option<Says>,
+    pub says: Option<S>,
 }
 
 /// What a PC answers inside a link with another one.
 type Routes = Box<dyn Fn(EndpointId) -> Router + Send + Sync>;
 
-pub(super) struct Mesh {
+/// `S` is what each PC says once a second.
+pub(crate) struct Mesh<S> {
+    net: Net,
     endpoint: Endpoint,
     secret: Mutex<[u8; 16]>,
     name: String,
     rendezvous: bool,
     log: LogSink,
-    peers: Mutex<BTreeMap<EndpointId, Peer>>,
+    peers: Mutex<BTreeMap<EndpointId, Peer<S>>>,
     routes: OnceLock<Routes>,
     tasks: Mutex<JoinSet<()>>,
     /// Something changed about a PC.
@@ -132,12 +141,12 @@ fn close(conn: &Connection, code: u32) {
     conn.close(VarInt::from_u32(code), b"");
 }
 
-impl Mesh {
-    pub async fn new(key: &[u8; 32], secret: [u8; 16], name: String, rendezvous: bool, log: LogSink) -> Result<Arc<Mesh>, String> {
+impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
+    pub async fn new(net: Net, key: &[u8; 32], secret: [u8; 16], name: String, rendezvous: bool, log: LogSink) -> Result<Arc<Self>, String> {
         let relay = if rendezvous { default_relay_mode() } else { RelayMode::Disabled };
-        let endpoint = Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(key)).relay_mode(relay).alpns(vec![ALPN.to_vec()]);
-        let endpoint = endpoint.bind().await.map_err(|e| format!("Course en équipe impossible : {e}"))?;
-        Ok(Arc::new(Mesh { endpoint, secret: Mutex::new(secret), name, rendezvous, log, peers: Mutex::default(), routes: OnceLock::new(), tasks: Mutex::default(), news: Notify::new() }))
+        let endpoint = Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(key)).relay_mode(relay).alpns(vec![net.alpn.to_vec()]);
+        let endpoint = endpoint.bind().await.map_err(|e| format!("Liaison impossible : {e}"))?;
+        Ok(Arc::new(Mesh { net, endpoint, secret: Mutex::new(secret), name, rendezvous, log, peers: Mutex::default(), routes: OnceLock::new(), tasks: Mutex::default(), news: Notify::new() }))
     }
 
     /// Answers the other PCs from now on.
@@ -151,8 +160,8 @@ impl Mesh {
     }
 
     /// Where this PC can be called, and the secret to say then.
-    pub fn invite(&self) -> crate::share::Invite {
-        crate::share::Invite { addr: self.endpoint.addr(), secret: *self.secret.lock().unwrap() }
+    pub fn invite(&self) -> Invite {
+        Invite { addr: self.endpoint.addr(), secret: *self.secret.lock().unwrap() }
     }
 
     /// Whether the other PCs can find this one.
@@ -165,9 +174,9 @@ impl Mesh {
         if self.rendezvous { String::new() } else { serde_json::to_string(&self.endpoint.addr()).expect("address serializes") }
     }
 
-    /// Where to call a PC of the race.
-    pub fn addr_of(&self, pc: &PcInfo) -> Option<EndpointAddr> {
-        if self.rendezvous { Some(self.everywhere(EndpointAddr::new(pc.pc.parse().ok()?))) } else { serde_json::from_str(&pc.addr).ok() }
+    /// Where to call the PC `id`, whose plain address is `addr`.
+    pub fn addr_of(&self, id: &str, addr: &str) -> Option<EndpointAddr> {
+        if self.rendezvous { Some(self.everywhere(EndpointAddr::new(id.parse().ok()?))) } else { serde_json::from_str(addr).ok() }
     }
 
     /// By every rendezvous: a PC may have moved to another one since its address was given.
@@ -217,7 +226,7 @@ impl Mesh {
         let r = self.reach(&addr).await;
         if let Some(p) = self.peers.lock().unwrap().get_mut(&addr.id) {
             p.calling = false;
-            p.next_call = Instant::now() + if matches!(r, Err(Refusal::BadCode)) { REFUSED } else { RETRY };
+            p.next_call = Instant::now() + if matches!(r, Err(Refusal::BadCode | Refusal::Full)) { REFUSED } else { self.net.retry };
             p.refused = r.as_ref().err().copied();
         }
         match r {
@@ -227,7 +236,7 @@ impl Mesh {
     }
 
     async fn reach(&self, addr: &EndpointAddr) -> Result<(Connection, String), Refusal> {
-        let Ok(Ok(conn)) = tokio::time::timeout(CONNECT_WAIT, self.endpoint.connect(addr.clone(), ALPN)).await else { return Err(Refusal::Away) };
+        let Ok(Ok(conn)) = tokio::time::timeout(CONNECT_WAIT, self.endpoint.connect(addr.clone(), self.net.alpn)).await else { return Err(Refusal::Away) };
         if !wait_direct(&conn).await {
             close(&conn, INDIRECT);
             return Err(Refusal::NotDirect);
@@ -275,11 +284,20 @@ impl Mesh {
         if hello.secret != *self.secret.lock().unwrap() {
             return Err(BAD_CODE);
         }
+        if self.is_full_for(conn.remote_id()) {
+            return Err(FULL);
+        }
         let welcome = serde_json::to_vec(&Welcome { name: self.name.clone() }).expect("welcome serializes");
         if send.write_all(&welcome).await.is_ok() {
             let _ = send.finish();
         }
         Ok(hello.name)
+    }
+
+    /// A PC already known always comes back.
+    fn is_full_for(&self, id: EndpointId) -> bool {
+        let peers = self.peers.lock().unwrap();
+        !peers.contains_key(&id) && peers.len() + 1 >= self.net.max
     }
 
     fn add(self: &Arc<Self>, conn: Connection, name: &str) {
@@ -293,7 +311,7 @@ impl Mesh {
             let mut peers = self.peers.lock().unwrap();
             let p = peers.entry(id).or_insert_with(|| Peer::new(EndpointAddr::new(id)));
             if p.conn().is_none() {
-                self.log.log(Level::Info, format!("Équipe : relié à {name}"));
+                self.log.log(Level::Info, format!("{} : relié à {name}", self.net.label));
             }
             (p.name, p.heard, p.refused) = (name, Instant::now(), None);
             p.rtt_ms = is_direct(&conn).map(|d| d.as_millis() as u32);
@@ -321,17 +339,17 @@ impl Mesh {
             if Refusal::closed(conn) == Refusal::BadCode {
                 (p.refused, p.next_call) = (Some(Refusal::BadCode), Instant::now() + REFUSED);
             }
-            self.log.log(Level::Info, format!("Équipe : liaison coupée avec {}", p.name));
+            self.log.log(Level::Info, format!("{} : liaison coupée avec {}", self.net.label, p.name));
         }
         self.news.notify_waiters();
     }
 
-    /// Asks a PC each second what it sees of the race.
+    /// Asks a PC each second what it sees.
     async fn listen(self: Arc<Self>, conn: Connection) {
         while conn.close_reason().is_none() {
-            let state = tokio::time::timeout(TICK * 2, http::get(&conn, "/race/state", "", SAYS_LIMIT)).await;
+            let state = tokio::time::timeout(TICK * 2, http::get(&conn, self.net.state, "", SAYS_LIMIT)).await;
             if let Ok(Ok(bytes)) = state
-                && let Ok(says) = serde_json::from_slice::<Says>(&bytes)
+                && let Ok(says) = serde_json::from_slice::<S>(&bytes)
                 && let Some(p) = self.peers.lock().unwrap().get_mut(&conn.remote_id())
             {
                 (p.says, p.heard) = (Some(says), Instant::now());
@@ -346,9 +364,9 @@ impl Mesh {
     }
 
     /// The PCs linked to this one, or that it calls.
-    pub fn seen(&self) -> Vec<Seen> {
+    pub fn seen(&self) -> Vec<Seen<S>> {
         let peers = self.peers.lock().unwrap();
-        let link = |p: &Peer| match p.refused {
+        let link = |p: &Peer<S>| match p.refused {
             _ if p.alive() => LinkState::Direct,
             Some(Refusal::NotDirect) => LinkState::NotDirect,
             _ => LinkState::Connecting,
@@ -359,6 +377,16 @@ impl Mesh {
     /// Why the last call to a PC failed.
     pub fn refused(&self, id: EndpointId) -> Option<Refusal> {
         self.peers.lock().unwrap().get(&id)?.refused
+    }
+
+    /// Said to the driver.
+    pub fn why(&self, refusal: Refusal) -> String {
+        match refusal {
+            Refusal::Away => self.net.away.into(),
+            Refusal::NotDirect => NOT_DIRECT.into(),
+            Refusal::BadCode => "Ce code n'est plus bon : demande le code actuel".into(),
+            Refusal::Full => format!("C'est complet : {} PC au plus", self.net.max),
+        }
     }
 
     /// The code given so far opens nothing more, and the linked PCs are sent away.
@@ -380,15 +408,43 @@ impl Mesh {
     }
 }
 
-/// Carries the votes and the entries of the race.
-pub(super) struct Wires(pub Weak<Mesh>);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::routing::get;
 
-impl Peers for Wires {
-    fn call(&self, to: &PcInfo, body: Vec<u8>) -> Reply {
-        let conn = to.pc.parse().ok().and_then(|id| self.0.upgrade()?.conn(id));
-        Box::pin(async move {
-            let conn = conn.ok_or(std::io::ErrorKind::NotConnected)?;
-            Ok(http::post(&conn, "/race/raft", body, RAFT_LIMIT).await.map_err(std::io::Error::other)?.to_vec())
-        })
+    async fn pc(key: u8) -> Arc<Mesh<u8>> {
+        let net = Net { alpn: b"nmfs/essai/1", state: "/state", label: "Essai", away: "absent", retry: Duration::from_millis(200), max: 2 };
+        let mesh = Mesh::new(net, &[key; 32], [7; 16], format!("PC {key}"), false, LogSink::discard()).await.unwrap();
+        mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))));
+        mesh
+    }
+
+    /// Calls `to` until this is so.
+    async fn until(mesh: &Arc<Mesh<u8>>, to: &[EndpointAddr], so: impl Fn(&Mesh<u8>) -> bool) {
+        let done = async {
+            while !so(mesh) {
+                mesh.tend(to);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), done).await.expect("in time");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_full_net_refuses_the_next_one() {
+        let (a, b, c) = (pc(1).await, pc(2).await, pc(3).await);
+        let (at, of_b) = ([a.invite().addr], [b.invite().addr]);
+        until(&b, &at, |m| m.seen().iter().any(|p| p.says == Some(1))).await;
+        until(&a, &of_b, |m| m.seen().iter().any(|p| p.says == Some(2))).await;
+        until(&c, &at, |m| m.refused(a.id()) == Some(Refusal::Full)).await;
+        assert!(a.why(Refusal::Full).contains('2'), "{}", a.why(Refusal::Full));
+        // The one it knows comes back.
+        b.stop().await;
+        let b = pc(2).await;
+        until(&b, &at, |m| m.seen().iter().any(|p| p.says == Some(1))).await;
+        for m in [a, b, c] {
+            m.stop().await;
+        }
     }
 }

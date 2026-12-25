@@ -3,7 +3,7 @@
 use nmfs_bridge_lib::config::Config;
 use nmfs_bridge_lib::engine::{Engine, EngineParams};
 use nmfs_bridge_lib::log::LogSink;
-use nmfs_bridge_lib::share::{Invite, Kind, LinkState};
+use nmfs_bridge_lib::peer::{Invite, Kind, LinkState};
 use nmfs_bridge_lib::team::{COPY_DIFFERS, Race, RaceConfig, Role, Takeover, TeamLink};
 use futures_util::{SinkExt, StreamExt};
 use lmu_reader::testing::SnapBuilder;
@@ -447,7 +447,7 @@ async fn everybody_can_read_a_race_that_is_over() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_two_codes_do_not_mix() {
+async fn the_codes_do_not_mix() {
     let pcs = Pcs::new();
     let max = pcs.max().await;
     let i = max.invite();
@@ -456,6 +456,11 @@ async fn the_two_codes_do_not_mix() {
     assert_eq!(Invite::decode(&format!(" {code}\n"), Kind::Team).unwrap().secret, i.secret);
     assert!(Invite::decode(&code, Kind::Share).unwrap_err().contains("Course en équipe"));
     assert!(Invite::decode(&i.encode(Kind::Share), Kind::Team).unwrap_err().contains("Partage"));
+    let paddock = i.encode(Kind::Paddock);
+    assert!(paddock.starts_with("PADDOCK-"));
+    assert_eq!(Invite::decode(&paddock, Kind::Paddock).unwrap().secret, i.secret);
+    assert!(Invite::decode(&paddock, Kind::Team).unwrap_err().contains("« Paddock »"));
+    assert!(Invite::decode(&code, Kind::Paddock).unwrap_err().contains("Course en équipe"));
     assert!(Invite::decode(&code[..40], Kind::Team).unwrap_err().contains("EQUIPE-"));
     let own = RaceConfig { key: [1; 32], secret: i.secret, to: Some(i.addr), ..pcs.pc(4, "Max") };
     let e = error(Race::join(own).await);

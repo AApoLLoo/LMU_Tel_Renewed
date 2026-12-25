@@ -91,7 +91,7 @@ pub fn race(way: watch::Receiver<Way>, site_dir: &Path, origin: &str, extra: Rou
 }
 
 /// What is under way at a host is cut when it is no longer the host: the page asks again.
-async fn by(mut way: watch::Receiver<Way>, mut req: Request) -> Response {
+pub(crate) async fn by(mut way: watch::Receiver<Way>, mut req: Request) -> Response {
     let no_host = || (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "La course n'a pas d'hôte pour l'instant" }))).into_response();
     let now = way.borrow_and_update().clone();
     match now {

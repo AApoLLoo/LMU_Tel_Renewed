@@ -2,7 +2,8 @@
 
 use axum::Router;
 use nmfs_bridge_lib::log::LogSink;
-use nmfs_bridge_lib::share::{Invite, Kind, LinkState, Share, ShareConfig, ShareState};
+use nmfs_bridge_lib::peer::{Invite, Kind, LinkState};
+use nmfs_bridge_lib::share::{Share, ShareConfig, ShareState};
 use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
 use nmfs_server::guest::Since;
 use protocol::{LapSample, LapUpload};

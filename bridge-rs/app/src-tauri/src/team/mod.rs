@@ -2,11 +2,10 @@
 //! of them hosts, and another takes over when it is lost. For the rest of the app, the race is a
 //! server on this PC, whoever hosts.
 
-mod mesh;
-
 use crate::log::{Level, LogSink};
-use crate::share::proxy::{self, Way};
-use crate::share::{CONNECT_WAIT, DIRECT_WAIT, Invite, Kind, LinkState, NOT_DIRECT, TICK, clean_name, http};
+use crate::peer::mesh::{self, Net, Refusal, Seen};
+use crate::peer::proxy::{self, Way};
+use crate::peer::{CONNECT_WAIT, DIRECT_WAIT, Invite, Kind, LinkState, NOT_DIRECT, RETRY, TICK, clean_name, http};
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::StatusCode;
@@ -15,17 +14,16 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use nmfs_server::race::{self, Enter, Entered, Pass, Seat, SeatConfig};
 use std::path::Path;
-use nmfs_server::replica::{History, NodeId, PcInfo, Standing, compare};
+use nmfs_server::replica::{History, NodeId, PcInfo, Peers, Reply, Standing, compare};
 use http_body_util::BodyExt;
 use iroh::endpoint::Connection;
 use iroh::{EndpointAddr, EndpointId};
-use mesh::{Mesh, Refusal, Seen, Wires};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -34,6 +32,8 @@ use tokio::time::{sleep, timeout};
 use tower::ServiceExt;
 use ts_rs::TS;
 
+const NET: Net = Net { alpn: b"nmfs/equipe/2", state: "/race/state", label: "Équipe", away: AWAY, retry: RETRY, max: usize::MAX };
+const AWAY: &str = "Ce PC ne répond pas : vérifie que la course y est ouverte";
 /// Kept from one launch to the next when free: the site's settings belong to its address.
 pub const PORT: u16 = 47801;
 const STEP: Duration = Duration::from_millis(200);
@@ -50,6 +50,7 @@ const STALLED: Duration = Duration::from_secs(10);
 const GOODBYE: Duration = Duration::from_secs(2);
 const ANSWER_LIMIT: usize = 256 * 1024;
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
+const RAFT_LIMIT: usize = 16 * 1024 * 1024;
 const NO_HOST: &str = "L'équipe n'a plus d'hôte : l'un d'eux doit d'abord repartir de sa copie";
 /// Joining would put aside data that the race has not: to ask the driver first.
 pub const COPY_DIFFERS: &str = "La copie de ce PC contient des données que cette course n'a pas";
@@ -116,6 +117,8 @@ pub struct TeamLink {
     #[ts(type = "number | null")]
     pub stopped_at: Option<i64>,
 }
+
+type Mesh = mesh::Mesh<Says>;
 
 /// What a PC tells each second to those linked to it.
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -258,7 +261,7 @@ impl Race {
         if name.is_empty() {
             return Err("Indique ton nom de pilote".into());
         }
-        let mesh = Mesh::new(&c.key, c.secret, name.clone(), c.rendezvous, c.log.clone()).await?;
+        let mesh = Mesh::new(NET, &c.key, c.secret, name.clone(), c.rendezvous, c.log.clone()).await?;
         let me = PcInfo { pc: mesh.id().to_string(), name, addr: mesh.plain_addr() };
         let to = c.to.map(|a| mesh.everywhere(a));
         let inner = Arc::new(Inner { me, dir: c.dir, mesh, seat: Mutex::default(), way: watch::Sender::default(), state: watch::Sender::default(), turn: Default::default(), to, log: c.log });
@@ -356,7 +359,7 @@ impl Race {
     pub async fn follow(&self, id: &str) -> Result<(), String> {
         let me = &self.inner;
         let mut turn = me.turn.lock().await;
-        me.enter(id.parse().map_err(|_| Refusal::Away.text())?, true).await?;
+        me.enter(id.parse().map_err(|_| AWAY)?, true).await?;
         *turn = Turn::default();
         me.step(&mut turn).await;
         Ok(())
@@ -518,7 +521,7 @@ impl Inner {
     /// even if this PC's one holds something of its own.
     async fn enter(&self, id: EndpointId, replace: bool) -> Result<(), String> {
         for _ in 0..3 {
-            let conn = self.mesh.conn(id).ok_or(Refusal::Away.text())?;
+            let conn = self.mesh.conn(id).ok_or(AWAY)?;
             let seat = self.seat();
             let history = match &seat {
                 Some(s) => s.history().await.map_err(data_error)?,
@@ -528,7 +531,7 @@ impl Inner {
             let ask = serde_json::to_vec(&ask).expect("question serializes");
             let answer = timeout(ENTER, http::post(&conn, "/race/enter", ask, ANSWER_LIMIT)).await;
             let answer = answer.ok().and_then(Result::ok).and_then(|b| serde_json::from_slice(&b).ok());
-            match answer.ok_or(Refusal::Away.text())? {
+            match answer.ok_or(AWAY)? {
                 Entered::Follow => return Ok(()),
                 Entered::No(why) => return Err(why),
                 Entered::Copy(mine) => {
@@ -567,7 +570,7 @@ impl Inner {
         let mut linked = None;
         loop {
             let news = self.mesh.news.notified();
-            self.mesh.tend_wanted(self);
+            self.mesh.tend(&self.wanted());
             let seen = self.mesh.seen();
             let race = self.seat().map(|s| s.replica.race().to_string());
             // This PC's vote may have been the one missing.
@@ -576,7 +579,7 @@ impl Inner {
             {
                 return Ok(());
             }
-            let hosts: Vec<&Seen> = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.hosting)).collect();
+            let hosts: Vec<&Seen<Says>> = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.hosting)).collect();
             if let Some(host) = hosts.iter().find(|p| Some(p.id) == to).or(hosts.first()) {
                 return self.enter(host.id, replace).await;
             }
@@ -590,11 +593,11 @@ impl Inner {
             } else {
                 let why: Vec<_> = seen.iter().filter(|p| to.is_none_or(|to| p.id == to)).map(|p| self.mesh.refused(p.id)).collect();
                 if why.is_empty() || why.iter().all(Option::is_some) {
-                    return Err(why.into_iter().flatten().next().unwrap_or(Refusal::Away).text().into());
+                    return Err(self.mesh.why(why.into_iter().flatten().next().unwrap_or(Refusal::Away)));
                 }
             }
             if Instant::now() > end {
-                return Err(Refusal::Away.text().into());
+                return Err(AWAY.into());
             }
             let _ = timeout(STEP, news).await;
         }
@@ -604,14 +607,14 @@ impl Inner {
     fn wanted(&self) -> Vec<EndpointAddr> {
         let mine = self.seat().map(|s| s.pcs()).unwrap_or_default();
         let theirs = self.mesh.seen().into_iter().filter_map(|p| p.says).flat_map(|s| s.pcs);
-        mine.into_iter().chain(theirs).filter_map(|pc| self.mesh.addr_of(&pc)).chain(self.to.clone()).collect()
+        mine.into_iter().chain(theirs).filter_map(|pc| self.mesh.addr_of(&pc.pc, &pc.addr)).chain(self.to.clone()).collect()
     }
 
     // ---- The keeper ----
 
     async fn tend(self: Arc<Self>) {
         loop {
-            self.mesh.tend_wanted(&self);
+            self.mesh.tend(&self.wanted());
             if let Some(seat) = self.seat() {
                 seat.replica.tend().await;
             }
@@ -690,7 +693,7 @@ impl Inner {
     }
 
     /// Alone to decide, this PC may be behind: the others may have gone on without it.
-    fn must_listen(&self, turn: &Turn, seat: &Seat, seen: &[Seen]) -> bool {
+    fn must_listen(&self, turn: &Turn, seat: &Seat, seen: &[Seen<Says>]) -> bool {
         let Some(until) = turn.listen else { return false };
         let heard = |pc: &PcInfo| pc.pc == self.me.pc || seen.iter().any(|p| p.says.is_some() && p.id.to_string() == pc.pc);
         seat.replica.voters().len() == 1 && Instant::now() < until && !seat.pcs().iter().all(heard)
@@ -750,7 +753,7 @@ impl Inner {
         }
         let refused = |why| seen.iter().any(|p| self.mesh.refused(p.id) == Some(why));
         let problem = match role {
-            Role::Searching | Role::Stuck if refused(Refusal::BadCode) => Some(Refusal::BadCode.text().into()),
+            Role::Searching | Role::Stuck if refused(Refusal::BadCode) => Some(self.mesh.why(Refusal::BadCode)),
             Role::Searching | Role::Stuck => turn.problem.clone().or_else(|| refused(Refusal::NotDirect).then(|| NOT_DIRECT.into())),
             _ => None,
         };
@@ -791,9 +794,16 @@ impl Inner {
     }
 }
 
-impl Mesh {
-    fn tend_wanted(self: &Arc<Self>, race: &Inner) {
-        self.tend(&race.wanted());
+/// Carries the votes and the entries of the race.
+struct Wires(Weak<Mesh>);
+
+impl Peers for Wires {
+    fn call(&self, to: &PcInfo, body: Vec<u8>) -> Reply {
+        let conn = to.pc.parse().ok().and_then(|id| self.0.upgrade()?.conn(id));
+        Box::pin(async move {
+            let conn = conn.ok_or(std::io::ErrorKind::NotConnected)?;
+            Ok(http::post(&conn, "/race/raft", body, RAFT_LIMIT).await.map_err(std::io::Error::other)?.to_vec())
+        })
     }
 }
 

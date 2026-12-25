@@ -1,7 +1,8 @@
 //! The game's setup files: `UserData\player\Settings\<circuit>\*.svm`. Read to offer them to
 //! friends; a friend's one is always written to a new file.
 
-use crate::share::{SETUP_LIMIT, SetupFile, clean_name};
+use crate::peer::clean_name;
+use crate::share::{SETUP_LIMIT, SetupFile};
 use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::routing::get;

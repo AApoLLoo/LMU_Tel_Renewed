@@ -1,19 +1,14 @@
 //! A session shared with friends, from PC to PC. Every PC is linked to every other: each one keeps
 //! its own data, and shows the friends a read-only door inside the encrypted link.
 
-mod code;
-pub(crate) mod http;
-pub(crate) mod proxy;
-
-pub use code::{Invite, Kind};
-
 use crate::log::{Level, LogSink};
+use crate::peer::proxy::{self, Mine};
+use crate::peer::{CONNECT_WAIT, DIRECT_WAIT, HELLO_LIMIT, INDIRECT_MAX, Invite, Kind, LinkState, NOT_DIRECT, RETRY, TICK, clean_name, closed_with, http, is_direct, wait_direct};
 use axum::Router;
 use axum::http::HeaderValue;
 use nmfs_server::guest::Door;
 use iroh::endpoint::{Connection, VarInt, default_relay_mode, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
-use proxy::Mine;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -28,18 +23,10 @@ const ALPN: &[u8] = b"nmfs/partage/1";
 /// Drivers in one share, this one included.
 const MAX_DRIVERS: usize = 8;
 const RENDEZVOUS_WAIT: Duration = Duration::from_secs(15);
-pub(crate) const CONNECT_WAIT: Duration = Duration::from_secs(20);
-/// Time the two PCs have to find a direct way: nothing is sent before.
-pub(crate) const DIRECT_WAIT: Duration = Duration::from_secs(20);
-/// A link that stays indirect longer than this is cut.
-pub(crate) const INDIRECT_MAX: Duration = Duration::from_secs(5);
-pub(crate) const RETRY: Duration = Duration::from_secs(3);
 /// A friend lost for this long is forgotten.
 const FORGET: Duration = Duration::from_secs(300);
-pub(crate) const TICK: Duration = Duration::from_secs(1);
 /// Ticks between two readings of a friend's setup files.
 const SETUPS_EVERY: u32 = 5;
-pub(crate) const HELLO_LIMIT: usize = 64 * 1024;
 const SETUP_LIST_LIMIT: usize = 256 * 1024;
 pub const SETUP_LIMIT: usize = 256 * 1024;
 
@@ -50,23 +37,12 @@ const FULL: u32 = 2;
 const INDIRECT: u32 = 3;
 const REPLACED: u32 = 4;
 
-pub(crate) const NOT_DIRECT: &str = "Pas de liaison directe possible entre vos deux connexions Internet";
-
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct SetupFile {
     /// `circuit/fichier.svm`
     pub id: String,
     pub track: String,
     pub name: String,
-}
-
-#[derive(Serialize, TS, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum LinkState {
-    Connecting,
-    Direct,
-    /// The two connections do not let each other through; tried again now and then.
-    NotDirect,
 }
 
 #[derive(Serialize, TS, Debug, Clone, PartialEq)]
@@ -168,35 +144,6 @@ struct Inner {
 
 #[derive(Clone)]
 pub struct Share(Arc<Inner>);
-
-/// A name as shown: the friend chose it, so its length and characters are checked.
-pub fn clean_name(raw: &str) -> String {
-    raw.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(32).collect()
-}
-
-pub(crate) fn is_direct(conn: &Connection) -> Option<Duration> {
-    conn.paths().iter().find(|p| p.is_selected() && p.is_ip()).map(|p| p.rtt())
-}
-
-pub(crate) async fn wait_direct(conn: &Connection) -> bool {
-    let direct = async {
-        while is_direct(conn).is_none() {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    };
-    tokio::select! {
-        r = tokio::time::timeout(DIRECT_WAIT, direct) => r.is_ok(),
-        _ = conn.closed() => false,
-    }
-}
-
-/// What the other end said when it closed.
-pub(crate) fn closed_with(conn: &Connection) -> Option<u32> {
-    match conn.close_reason()? {
-        iroh::endpoint::ConnectionError::ApplicationClosed(c) => u32::try_from(c.error_code.into_inner()).ok(),
-        _ => None,
-    }
-}
 
 enum Refusal {
     /// Trying again may work.
