@@ -85,15 +85,20 @@ impl Config {
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
-        // Beside the old one, then in its place: a power cut leaves one of them whole.
-        let new = dir.join("config.tmp");
-        let mut f = std::fs::File::create(&new)?;
-        f.write_all(&serde_json::to_vec_pretty(self)?)?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(new, dir.join(FILE))
+        replace_file(&dir.join(FILE), &serde_json::to_vec_pretty(self)?)
     }
 }
+
+/// Written beside the old one, then put in its place: a power cut leaves one of them whole.
+pub fn replace_file(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let new = file.with_extension("tmp");
+    let mut f = std::fs::File::create(&new)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(new, file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

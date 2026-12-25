@@ -136,6 +136,32 @@ test('leader_manages_members', async () => {
   expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/api/teams/nmfs'))).toBe(true)
 })
 
+test('saved_strategies_live_in_the_app_only', async () => {
+  const routes: Routes = {
+    'GET /api/my-lineups': [200, [{ id: 'seul', myRole: 'leader' }]],
+    'GET /api/teams/seul/members': [200, [{ username: 'max', role: 'leader' }]],
+    'GET /pc/strategies': [200, [{ name: 'Monza 6 h', track: 'Monza', saved_at_ms: 0, plan: {} }]],
+    'DELETE /pc/strategies': [200, []],
+  }
+  const openTab = async () => {
+    localStorage.setItem('nmfs.token', 'jwt')
+    renderApp('/equipe/seul')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Stratégie' }))
+    await screen.findByRole('button', { name: 'Réglages de course' })
+  }
+  const calls = server(routes)
+  await openTab()
+  // The site of an online server: this PC's files are out of reach.
+  expect(screen.queryByRole('button', { name: 'Mes stratégies' })).toBeNull()
+  cleanup()
+  localStorage.setItem('nmfs.solo', 'equipe')
+  await openTab()
+  fireEvent.click(screen.getByRole('button', { name: 'Mes stratégies' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Supprimer Monza 6 h' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Supprimer' }))
+  await waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: `${base}/pc/strategies?name=Monza%206%20h` }))
+})
+
 test('not_member_goes_back_to_teams', async () => {
   localStorage.setItem('nmfs.token', 'jwt')
   server({ 'GET /api/my-lineups': [200, [{ id: 'nmfs', myRole: 'member' }]], 'GET /api/teams/nmfs/members': [200, []] })

@@ -17,6 +17,7 @@ pub mod share;
 pub mod setups;
 pub mod shell;
 pub mod solo;
+pub mod strategies;
 pub mod team;
 pub mod team_keys;
 pub mod track;

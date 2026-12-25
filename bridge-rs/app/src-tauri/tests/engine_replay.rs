@@ -242,6 +242,7 @@ async fn the_server_knows_who_drives_before_the_car_moves() {
         port: 0,
         username: "pilote".into(),
         team_id: "seul".into(),
+        extra: Default::default(),
     })
     .await
     .unwrap();

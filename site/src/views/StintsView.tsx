@@ -10,6 +10,7 @@ import { reviewStints } from '../engine/stintReview'
 import { otherTrack, scenarioBase } from '../engine/scenario'
 import { calculateStrategy, type Stint } from '../engine/strategyEngine'
 import { useSampled } from '../live/useLive'
+import { loadStrategy, parsePlan } from '../strategy/plan'
 import { useStrategy } from '../strategy/useStrategy'
 import { useNow } from '../useNow'
 import { Button } from '../ui/Button'
@@ -20,15 +21,17 @@ import { Scenarios } from './strategy/Scenarios'
 import { useSharedWall } from './wall/WallContext'
 import { FuelCalculator } from './strategy/FuelCalculator'
 import { RaceSettings } from './strategy/RaceSettings'
+import { SavedStrategies } from './strategy/SavedStrategies'
 import { StintReview } from './strategy/StintReview'
 import { StintTable } from './strategy/StintTable'
 
 export default function StintsView() {
-  const { store, members, editStrategy } = useDashboard()
+  const { store, members, editStrategy, saved } = useDashboard()
   const state = useSampled(store)
   const { plan, edit, undo, canUndo } = useStrategy(store, editStrategy)
   const { selected, select } = useSharedWall()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [savedOpen, setSavedOpen] = useState(false)
   const teamInfo = { members }
   const now = useNow(30_000)
 
@@ -40,7 +43,13 @@ export default function StintsView() {
   const session = state.field?.session
   const tod = (s: number) => (base.live && session?.time_of_day_s != null ? session.time_of_day_s + s * (state.env?.time_scale || 1) : plan.race.start_tod_s + s)
 
-  const settings = settingsOpen && <RaceSettings plan={plan} {...raceSettings(state, plan)} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />
+  const race = raceSettings(state, plan)
+  const settings = settingsOpen && <RaceSettings plan={plan} {...race} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />
+  // The settings in use, the game's included: they are what is on screen.
+  const mine = saved && savedOpen && (
+    <SavedStrategies source={saved} live={base.live} current={{ track: session?.track || plan.measured?.track || null, plan: { ...plan, race: race.values } }}
+      onLoad={(kept) => edit((p) => loadStrategy(p, parsePlan(kept), base.live ? base.stint : null, members))} onClose={() => setSavedOpen(false)} />
+  )
   const elsewhere = plan.measured && otherTrack(state, plan.measured)
   const scenarios = <>
     {plan.measured && !base.live && (
@@ -55,6 +64,7 @@ export default function StintsView() {
     <Scenarios base={base} plan={plan} edit={edit} undo={undo} selected={selected} onSelect={select} tod={tod}
       actions={<>
         <Button variant="ghost" disabled={!canUndo} onClick={undo}>Annuler</Button>
+        {saved && <Button onClick={() => setSavedOpen(true)}>Mes stratégies</Button>}
         <Button onClick={() => setSettingsOpen(true)}>Réglages de course</Button>
       </>} />
   </>
@@ -65,6 +75,7 @@ export default function StintsView() {
         <p className="text-fg-2">En attente des données du bridge : le plan part des réglages de course, puis des mesures dès qu'une voiture roule.</p>
         {scenarios}
         {settings}
+        {mine}
       </div>
     )
   }
@@ -113,6 +124,7 @@ export default function StintsView() {
       </div>
     </div>
     {settings}
+    {mine}
     </div>
   )
 }

@@ -28,6 +28,23 @@ export interface TrainingSource {
   removeTest: (id: number) => Promise<PracticeTest[]>
 }
 
+export interface SavedStrategy {
+  name: string
+  /** Null: no circuit was known when it was saved. */
+  track: string | null
+  saved_at_ms: number
+  /** As it was written: read with parsePlan. */
+  plan: unknown
+}
+
+/** The strategies kept on this PC. Every answer is the whole list, the latest first. */
+export interface SavedSource {
+  list: () => Promise<SavedStrategy[]>
+  /** Takes the place of the one with the same name. */
+  save: (s: Pick<SavedStrategy, 'name' | 'track' | 'plan'>) => Promise<SavedStrategy[]>
+  remove: (name: string) => Promise<SavedStrategy[]>
+}
+
 export interface LapRef { session: string; lap: number }
 /** Two laps to look at in Telemetry. */
 export interface LapPair { lap: LapRef; reference: LapRef }
@@ -43,6 +60,8 @@ export interface DashboardValue {
   loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
   training?: TrainingSource
+  /** In the app only: a browser elsewhere has no file of this PC. */
+  saved?: SavedSource
   openTab?: (tab: TabId) => void
   /** From another tab: shows two laps in Telemetry. */
   openLaps?: (pair: LapPair) => void

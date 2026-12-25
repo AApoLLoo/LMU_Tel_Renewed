@@ -79,14 +79,14 @@ pub enum Way {
     Nowhere,
 }
 
-/// The server of a team race, as if it always ran on this PC.
-pub fn race(way: watch::Receiver<Way>, site_dir: &Path, origin: &str) -> Router {
+/// The server of a team race, as if it always ran on this PC. `extra` is what this PC answers itself.
+pub fn race(way: watch::Receiver<Way>, site_dir: &Path, origin: &str, extra: Router) -> Router {
     let mine = HeaderValue::from_str(origin).expect("local origin");
     let pass = any(move |mut req: Request| async move {
         inside(&mut req, &mine);
         by(way, req).await
     });
-    let app = Router::new().route("/api/{*rest}", pass.clone()).route("/ws/{*rest}", pass).fallback_service(nmfs_server::site_files::files(site_dir, origin));
+    let app = Router::new().route("/api/{*rest}", pass.clone()).route("/ws/{*rest}", pass).merge(extra).fallback_service(nmfs_server::site_files::files(site_dir, origin));
     nmfs_server::site_files::only_at(origin, app)
 }
 

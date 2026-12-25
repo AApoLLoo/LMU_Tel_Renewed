@@ -1,4 +1,5 @@
 // REST client for the team server (accounts, teams, recorded laps).
+import type { SavedStrategy } from '../dashboard/context'
 import type { LapUpload, PracticeTest, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
@@ -86,6 +87,10 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     addTest: (teamId: string, t: Pick<PracticeTest, 'goal' | 'name' | 'laps'>) => call<PracticeTest[]>('POST', `${team(teamId)}/tests`, t),
     setTest: (id: number, state: PracticeTest['state']) => call<PracticeTest[]>('PATCH', `/api/tests/${id}`, { state }),
     removeTest: (id: number) => call<PracticeTest[]>('DELETE', `/api/tests/${id}`),
+    /** Kept by the app on this PC, not by the server. */
+    strategies: () => call<SavedStrategy[]>('GET', '/pc/strategies'),
+    saveStrategy: (s: Pick<SavedStrategy, 'name' | 'track' | 'plan'>) => call<SavedStrategy[]>('PUT', '/pc/strategies', s),
+    removeStrategy: (name: string) => call<SavedStrategy[]>('DELETE', `/pc/strategies?name=${encodeURIComponent(name)}`),
     /** The circuit kept by the server for this session's track, without points when none is known yet; older servers send the outline alone. */
     track: (sessionId: string) => call<TrackAnswer | OutlinePoint[]>('GET', `${session(sessionId)}/track`),
   }

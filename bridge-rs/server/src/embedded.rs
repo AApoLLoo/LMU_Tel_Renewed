@@ -6,6 +6,7 @@ use crate::guest::{self, Door, Since};
 use crate::AppState;
 use crate::store::{Stmt, Store, StoreError, now_ms};
 use anyhow::Context;
+use axum::Router;
 use sqlx::SqlitePool;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -26,6 +27,8 @@ pub struct EmbeddedConfig {
     pub port: u16,
     pub username: String,
     pub team_id: String,
+    /// What the app itself answers at this address, beside the server.
+    pub extra: Router,
 }
 
 pub struct Embedded {
@@ -78,7 +81,7 @@ async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
     };
     let token = auth::issue(&config, user_id, &c.username);
     let state = crate::state(db, config);
-    let server = crate::serve_on(listener, crate::site_files::only_at(&origin, crate::router(state.clone())));
+    let server = crate::serve_on(listener, crate::site_files::only_at(&origin, crate::router(state.clone()).merge(c.extra)));
     Ok(Embedded { origin, token, username: c.username, team_id: c.team_id, user_id, state, server })
 }
 

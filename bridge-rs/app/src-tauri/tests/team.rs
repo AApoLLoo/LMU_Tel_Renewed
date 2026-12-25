@@ -29,7 +29,7 @@ impl Pcs {
     }
 
     fn pc(&self, n: u8, name: &str) -> RaceConfig {
-        RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: self.folder(n), site_dir: self.0.path().into(), port: 0, rendezvous: false, to: None, replace: false, log: LogSink::new(|_| {}) }
+        RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: self.folder(n), site_dir: self.0.path().into(), extra: Default::default(), port: 0, rendezvous: false, to: None, replace: false, log: LogSink::new(|_| {}) }
     }
 
     async fn max(&self) -> Race {

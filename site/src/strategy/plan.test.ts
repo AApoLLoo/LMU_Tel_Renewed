@@ -1,4 +1,4 @@
-import { addScenario, boxThisLap, DEFAULT_PLAN, editScenario, followScenario, nudgeLaps, removeScenario, freezeStint, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
+import { addScenario, boxThisLap, DEFAULT_PLAN, editScenario, followScenario, loadStrategy, nudgeLaps, removeScenario, freezeStint, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
 
 test('empty_plan_is_default', () => {
   expect(parsePlan({})).toEqual(DEFAULT_PLAN)
@@ -112,4 +112,40 @@ test('old_plan_without_measured_still_reads', () => {
   expect(parsePlan(JSON.parse(JSON.stringify({ measured }))).measured).toEqual(measured)
   expect(parsePlan({ measured: { ...measured, tyre_deg_s: 0.05 } }).measured?.tyre_deg_s).toBe(0.05)
   for (const bad of [{ ...measured, lap_time_s: 0 }, { ...measured, fuel_per_lap: '3' }, { ...measured, track: 1 }, 'x']) expect(parsePlan({ measured: bad }).measured).toBeNull()
+})
+
+const KEPT = parsePlan({
+  race: { duration_h: 6, tank_l: 75 },
+  drivers: { max: { color: '#111111' } },
+  stints: { 0: { driver: 'max', laps: 30 }, 1: { driver: 'pilote', tyres: '2', fuel: 60 }, 2: { driver: 'max', laps: 25 }, 3: { tyres: '0' } },
+  notes: { 1: 'pluie', 3: 'nuit' },
+  frozen: { session: 'ailleurs', stints: { 0: FROZEN } },
+  scenarios: [{ id: 'v', name: 'Variante 1', stints: { 1: { driver: 'pilote', laps: 20 } }, save_pct: 2 }],
+  target: { fuel_per_lap: 2.8, ve_per_lap: 0 },
+  measured: { track: 'Monza', vehicle: '', laps: 12, lap_time_s: 108, tyre_deg_s: null, fuel_per_lap: 2.9, ve_per_lap: 0 },
+})
+const NOW = parsePlan({
+  race: { duration_h: 24 },
+  drivers: { max: { color: '#222222' } },
+  stints: { 0: { driver: 'lea', laps: 31 }, 1: { driver: 'lea', tyres: '4', laps: 28 }, 2: { driver: 'lea' }, 5: { laps: 9 } },
+  notes: { 0: 'départ', 2: 'à revoir' },
+  frozen: { session: 'ici', stints: { 0: FROZEN } },
+})
+
+test('a_saved_strategy_replaces_the_one_on_screen', () => {
+  const p = loadStrategy(NOW, KEPT, null, ['max', 'lea'])
+  expect([p.race, p.notes, p.target, p.measured]).toEqual([KEPT.race, KEPT.notes, KEPT.target, KEPT.measured])
+  // 'pilote' drives alone, not with this team.
+  expect(p.stints).toEqual({ 0: { driver: 'max', laps: 30 }, 1: { tyres: '2', fuel: 60 }, 2: { driver: 'max', laps: 25 }, 3: { tyres: '0' } })
+  expect(p.scenarios).toEqual([{ id: 'v', name: 'Variante 1', stints: { 1: { laps: 20 } }, save_pct: 2 }])
+  // Of the race on screen.
+  expect([p.drivers, p.frozen]).toEqual([NOW.drivers, NOW.frozen])
+})
+
+test('during_a_race_only_what_comes_is_loaded', () => {
+  const p = loadStrategy(NOW, KEPT, 1, ['max', 'lea'])
+  expect(p.stints).toEqual({ 0: { driver: 'lea', laps: 31 }, 1: { driver: 'lea', tyres: '4' }, 2: { driver: 'max', laps: 25 }, 3: { tyres: '0' } })
+  expect(p.notes).toEqual({ 0: 'départ', 3: 'nuit' })
+  expect([p.race, p.measured, p.frozen]).toEqual([NOW.race, NOW.measured, NOW.frozen])
+  expect([p.target, p.scenarios.length]).toEqual([KEPT.target, 1])
 })

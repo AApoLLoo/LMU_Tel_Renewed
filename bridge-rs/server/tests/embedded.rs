@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 fn config(dir: &Path, port: u16) -> EmbeddedConfig {
-    EmbeddedConfig { db_path: dir.join("solo").join("nmfs.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into() }
+    EmbeddedConfig { db_path: dir.join("solo").join("nmfs.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into(), extra: Default::default() }
 }
 
 async fn get(e: &Embedded, path: &str) -> (u16, Value) {

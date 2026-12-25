@@ -193,7 +193,7 @@ export const editScenario = (plan: RacePlan, id: string, patch: Partial<Omit<Sce
 export const removeScenario = (plan: RacePlan, id: string): RacePlan => ({ ...plan, scenarios: plan.scenarios.filter((s) => s.id !== id) })
 
 /** The team follows `s` from here: stints already run stay as they were, the one on track only takes its end from it. */
-export function followScenario(plan: RacePlan, s: Scenario, currentStint: number | null, target: RacePlan['target']): RacePlan {
+export function followScenario(plan: RacePlan, s: Pick<Scenario, 'stints'>, currentStint: number | null, target: RacePlan['target']): RacePlan {
   const now = currentStint ?? -1
   const stints: Record<string, StintConfig> = {}
   for (const [id, cfg] of Object.entries(plan.stints)) if (Number(id) <= now) stints[id] = cfg
@@ -204,6 +204,23 @@ export function followScenario(plan: RacePlan, s: Scenario, currentStint: number
     stints[now] = laps ? { ...onTrack, laps } : onTrack
   }
   return { ...plan, stints, target }
+}
+
+/**
+ * A strategy saved earlier takes the place of the one on screen. Colours and frozen stints stay: they belong to this
+ * race. During one, so do its settings and what was run. Drivers the team does not have leave their stints.
+ */
+export function loadStrategy(plan: RacePlan, saved: RacePlan, currentStint: number | null, members: string[]): RacePlan {
+  const ours = (stints: Record<string, StintConfig>) => Object.fromEntries(Object.entries(stints).map(([id, { driver, ...cfg }]) =>
+    [id, driver !== undefined && members.includes(driver) ? { driver, ...cfg } : cfg]))
+  const stints = ours(saved.stints)
+  const scenarios = saved.scenarios.map((s) => ({ ...s, stints: ours(s.stints) }))
+  if (currentStint === null) return { ...saved, drivers: plan.drivers, frozen: plan.frozen, stints, scenarios }
+  const notes = Object.fromEntries([
+    ...Object.entries(plan.notes).filter(([id]) => Number(id) <= currentStint),
+    ...Object.entries(saved.notes).filter(([id]) => Number(id) > currentStint),
+  ])
+  return { ...followScenario(plan, { stints }, currentStint, saved.target), notes, scenarios }
 }
 
 export const freezeStint = (plan: RacePlan, session: string, index: number, f: FrozenStint): RacePlan => ({

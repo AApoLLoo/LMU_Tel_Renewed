@@ -10,6 +10,7 @@ use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::setups::{self, Offered};
 use crate::share::{Invite, Kind, SetupFile, Share, ShareConfig, ShareState, clean_name};
 use crate::solo;
+use crate::strategies;
 use crate::team::{self, Race, RaceConfig, Reading, Role, TeamLink};
 use crate::team_keys::{Joined, TeamKeys};
 use nmfs_server::embedded::Embedded;
@@ -237,6 +238,7 @@ impl Core {
             name: name.into(),
             dir: self.team_dir(),
             site_dir: site_dir.into(),
+            extra: strategies::router(&self.dir),
             port: team::PORT,
             rendezvous: self.rendezvous,
             to: invite.filter(|i| !own(i)).map(|i| i.addr),
@@ -384,7 +386,7 @@ impl Core {
         };
         let pc = team::pc_id(&TeamKeys::load(&*self.team_keys)?.key);
         self.close_space().await;
-        match Reading::open(&file, &pc, site_dir, team::PORT).await {
+        match Reading::open(&file, &pc, site_dir, strategies::router(&self.dir), team::PORT).await {
             Ok(copy) => {
                 self.here = Some(Here::Reading(copy));
                 Ok(())

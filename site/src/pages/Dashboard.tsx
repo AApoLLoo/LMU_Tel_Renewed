@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
 import { DashboardShell } from '../dashboard/DashboardShell'
-import type { DashboardValue, TraceSource, TrainingSource } from '../dashboard/context'
+import type { DashboardValue, SavedSource, TraceSource, TrainingSource } from '../dashboard/context'
 import { connectLive, type Connection, type WebSocketLike } from '../live/connection'
 import { createLiveStore } from '../live/store'
 import type { LapUpload } from '../protocol'
@@ -66,10 +66,14 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
     tests: () => client.tests(id),
     addTest: (t) => client.addTest(id, t),
   }), [client, id])
+  const saved = useMemo<SavedSource | undefined>(
+    () => (isSolo() && !isFriend() ? { list: client.strategies, save: client.saveStrategy, remove: client.removeStrategy } : undefined),
+    [client],
+  )
   const role = lineup?.myRole ?? null
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, readOnly: isFriend() }),
-    [store, id, role, members, editStrategy, loadTrack, traces, training],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, saved, readOnly: isFriend() }),
+    [store, id, role, members, editStrategy, loadTrack, traces, training, saved],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 

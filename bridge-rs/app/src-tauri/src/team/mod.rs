@@ -140,6 +140,8 @@ pub struct RaceConfig {
     /// The folder of this PC's copy.
     pub dir: PathBuf,
     pub site_dir: PathBuf,
+    /// What this PC answers itself to its own page.
+    pub extra: Router,
     /// Tried first; any free port if it is taken.
     pub port: u16,
     /// False in tests: addresses are given directly.
@@ -276,7 +278,7 @@ impl Race {
                 return Err(e);
             }
         };
-        let page = proxy::race(inner.way.subscribe(), &c.site_dir, &origin);
+        let page = proxy::race(inner.way.subscribe(), &c.site_dir, &origin, c.extra);
         tasks.spawn(async move {
             let _ = axum::serve(listener, page).await;
         });
@@ -404,7 +406,7 @@ pub struct Reading {
 }
 
 impl Reading {
-    pub async fn open(file: &Path, pc: &str, site_dir: &Path, port: u16) -> Result<Reading, String> {
+    pub async fn open(file: &Path, pc: &str, site_dir: &Path, extra: Router, port: u16) -> Result<Reading, String> {
         let copy = race::Reading::open(file, pc).await.map_err(data_error)?;
         let (listener, origin) = match listen(port).await {
             Ok(l) => l,
@@ -413,7 +415,7 @@ impl Reading {
                 return Err(e);
             }
         };
-        let page = proxy::race(watch::channel(Way::Here(copy.router.clone())).1, site_dir, &origin);
+        let page = proxy::race(watch::channel(Way::Here(copy.router.clone())).1, site_dir, &origin, extra);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, page).await;
         });

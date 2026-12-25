@@ -69,7 +69,7 @@ impl App {
 /// Another PC that hosts a race.
 async fn elsewhere(dir: &Path) -> Race {
     let log = nmfs_bridge_lib::log::LogSink::discard();
-    Race::open(RaceConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), dir: dir.join("equipe"), site_dir: dir.into(), port: 0, rendezvous: false, to: None, replace: false, log }).await.unwrap()
+    Race::open(RaceConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), dir: dir.join("equipe"), site_dir: dir.into(), extra: Default::default(), port: 0, rendezvous: false, to: None, replace: false, log }).await.unwrap()
 }
 
 /// Joins as the command does. The code alone holds no address without a rendezvous.
@@ -129,6 +129,29 @@ async fn the_team_space_is_its_own() {
     assert_ne!(solo.config.server_url, team.config.server_url);
     assert_eq!(app.core.space(), Space::Team);
     assert!(app.dir.path().join("equipe").join("nmfs.db").exists() && app.dir.path().join("solo").join("nmfs.db").exists());
+    app.core.close_space().await;
+}
+
+/// Prepared alone, used by the team. The list stays on this PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_strategies_follow_the_driver() {
+    let mut app = App::new();
+    app.open().await;
+    let http = reqwest::Client::new();
+    let at = |app: &App| app.core.site_session().unwrap().0.join("/pc/strategies").unwrap();
+    let list = async |app: &App| -> serde_json::Value { http.get(at(app)).send().await.unwrap().json().await.unwrap() };
+    let body = serde_json::json!({ "name": "Le Mans 24 h", "track": "Le Mans", "plan": { "schema": 1 } });
+    assert_eq!(http.put(at(&app)).json(&body).send().await.unwrap().status().as_u16(), 200);
+    // Another site open in a browser of this PC cannot ask for a change.
+    let other = http.request(reqwest::Method::OPTIONS, at(&app)).header("origin", "https://autre.fr").header("access-control-request-method", "PUT").send().await.unwrap();
+    assert!(other.headers().get("access-control-allow-origin").is_none());
+
+    app.host("Max").await.unwrap();
+    assert_eq!(list(&app).await[0]["name"], "Le Mans 24 h", "in the race");
+    app.leave().await;
+    let site = app.dir.path().to_path_buf();
+    app.core.read_copy(None, &site).await.unwrap();
+    assert_eq!(list(&app).await[0]["name"], "Le Mans 24 h", "reading the race");
     app.core.close_space().await;
 }
 
