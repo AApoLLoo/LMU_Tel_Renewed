@@ -1,5 +1,5 @@
 import type { LapRecord, Run } from '../protocol'
-import { compareRuns, splitRuns, type RunStats } from './runs'
+import { compareRuns, measuredFrom, splitRuns, type RunStats } from './runs'
 
 const lap = (n: number, over: Partial<LapRecord> = {}): LapRecord => ({
   session_id: 's', lap: n, driver: 'max', lap_time: 100, fuel_used: 3, ve_used: 0.04, invalidated: false, pit_lap: false,
@@ -70,7 +70,7 @@ describe('splitRuns', () => {
 describe('compareRuns', () => {
   const stats = (over: Partial<RunStats> = {}): RunStats => ({
     session: 's', firstLap: 0, lastLap: 8, run: run(0), done: 8, clean: 8, bestS: 99.8, bestLap: 3, medianS: 100, spreadS: 0.15,
-    fuelPerLap: 3, vePerLap: null, wearPctPerLap: null, degS: null, ...over,
+    fuelPerLap: 3, vePerLap: null, wearPctPerLap: null, degS: null, age: 4, ...over,
   })
 
   it('clear_gap_names_the_faster_run', () => {
@@ -112,5 +112,49 @@ describe('compareRuns', () => {
     // An old session does not say its car: nothing to compare, nothing to warn about.
     expect(compareRuns(stats(), stats({ medianS: 99.6, run: null }))).toMatchObject({ verdict: 'b', warnings: [] })
     expect(compareRuns(stats(), stats({ medianS: 99.6, run: run(0, { vehicle: '', fuel_l: null, wetness: null }) }))).toMatchObject({ verdict: 'b', warnings: [] })
+  })
+})
+
+describe('measuredFrom', () => {
+  /** `n` laps after the out lap, losing 0.1 s each on tyres new when it leaves. */
+  const wearing = (from: number, n: number, base = 100) => laps(from, from + n, (l) => base + (l - from) * 0.1)
+
+  it('gives_the_pace_on_new_tyres_and_what_a_lap_costs', () => {
+    const m = measuredFrom(splitRuns(wearing(1, 8), [run(1)]), 'Spa')!
+    expect(m).toMatchObject({ track: 'Spa', vehicle: 'FBT #59', laps: 8, fuel_per_lap: 3 })
+    expect(m.lap_time_s).toBeCloseTo(100)
+    expect(m.tyre_deg_s).toBeCloseTo(0.1)
+    expect(m.ve_per_lap).toBeCloseTo(4)
+  })
+
+  it('a_long_run_weighs_more_than_a_short_one', () => {
+    // Whichever of the two is the faster.
+    for (const short of [104, 96]) {
+      const m = measuredFrom(splitRuns([...wearing(1, 3, short), ...wearing(5, 9)], [run(1), run(5)]), 'Spa')!
+      expect(m.laps).toBe(12)
+      expect(m.lap_time_s).toBeCloseTo(100)
+    }
+  })
+
+  it('measured_needs_five_clean_laps', () => {
+    expect(measuredFrom(splitRuns(wearing(1, 4), [run(1)]), 'Spa')).toBeNull()
+    expect(measuredFrom(splitRuns(wearing(1, 5), [run(1)]), 'Spa')?.laps).toBe(5)
+    expect(measuredFrom([], 'Spa')).toBeNull()
+  })
+
+  it('says_nothing_of_two_cars_two_tracks_or_an_unknown_consumption', () => {
+    const list = (second: Partial<Run>) => measuredFrom(splitRuns([...wearing(1, 6), ...wearing(8, 6)], [run(1), run(8, second)]), 'Spa')
+    expect(list({})).not.toBeNull()
+    expect(list({ vehicle: 'Autre #7' })).toBeNull()
+    expect(list({ wetness: 0.4 })).toBeNull()
+    expect(measuredFrom(splitRuns(wearing(1, 6).map((l) => ({ ...l, fuel_used: null })), [run(1)]), 'Spa')).toBeNull()
+  })
+
+  it('without_a_measured_wear_it_says_so', () => {
+    // Three and three: enough laps, too few in a row to see the tyres wear.
+    const m = measuredFrom(splitRuns([...laps(1, 4), ...laps(5, 8)].map((l) => ({ ...l, ve_used: null })), [run(1), run(5)]), 'Spa')!
+    expect(m).toMatchObject({ laps: 6, tyre_deg_s: null, ve_per_lap: 0, lap_time_s: 100 })
+    // Laps that get faster are no wear: the tyres never give time back in a race.
+    expect(measuredFrom(splitRuns(laps(1, 8, (n) => 100 - n * 0.1), [run(1)]), 'Spa')!.tyre_deg_s).toBe(0)
   })
 })

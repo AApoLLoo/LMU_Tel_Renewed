@@ -7,6 +7,7 @@ import { DashboardShell } from '../../dashboard/DashboardShell'
 import { DEMO_MEMBERS, demoSnapshot, demoTraces, demoTraining } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import type { LapRecord, PracticeTest, Run } from '../../protocol'
+import type { RacePlan } from '../../strategy/plan'
 import TrainingView from '../TrainingView'
 
 beforeEach(() => localStorage.clear())
@@ -137,6 +138,29 @@ test('best_laps_without_a_trace_say_how_to_record_them', async () => {
   expect(openLaps).not.toHaveBeenCalled()
 })
 
+test('checked_runs_feed_the_strategy', async () => {
+  const editStrategy = vi.fn()
+  const openTab = vi.fn()
+  setup({ over: { editStrategy, openTab } })
+  const use = async () => (await screen.findByRole('button', { name: 'Utiliser pour la stratégie' })) as HTMLButtonElement
+  // One run is enough: here the second.
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Comparer la série 1' }))
+  fireEvent.click(await use())
+  const plan = editStrategy.mock.calls[0]![1] as RacePlan
+  expect(plan.measured).toMatchObject({ track: 'Spa', vehicle: 'FBT #59', laps: 6, fuel_per_lap: 3.1, ve_per_lap: 0 })
+  expect(plan.measured!.lap_time_s).toBeCloseTo(137.82, 2)
+  expect(openTab).toHaveBeenCalledWith('stints')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Comparer la série 2' }))
+  expect(screen.queryByRole('button', { name: 'Utiliser pour la stratégie' })).toBeNull()
+})
+
+test('too_few_laps_cannot_feed_the_strategy', async () => {
+  const data = twoRuns(0.5)
+  setup({ data: { laps: data.laps.slice(0, 3), runs: [data.runs[0]!] } })
+  expect(((await screen.findByRole('button', { name: 'Utiliser pour la stratégie' })) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText(/au moins 5 tours propres au total/)).toBeTruthy()
+})
+
 test('running_test_shows_laps_done', async () => {
   const data = twoRuns(0.5)
   data.runs[1] = run(7, { test_id: 1 })
@@ -226,6 +250,7 @@ test('a_friend_reads_the_runs_and_nothing_else', async () => {
   expect(first!.textContent).toContain('sous-vireur')
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByText('Essais')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Utiliser pour la stratégie' })).toBeNull()
   expect(training.tests).not.toHaveBeenCalled()
 })
 

@@ -1,5 +1,6 @@
 // A practice session cut into runs out of the pits: what each one measured, and whether one is really faster than another.
 import type { LapRecord, Run } from '../protocol'
+import type { Measured } from '../strategy/plan'
 import { vePercent } from './inputs'
 import { median } from './rivals'
 import { lapSlope, SLOW_LAP_FACTOR } from './tyreDeg'
@@ -27,6 +28,8 @@ export interface RunStats {
   wearPctPerLap: number | null
   /** Seconds lost per lap, the fuel burnt included. */
   degS: number | null
+  /** Laps since it left the pits, on average over the clean ones. */
+  age: number | null
 }
 
 export type Verdict = 'a' | 'b' | 'inconclusive'
@@ -68,7 +71,37 @@ function measure(session: string, firstLap: number, run: Run | null, laps: LapRe
     vePerLap: vePercent(mean(away.map((l) => l.ve_used).filter(used))),
     wearPctPerLap: wear.length ? Math.max(...wear) * 100 : null,
     degS: lapSlope(clean),
+    age: mean(clean.map((l) => l.age - firstLap)),
   }
+}
+
+/** Middle of the values once each counts as many times as its weight. */
+function weightedMedian(values: { v: number; w: number }[]): number | null {
+  const sorted = [...values].sort((a, b) => a.v - b.v)
+  const half = sorted.reduce((s, x) => s + x.w, 0) / 2
+  let sum = 0
+  for (const [i, x] of sorted.entries()) {
+    sum += x.w
+    if (sum === half) return (x.v + sorted[i + 1]!.v) / 2
+    if (sum > half) return x.v
+  }
+  return null
+}
+
+/** What these runs say of a race lap, each counting for its clean laps; null when that is too little, or not one car in one weather. */
+export function measuredFrom(runs: RunStats[], track: string): Measured | null {
+  const told = runs.filter((r) => r.clean > 0)
+  const laps = told.reduce((n, r) => n + r.clean, 0)
+  const vehicles = new Set(told.flatMap((r) => r.run?.vehicle || []))
+  const wet = told.flatMap((r) => r.run?.wetness ?? [])
+  const middle = (of: (r: RunStats) => number | null) => weightedMedian(told.flatMap((r) => { const v = of(r); return v === null ? [] : [{ v, w: r.clean }] }))
+  const deg = middle((r) => r.degS)
+  const tyre_deg_s = deg === null ? null : Math.max(0, deg)
+  // Taken back to new tyres, which is where a race stint starts.
+  const lap_time_s = middle((r) => (r.medianS === null ? null : r.medianS - (tyre_deg_s ?? 0) * (r.age ?? 0)))
+  const fuel_per_lap = middle((r) => r.fuelPerLap)
+  if (laps < MIN_CLEAN || vehicles.size > 1 || Math.max(...wet) - Math.min(...wet) > WET_GAP || lap_time_s === null || fuel_per_lap === null) return null
+  return { track, vehicle: [...vehicles][0] ?? '', laps, lap_time_s, tyre_deg_s, fuel_per_lap, ve_per_lap: middle((r) => r.vePerLap) ?? 0 }
 }
 
 /** A run starts where the bridge saw the car leave the pits; before the bridge said so, after a lap through them. */

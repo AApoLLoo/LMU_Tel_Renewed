@@ -132,6 +132,32 @@ test('base_from_the_race_being_run', () => {
   expect(b.tyreDegS).toBeLessThan(0.15)
 })
 
+const measured = { track: 'Spa', vehicle: 'FBT #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: 0.07, fuel_per_lap: 2.6, ve_per_lap: 4.2 }
+
+test('measured_feeds_scenarios_without_a_car', () => {
+  const at = (over: object) => scenarioBase(createLiveStore().getState(), parsePlan({ race: { duration_h: 6, lap_time_s: 95, tyre_deg_s: 0.2 }, measured: { ...measured, ...over } }), team)
+  expect(at({})).toMatchObject({ live: false, remainingS: 21600, lapTimeS: 138.2, tyreDegS: 0.07, fuelPerLap: 2.6, vePerLap: 4.2 })
+  // Nothing measured of the tyres: the setting stays.
+  expect(at({ tyre_deg_s: null })).toMatchObject({ lapTimeS: 138.2, tyreDegS: 0.2 })
+})
+
+test('measured_comes_before_the_practice_being_driven_unless_on_another_track', () => {
+  const s = stateAt(4500)
+  s.field!.session.kind = 'practice'
+  const on = (track: string) => scenarioBase(s, parsePlan({ measured: { ...measured, track } }), team)
+  expect(on(s.field!.session.track)).toMatchObject({ lapTimeS: 138.2, tyreDegS: 0.07, fuelPerLap: 2.6, vePerLap: 4.2 })
+  expect(on('Spa')).toEqual(scenarioBase(s, DEFAULT_PLAN, team))
+  // Tyres not measured by those runs: the setting, not the laps being driven.
+  const unknown = scenarioBase(s, parsePlan({ race: { tyre_deg_s: 0.31 }, measured: { ...measured, track: s.field!.session.track, tyre_deg_s: null } }), team)
+  expect(unknown.tyreDegS).toBe(0.31)
+})
+
+test('race_in_progress_ignores_measured', () => {
+  const s = stateAt(4500)
+  const plan = parsePlan(s.strategy.plan)
+  expect(scenarioBase(s, { ...plan, measured: { ...measured, track: s.field!.session.track } }, team)).toEqual(scenarioBase(s, plan, team))
+})
+
 test('practice_before_the_race_prepares_the_race_with_measured_figures', () => {
   const s = stateAt(4500)
   s.field!.session.kind = 'practice'

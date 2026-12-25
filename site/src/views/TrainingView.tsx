@@ -1,10 +1,11 @@
 // Entraînement: the tests planned, the session cut into runs, and two of them compared.
 import { useEffect, useMemo, useState } from 'react'
 import { useDashboard, type TraceSession } from '../dashboard/context'
-import { splitRuns } from '../engine/runs'
+import { measuredFrom, MIN_CLEAN, splitRuns } from '../engine/runs'
 import { sessionName } from '../format'
 import { useLive } from '../live/useLive'
 import type { PracticeTest, Training } from '../protocol'
+import { useStrategy } from '../strategy/useStrategy'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Loading } from '../ui/Loading'
@@ -13,8 +14,10 @@ import { RunList, type Row } from './training/RunList'
 import { Tests } from './training/Tests'
 
 export default function TrainingView() {
-  const { store, training, traces, readOnly } = useDashboard()
-  const live = useLive(store, (s) => s.session?.session_id ?? null)
+  const { store, training, traces, readOnly, editStrategy, openTab } = useDashboard()
+  const { edit } = useStrategy(store, editStrategy)
+  const session = useLive(store, (s) => s.session)
+  const live = session?.session_id ?? null
   const laps = useLive(store, (s) => s.laps)
   const lastRun = useLive(store, (s) => s.lastRun)
   const [sessions, setSessions] = useState<TraceSession[] | null>(null)
@@ -64,7 +67,14 @@ export default function TrainingView() {
 
   // The last two runs, until others are chosen.
   const pair = chosen?.session === current ? chosen!.runs : rows.slice(-2).map((r) => r.firstLap)
-  const [a, b] = rows.filter((r) => pair.includes(r.firstLap))
+  const checked = rows.filter((r) => pair.includes(r.firstLap))
+  const [a, b] = checked
+  const track = (current === live ? session?.track : sessions?.find((s) => s.id === current)?.track) ?? ''
+  const measured = measuredFrom(checked, track)
+  const prepare = () => {
+    edit((p) => ({ ...p, measured }))
+    openTab?.('stints')
+  }
   const pick = (first: number) => current && setChosen({ session: current, runs: pair.includes(first) ? pair.filter((x) => x !== first) : [...pair, first].slice(-2) })
   const say = async (firstLap: number, said: { name?: string; note?: string }) => {
     if (!current) return
@@ -98,6 +108,16 @@ export default function TrainingView() {
                 Aucune série ici pour l'instant. Chaque sortie des stands en ouvre une, avec son rythme, sa consommation et l'usure de ses pneus. À partir de cinq tours propres dans deux séries, elles se comparent.
               </p>
             ) : <Loading />}
+          {!readOnly && checked.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button disabled={!measured} onClick={prepare}>Utiliser pour la stratégie</Button>
+              <p className="text-sm text-fg-2">
+                {measured
+                  ? `Prépare une course avec le rythme, l'usure et la consommation ${checked.length > 1 ? 'des séries cochées' : 'de la série cochée'}. Une course en cours garde ses propres mesures.`
+                  : `Il faut au moins ${MIN_CLEAN} tours propres au total, sur la même voiture et la même piste, sèche ou mouillée.`}
+              </p>
+            </div>
+          )}
         </section>
         {a && b && <RunCompare key={`${a.firstLap}-${b.firstLap}`} a={a} b={b} />}
       </div>

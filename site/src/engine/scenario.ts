@@ -3,7 +3,7 @@
 // It ranks plans; it does not predict the result: traffic, rain and cautions are left out.
 import type { PitStopTimes } from '../protocol'
 import type { LiveState } from '../live/store'
-import type { RacePlan, StintConfig } from '../strategy/plan'
+import type { Measured, RacePlan, StintConfig } from '../strategy/plan'
 import { driveInputs, raceSettings, strategyInputs, usesVE, vePercent, type TeamInfo } from './inputs'
 import { pitLaneLoss } from './pitLane'
 import { stopSeconds, tyreChange } from './pitStop'
@@ -219,7 +219,13 @@ export function targetSavePct(b: ScenarioBase, target: RacePlan['target']): numb
   return Math.max(0, 100 * (1 - target.fuel_per_lap / b.fuelPerLap), b.vePerLap > 0 ? 100 * (1 - target.ve_per_lap / b.vePerLap) : 0)
 }
 
-/** From the race being run; without one, from the start of the race with the settings, or what practice measured. */
+/** The other track being driven, where what practice measured says nothing. */
+export const otherTrack = (s: LiveState, measured: Measured): string | null => {
+  const here = s.field?.session.track
+  return here && here !== measured.track ? here : null
+}
+
+/** From the race being run; without one, from the start of the race with what practice measured, or the settings. */
 export function scenarioBase(s: LiveState, plan: RacePlan, team: TeamInfo): ScenarioBase {
   const race = raceSettings(s, plan).values
   const input = strategyInputs(s, plan, team)
@@ -236,6 +242,7 @@ export function scenarioBase(s: LiveState, plan: RacePlan, team: TeamInfo): Scen
   const lapTimeS = average > 0 ? average - tyreDegS * Math.max(0, tyreAge - 3) : race.lap_time_s
   const { drivers } = driveInputs(s, plan, team)
   const ve = usesVE(s, plan)
+  const measured = !live && plan.measured && !otherTrack(s, plan.measured) ? plan.measured : null
   return {
     live,
     lap: live ? input.currentLap : 0,
@@ -244,11 +251,14 @@ export function scenarioBase(s: LiveState, plan: RacePlan, team: TeamInfo): Scen
     intoLapS: live ? intoLapSeconds(s.car?.lap_distance_m, s.field?.session.track_length_m, average) : 0,
     remainingS: live ? input.raceTimeRemaining : race.duration_h * 3600,
     driver: live ? input.activeDriver : '',
-    lapTimeS, tyreDegS, tyreAge: live ? tyreAge : 0, saveCostS: race.save_cost_s,
+    lapTimeS: measured?.lap_time_s ?? lapTimeS,
+    // Measured laps too few to see the tyres wear say nothing of them: then the setting, not another session's laps.
+    tyreDegS: measured ? measured.tyre_deg_s ?? race.tyre_deg_s : tyreDegS,
+    tyreAge: live ? tyreAge : 0, saveCostS: race.save_cost_s,
     tankL: race.tank_l,
-    fuelPerLap: s.averages.fuel_per_lap || race.fuel_per_lap,
+    fuelPerLap: measured?.fuel_per_lap ?? (s.averages.fuel_per_lap || race.fuel_per_lap),
     fuelNowL: live ? s.car?.fuel_l || null : null,
-    vePerLap: ve ? vePercent(s.averages.ve_per_lap) || race.ve_per_lap : 0,
+    vePerLap: measured ? measured.ve_per_lap : ve ? vePercent(s.averages.ve_per_lap) || race.ve_per_lap : 0,
     veNowPct: live ? vePercent(s.car?.ve_fraction ?? null) || null : null,
     laneS: pitLaneLoss(s.laps, s.averages.lap_time) ?? race.lane_s,
     stopTimes: s.env?.pit_stop_times ?? null,

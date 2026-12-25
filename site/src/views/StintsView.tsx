@@ -7,7 +7,7 @@ import { driveInputs, raceSettings, strategyInputs } from '../engine/inputs'
 import { tyresUsed } from '../engine/pitStop'
 import { clockAtLap, hhmm, intoLapSeconds, stintBounds } from '../engine/stintTimes'
 import { reviewStints } from '../engine/stintReview'
-import { scenarioBase } from '../engine/scenario'
+import { otherTrack, scenarioBase } from '../engine/scenario'
 import { calculateStrategy, type Stint } from '../engine/strategyEngine'
 import { useSampled } from '../live/useLive'
 import { useStrategy } from '../strategy/useStrategy'
@@ -41,13 +41,23 @@ export default function StintsView() {
   const tod = (s: number) => (base.live && session?.time_of_day_s != null ? session.time_of_day_s + s * (state.env?.time_scale || 1) : plan.race.start_tod_s + s)
 
   const settings = settingsOpen && <RaceSettings plan={plan} {...raceSettings(state, plan)} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />
-  const scenarios = (
+  const elsewhere = plan.measured && otherTrack(state, plan.measured)
+  const scenarios = <>
+    {plan.measured && !base.live && (
+      <div data-testid="measured" className="fbt-panel flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2 pl-5 pr-2">
+        <p>
+          Mesuré à l'entraînement : {plan.measured.track}, {plan.measured.laps} tours
+          {elsewhere && <span className="block text-sm text-flag">Pas utilisé ici : la séance est sur {elsewhere}.</span>}
+        </p>
+        <Button variant="ghost" onClick={() => edit((p) => ({ ...p, measured: null }))}>Oublier</Button>
+      </div>
+    )}
     <Scenarios base={base} plan={plan} edit={edit} undo={undo} selected={selected} onSelect={select} tod={tod}
       actions={<>
         <Button variant="ghost" disabled={!canUndo} onClick={undo}>Annuler</Button>
         <Button onClick={() => setSettingsOpen(true)}>Réglages de course</Button>
       </>} />
-  )
+  </>
 
   if (!data || !input) {
     return (

@@ -105,3 +105,11 @@ test('following_a_scenario_rewrites_the_coming_stints_only', () => {
   // Before the race every stint is still to come.
   expect(followScenario(base, sc, null, null).stints).toEqual(sc.stints)
 })
+
+test('old_plan_without_measured_still_reads', () => {
+  expect(parsePlan({ race: { duration_h: 6 } })).toMatchObject({ race: { duration_h: 6 }, measured: null })
+  const measured = { track: 'Spa', vehicle: 'FBT #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: null, fuel_per_lap: 3.1, ve_per_lap: 0 }
+  expect(parsePlan(JSON.parse(JSON.stringify({ measured }))).measured).toEqual(measured)
+  expect(parsePlan({ measured: { ...measured, tyre_deg_s: 0.05 } }).measured?.tyre_deg_s).toBe(0.05)
+  for (const bad of [{ ...measured, lap_time_s: 0 }, { ...measured, fuel_per_lap: '3' }, { ...measured, track: 1 }, 'x']) expect(parsePlan({ measured: bad }).measured).toBeNull()
+})

@@ -51,6 +51,22 @@ export interface Scenario {
   save_pct: number
 }
 
+/** What practice measured, to prepare a race before anyone drives it. */
+export interface Measured {
+  track: string
+  /** '' when the session did not say it. */
+  vehicle: string
+  /** Clean laps it comes from. */
+  laps: number
+  /** On new tyres. */
+  lap_time_s: number
+  /** Null: too few laps in a row to see it, the setting stays. */
+  tyre_deg_s: number | null
+  fuel_per_lap: number
+  /** Virtual energy per lap, in %; 0 without it. */
+  ve_per_lap: number
+}
+
 /** Scenarios are part of the plan sent at each edit: a handful is enough. */
 export const MAX_SCENARIOS = 6
 
@@ -67,6 +83,7 @@ export interface RacePlan {
   scenarios: Scenario[]
   /** Consumption the followed plan needs; null when it asks for no saving. */
   target: { fuel_per_lap: number; ve_per_lap: number } | null
+  measured: Measured | null
 }
 
 export const DEFAULT_PLAN: RacePlan = {
@@ -78,6 +95,7 @@ export const DEFAULT_PLAN: RacePlan = {
   frozen: { session: '', stints: {} },
   scenarios: [],
   target: null,
+  measured: null,
 }
 
 type Obj = Record<string, unknown>
@@ -121,6 +139,12 @@ function parseScenarios(v: unknown): Scenario[] {
   return out.slice(0, MAX_SCENARIOS)
 }
 
+function parseMeasured(v: unknown): Measured | null {
+  if (!isObj(v) || typeof v.track !== 'string' || typeof v.vehicle !== 'string' || !num(v.laps) || !num(v.lap_time_s) || !num(v.fuel_per_lap) || !num(v.ve_per_lap)) return null
+  if (v.lap_time_s <= 0 || v.fuel_per_lap <= 0) return null
+  return { track: v.track, vehicle: v.vehicle, laps: v.laps, lap_time_s: v.lap_time_s, tyre_deg_s: num(v.tyre_deg_s) ? v.tyre_deg_s : null, fuel_per_lap: v.fuel_per_lap, ve_per_lap: v.ve_per_lap }
+}
+
 export function parsePlan(raw: unknown): RacePlan {
   const p = isObj(raw) ? raw : {}
   const r = isObj(p.race) ? p.race : {}
@@ -141,6 +165,7 @@ export function parsePlan(raw: unknown): RacePlan {
       : { session: '', stints: {} },
     scenarios: parseScenarios(p.scenarios),
     target: num(target.fuel_per_lap) && num(target.ve_per_lap) ? { fuel_per_lap: target.fuel_per_lap, ve_per_lap: target.ve_per_lap } : null,
+    measured: parseMeasured(p.measured),
   }
 }
 

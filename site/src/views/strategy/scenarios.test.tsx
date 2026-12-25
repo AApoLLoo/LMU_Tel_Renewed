@@ -6,8 +6,7 @@ import { parsePlan, type RacePlan } from '../../strategy/plan'
 import StintsView from '../StintsView'
 import { WallProvider } from '../wall/WallContext'
 
-function setup(t: number | null) {
-  const store = createLiveStore()
+function setup(t: number | null, store = createLiveStore()) {
   if (t !== null) store.apply({ t: 'snapshot', ...demoSnapshot(t) }, 0)
   const editStrategy = vi.fn((base: number, plan: RacePlan) => store.apply({ t: 'strategy', version: base + 1, plan, edited_by: 'demo-martin' }, 0))
   const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy }
@@ -25,6 +24,45 @@ test('race_prepared_without_any_car_on_track', () => {
   expect(plan().scenarios).toHaveLength(1)
   expect(lanes()).toHaveLength(2)
   expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
+})
+
+const measured = { track: 'Spa', vehicle: 'FBT #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: 0.07, fuel_per_lap: 2.6, ve_per_lap: 4.2 }
+const withMeasured = (store: ReturnType<typeof createLiveStore>, track = 'Spa') => act(() => {
+  const { version, plan } = store.getState().strategy
+  store.apply({ t: 'strategy', version: version + 1, plan: { ...parsePlan(plan), measured: { ...measured, track } }, edited_by: 'x' }, 0)
+})
+
+test('banner_names_the_source', () => {
+  const { store, plan } = setup(null)
+  expect(screen.queryByText(/Mesuré à l'entraînement/)).toBeNull()
+  withMeasured(store)
+  const banner = screen.getByTestId('measured')
+  expect(banner.textContent).toContain("Mesuré à l'entraînement : Spa, 23 tours")
+  expect(banner.textContent).not.toContain('Pas utilisé')
+  fireEvent.click(within(banner).getByRole('button', { name: 'Oublier' }))
+  expect(plan().measured).toBeNull()
+  expect(screen.queryByTestId('measured')).toBeNull()
+  // As any change of the plan, it can be taken back.
+  act(() => { fireEvent.keyDown(window, { key: 'z', ctrlKey: true }) })
+  expect(plan().measured).toEqual(measured)
+})
+
+test('other_track_is_flagged', () => {
+  const store = createLiveStore()
+  const snap = demoSnapshot(4500)
+  snap.field!.session.kind = 'practice'
+  store.apply({ t: 'snapshot', ...snap }, 0)
+  setup(null, store)
+  withMeasured(store)
+  expect(screen.getByTestId('measured').textContent).toContain('Pas utilisé ici : la séance est sur Demo Circuit')
+  withMeasured(store, 'Demo Circuit')
+  expect(screen.getByTestId('measured').textContent).not.toContain('Pas utilisé')
+})
+
+test('banner_leaves_the_race_being_run_alone', () => {
+  const { store } = setup(4500)
+  withMeasured(store, 'Demo Circuit')
+  expect(screen.queryByTestId('measured')).toBeNull()
 })
 
 test('scenario_edited_apart_from_the_plan_then_followed', () => {

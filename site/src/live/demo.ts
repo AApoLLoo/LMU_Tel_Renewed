@@ -71,6 +71,7 @@ export const DEMO_PLAN: RacePlan = {
   notes: {},
   scenarios: [],
   target: null,
+  measured: null,
   // What the plan expected of each stint when it started: a touch optimistic, as plans are.
   frozen: {
     session: SESSION_ID,

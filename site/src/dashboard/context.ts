@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
 import type { LapUpload, PracticeTest, TeamRole, Training } from '../protocol'
+import type { TabId } from '../prefs'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
 
@@ -42,6 +43,7 @@ export interface DashboardValue {
   loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
   training?: TrainingSource
+  openTab?: (tab: TabId) => void
   /** From another tab: shows two laps in Telemetry. */
   openLaps?: (pair: LapPair) => void
   /** The two laps Telemetry was opened on. */
