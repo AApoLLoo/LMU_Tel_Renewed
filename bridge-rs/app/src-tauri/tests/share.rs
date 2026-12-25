@@ -27,6 +27,10 @@ async fn solo(dir: &Path) -> Embedded {
 
 /// `name`'s app, with one lap recorded in `LAST` on both PCs: same session name, other data.
 async fn pc(name: &str) -> Pc {
+    pc_with(name, false).await
+}
+
+async fn pc_with(name: &str, rendezvous: bool) -> Pc {
     let dir = tempfile::tempdir().unwrap();
     let server = solo(dir.path()).await;
     let lap = LapUpload { session_id: LAST.into(), lap: 1, driver_name: name.into(), lap_time: Some(91.2), invalidated: false, avg_speed_kmh: 180.0, samples: vec![LapSample::default()] };
@@ -38,7 +42,7 @@ async fn pc(name: &str) -> Pc {
         mine: server.door(Since::Always, Arc::default()).await.unwrap(),
         files: Router::new().route("/partage/setups", axum::routing::get(|| async { axum::Json(json!([{ "id": "Monza/a.svm", "track": "Monza", "name": "a" }])) })),
         site_dir: dir.path().join("site"),
-        rendezvous: false,
+        rendezvous,
         log: LogSink::new(|_| {}),
     })
     .await
@@ -177,4 +181,24 @@ async fn bad_codes_are_refused() {
     let own = max.share.join(i).await.unwrap_err();
     assert!(own.contains("propre code"), "{own}");
     max.end().await;
+}
+
+/// Through the public rendezvous, with the code as a friend pastes it. Needs the Internet: `--ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_pasted_code_links_directly() {
+    let (max, lea) = (pc_with("Max", true).await, pc_with("Léa", true).await);
+    let code = max.share.state().borrow().code.clone();
+    println!("code of {} characters", code.len());
+    let t = std::time::Instant::now();
+    lea.share.join(Invite::decode(&code).unwrap()).await.unwrap();
+    println!("linked in {:?}", t.elapsed());
+    let s = lea.until("a time of travel", |s| s.peers.iter().any(|p| p.link == LinkState::Direct && p.rtt_ms.is_some())).await;
+    println!("direct, {:?} ms", s.peers[0].rtt_ms);
+    let t = std::time::Instant::now();
+    assert_eq!(get(&lea.view("Max").await, &format!("/api/sessions/{LAST}/laps/1")).await.1["driver_name"], "Max");
+    println!("a lap in {:?}", t.elapsed());
+    max.end().await;
+    lea.until("Max gone", |s| s.peers.is_empty()).await;
+    lea.end().await;
 }
