@@ -69,7 +69,7 @@ impl App {
 /// Another PC that hosts a race.
 async fn elsewhere(dir: &Path) -> Race {
     let log = fbt_bridge_lib::log::LogSink::discard();
-    Race::open(RaceConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), dir: dir.join("equipe"), site_dir: dir.into(), port: 0, rendezvous: false, to: None, log }).await.unwrap()
+    Race::open(RaceConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), dir: dir.join("equipe"), site_dir: dir.into(), port: 0, rendezvous: false, to: None, replace: false, log }).await.unwrap()
 }
 
 /// Joins as the command does. The code alone holds no address without a rendezvous.

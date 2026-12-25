@@ -4,7 +4,7 @@ use fbt_bridge_lib::config::Config;
 use fbt_bridge_lib::engine::{Engine, EngineParams};
 use fbt_bridge_lib::log::LogSink;
 use fbt_bridge_lib::share::{Invite, Kind, LinkState};
-use fbt_bridge_lib::team::{Race, RaceConfig, Role, Takeover, TeamLink};
+use fbt_bridge_lib::team::{COPY_DIFFERS, Race, RaceConfig, Role, Takeover, TeamLink};
 use futures_util::{SinkExt, StreamExt};
 use lmu_reader::testing::SnapBuilder;
 use lmu_reader::{ReaderError, ReplaySource, Snapshot};
@@ -29,7 +29,7 @@ impl Pcs {
     }
 
     fn pc(&self, n: u8, name: &str) -> RaceConfig {
-        RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: self.folder(n), site_dir: self.0.path().into(), port: 0, rendezvous: false, to: None, log: LogSink::new(|_| {}) }
+        RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: self.folder(n), site_dir: self.0.path().into(), port: 0, rendezvous: false, to: None, replace: false, log: LogSink::new(|_| {}) }
     }
 
     async fn max(&self) -> Race {
@@ -340,6 +340,28 @@ async fn two_copies_that_differ_are_a_choice() {
     assert_eq!(std::fs::read_dir(pcs.folder(1).join("copies")).unwrap().count(), 1, "Max's copy is kept");
     max.stop().await;
     lea.stop().await;
+}
+
+/// Joining does not put a copy aside without asking, when it holds something that the race has not.
+#[tokio::test(flavor = "multi_thread")]
+async fn joining_asks_before_replacing_a_copy() {
+    let pcs = Pcs::new();
+    let lea = Race::open(pcs.pc(2, "Léa")).await.unwrap();
+    assert_eq!(send_lap(&lea, 1).await, 201);
+    lea.stop().await;
+    let max = pcs.max().await;
+    let config = |replace| RaceConfig { replace, to: Some(max.invite().addr), ..pcs.pc(2, "Léa") };
+    assert_eq!(error(Race::join(config(false)).await), COPY_DIFFERS);
+    let lea = Race::resume(pcs.pc(2, "Léa")).await.unwrap();
+    until(&lea, "hosting its own", |s| s.role == Role::Host).await;
+    assert_eq!(driver(&lea, 1).await, "Léa", "untouched");
+    lea.stop().await;
+
+    let lea = Race::join(config(true)).await.unwrap();
+    assert_eq!(driver(&lea, 1).await, 404);
+    assert_eq!(std::fs::read_dir(pcs.folder(2).join("copies")).unwrap().count(), 1);
+    lea.stop().await;
+    max.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

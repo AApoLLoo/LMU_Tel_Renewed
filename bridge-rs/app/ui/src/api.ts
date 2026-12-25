@@ -28,8 +28,8 @@ export const api = {
   shareSaveSetup: (friend: string, id: string) => invoke<string>("share_save_setup", { friend, id }),
   getTeam: () => invoke<TeamInfo>("get_team"),
   teamOpen: (name: string) => invoke<void>("team_open", { name }),
-  /** The last race joined, without a code. */
-  teamJoin: (name: string, code: string | null) => invoke<void>("team_join", { name, code }),
+  /** The last race left, without a code. False when this PC's copy holds something else: to ask first, then `replace`. */
+  teamJoin: (name: string, code: string | null, replace: boolean) => invoke<boolean>("team_join", { name, code, replace }),
   /** Leaves the race, or closes the copy being read. */
   teamLeave: () => invoke<void>("team_leave"),
   /** Host: over for the whole team. */

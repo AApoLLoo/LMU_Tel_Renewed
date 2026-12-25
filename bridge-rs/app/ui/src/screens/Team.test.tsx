@@ -28,7 +28,7 @@ beforeEach(() => {
   refused = null;
   moved = [];
   invokeMock.mockReset();
-  invokeMock.mockImplementation(() => (refused ? Promise.reject(refused) : Promise.resolve(null)));
+  invokeMock.mockImplementation((cmd: string) => (refused ? Promise.reject(refused) : Promise.resolve(cmd === "team_join" ? true : null)));
 });
 const show = (info: TeamInfo, name = "Max") => render(<Team info={info} name={name} onMoved={(r) => moved.push(r)} onBack={() => {}} />);
 const click = (name: string | RegExp) => act(async () => fireEvent.click(screen.getByRole("button", { name })));
@@ -45,9 +45,21 @@ it("joins_with_a_code_or_the_last_race", async () => {
   show({ ...outside, last_host: "Léa" });
   fireEvent.change(screen.getByLabelText("Code de l'équipe"), { target: { value: " EQUIPE-xyz " } });
   await click("Rejoindre");
-  expect(invokeMock).toHaveBeenCalledWith("team_join", { name: "Max", code: "EQUIPE-xyz" });
+  expect(invokeMock).toHaveBeenCalledWith("team_join", { name: "Max", code: "EQUIPE-xyz", replace: false });
   await click("Rejoindre la course de Léa");
-  expect(invokeMock).toHaveBeenCalledWith("team_join", { name: "Max", code: null });
+  expect(invokeMock).toHaveBeenCalledWith("team_join", { name: "Max", code: null, replace: false });
+});
+
+/** This PC's copy holds something that the race has not. */
+it("asks_before_putting_a_copy_aside", async () => {
+  show({ ...outside, last_host: "Léa" });
+  invokeMock.mockImplementation((_: string, args: { replace?: boolean }) => Promise.resolve(args.replace));
+  await click("Rejoindre la course de Léa");
+  expect(moved).toEqual([]);
+  expect(screen.getByRole("alert").textContent).toContain("gardée à part");
+  await click("Garder ma copie à part et rejoindre");
+  expect(invokeMock).toHaveBeenLastCalledWith("team_join", { name: "Max", code: null, replace: true });
+  expect(moved).toEqual([true]);
 });
 
 it("needs_a_name", () => {

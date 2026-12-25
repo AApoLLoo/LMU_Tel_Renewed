@@ -51,6 +51,8 @@ const GOODBYE: Duration = Duration::from_secs(2);
 const ANSWER_LIMIT: usize = 256 * 1024;
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
 const NO_HOST: &str = "L'équipe n'a plus d'hôte : l'un d'eux doit d'abord repartir de sa copie";
+/// Joining would put aside data that the race has not: to ask the driver first.
+pub const COPY_DIFFERS: &str = "La copie de ce PC contient des données que cette course n'a pas";
 const NOT_HOST: &str = "Seul l'hôte de la course peut faire cela";
 
 #[derive(Serialize, TS, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -144,6 +146,8 @@ pub struct RaceConfig {
     pub rendezvous: bool,
     /// The PC whose code was given. Without it, those of this PC's copy are looked for.
     pub to: Option<EndpointAddr>,
+    /// Joining may put this PC's copy aside.
+    pub replace: bool,
     pub log: LogSink,
 }
 
@@ -223,6 +227,7 @@ impl Race {
 
     /// Enters the race of the PC `to`, or the last one. Returns once this PC has its copy.
     pub async fn join(c: RaceConfig) -> Result<Race, String> {
+        let replace = c.replace;
         Self::start(c, |me| async move {
             if me.to.as_ref().is_some_and(|a| a.id == me.mesh.id()) {
                 return Err("C'est le code de ton propre PC : envoie-le à ton équipe".into());
@@ -234,7 +239,7 @@ impl Race {
             {
                 me.sit(seat);
             }
-            me.find_host().await?;
+            me.find_host(replace).await?;
             let mut turn = me.turn.lock().await;
             let end = Instant::now() + LISTEN;
             while turn.way.is_none() && Instant::now() < end {
@@ -349,7 +354,7 @@ impl Race {
     pub async fn follow(&self, id: &str) -> Result<(), String> {
         let me = &self.inner;
         let mut turn = me.turn.lock().await;
-        me.enter(id.parse().map_err(|_| Refusal::Away.text())?).await?;
+        me.enter(id.parse().map_err(|_| Refusal::Away.text())?, true).await?;
         *turn = Turn::default();
         me.step(&mut turn).await;
         Ok(())
@@ -507,8 +512,9 @@ impl Inner {
 
     // ---- The way into a race ----
 
-    /// Asks the PC `id`, that hosts, to follow its race; takes a copy when it is needed.
-    async fn enter(&self, id: EndpointId) -> Result<(), String> {
+    /// Asks the PC `id`, that hosts, to follow its race; takes a copy when it is needed. `replace`:
+    /// even if this PC's one holds something of its own.
+    async fn enter(&self, id: EndpointId, replace: bool) -> Result<(), String> {
         for _ in 0..3 {
             let conn = self.mesh.conn(id).ok_or(Refusal::Away.text())?;
             let seat = self.seat();
@@ -523,22 +529,27 @@ impl Inner {
             match answer.ok_or(Refusal::Away.text())? {
                 Entered::Follow => return Ok(()),
                 Entered::No(why) => return Err(why),
-                Entered::Copy(mine) => self.take_copy(&conn, mine).await?,
+                Entered::Copy(mine) => {
+                    // Without a history, it is older than the takeover: nobody can tell what is in it.
+                    let keep = race::peek(&self.dir).await.map_or(true, |p| p.used && (mine != Standing::Contained || p.history.is_empty()));
+                    if keep && !replace {
+                        return Err(COPY_DIFFERS.into());
+                    }
+                    self.take_copy(&conn, keep).await?;
+                }
             }
         }
         Err("La copie de la course n'a pas pu être reprise, réessaie".into())
     }
 
-    /// Replaces this PC's copy by the host's. The old one is kept if it holds something of its own.
-    async fn take_copy(&self, conn: &Connection, mine: Standing) -> Result<(), String> {
+    /// Replaces this PC's copy by the host's. `keep` puts the old one aside.
+    async fn take_copy(&self, conn: &Connection, keep: bool) -> Result<(), String> {
         let new = self.dir.join("nouvelle.db");
         let failed = |e: String| format!("La copie de la course n'est pas arrivée : {e}");
         std::fs::create_dir_all(&self.dir).map_err(data_error)?;
         self.log.log(Level::Info, "Équipe : ce PC reçoit la copie de la course");
         download(conn, &new).await.map_err(failed)?;
         self.stand_up().await;
-        // Without a history, it is older than the takeover: nobody can tell what is in it.
-        let keep = race::peek(&self.dir).await.map_or(true, |p| p.used && (mine != Standing::Contained || p.history.is_empty()));
         race::replace(&self.dir, &new, keep).await.map_err(data_error)?;
         if keep {
             self.log.log(Level::Info, format!("Équipe : l'ancienne copie de ce PC est gardée dans {}", self.dir.join("copies").display()));
@@ -548,7 +559,7 @@ impl Inner {
     }
 
     /// Looks for the host of the race among the PC `to`, those it knows, and those of this PC's copy.
-    async fn find_host(&self) -> Result<(), String> {
+    async fn find_host(&self, replace: bool) -> Result<(), String> {
         let to = self.to.as_ref().map(|a| a.id);
         let end = Instant::now() + CONNECT_WAIT + DIRECT_WAIT;
         let mut linked = None;
@@ -565,7 +576,7 @@ impl Inner {
             }
             let hosts: Vec<&Seen> = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.hosting)).collect();
             if let Some(host) = hosts.iter().find(|p| Some(p.id) == to).or(hosts.first()) {
-                return self.enter(host.id).await;
+                return self.enter(host.id, replace).await;
             }
             if seen.iter().any(|p| p.says.is_some()) {
                 // The others of the same race need time to choose a host.
@@ -695,7 +706,7 @@ impl Inner {
             }
         };
         let entered = tokio::select! {
-            r = self.enter(host) => r,
+            r = self.enter(host, false) => r,
             _ = chosen, if same_race => Ok(()),
         };
         turn.tried = Some(Instant::now());

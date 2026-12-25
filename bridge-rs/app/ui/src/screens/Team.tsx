@@ -38,6 +38,8 @@ export default function Team({ info, name: known, onMoved, onBack }: Props) {
   const [asking, setAsking] = useState<Ask | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** The race to join once the driver agrees to put this PC's copy aside. */
+  const [differs, setDiffers] = useState<{ code: string | null } | null>(null);
 
   async function run(kind: string, action: () => Promise<unknown>, done?: string) {
     setError(null);
@@ -57,6 +59,15 @@ export default function Team({ info, name: known, onMoved, onBack }: Props) {
   }
   async function move(kind: string, action: () => Promise<unknown>, inRace: boolean) {
     if (await run(kind, action)) onMoved(inRace);
+  }
+  async function join(kind: string, code: string | null, replace = false) {
+    let joined = false;
+    setDiffers(null);
+    const ok = await run(kind, async () => {
+      joined = await api.teamJoin(name.trim(), code, replace);
+    });
+    if (joined) onMoved(true);
+    else if (ok) setDiffers({ code });
   }
   /** Asks once more before what cannot be undone. */
   const confirm = (what: Ask, label: string, sure: string, action: () => void, className = "btn") => (
@@ -103,11 +114,11 @@ export default function Team({ info, name: known, onMoved, onBack }: Props) {
             className="flex flex-col gap-3 border-t border-line pt-4"
             onSubmit={(e) => {
               e.preventDefault();
-              move("join", () => api.teamJoin(name.trim(), code.trim()), true);
+              join("join", code.trim());
             }}
           >
             {info.last_host !== null && (
-              <button type="button" className="btn" disabled={!ready} onClick={() => move("last", () => api.teamJoin(name.trim(), null), true)}>
+              <button type="button" className="btn" disabled={!ready} onClick={() => join("last", null)}>
                 {busy === "last" ? "Connexion…" : info.last_host ? `Rejoindre la course de ${info.last_host}` : "Rejoindre la dernière course"}
               </button>
             )}
@@ -119,6 +130,14 @@ export default function Team({ info, name: known, onMoved, onBack }: Props) {
               {busy === "join" ? "Connexion…" : "Rejoindre"}
             </button>
           </form>
+          {differs && (
+            <section role="alert" className={`flex flex-col gap-2 ${ALERT}`}>
+              <p>La copie de ce PC contient des données que cette course n'a pas. Elle sera gardée à part, et tu pourras la consulter ici.</p>
+              <button className="btn" disabled={!ready} onClick={() => join("join", differs.code, true)}>
+                Garder ma copie à part et rejoindre
+              </button>
+            </section>
+          )}
           {messages}
           {info.has_copy && (
             <section className="flex flex-col gap-2 border-t border-line pt-4">

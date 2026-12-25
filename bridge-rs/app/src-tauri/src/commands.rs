@@ -240,6 +240,7 @@ impl Core {
             port: team::PORT,
             rendezvous: self.rendezvous,
             to: invite.filter(|i| !own(i)).map(|i| i.addr),
+            replace: false,
             log: self.log.clone(),
         })
     }
@@ -854,14 +855,15 @@ pub async fn team_open(app: AppHandle, state: State<'_, AppState>, name: String)
     opened
 }
 
-/// Joins the race of `code`, or the last one.
+/// Joins the race of `code`, or the last one. False when this PC's copy would be put aside with
+/// something of its own: to ask first, then again with `replace`.
 #[tauri::command]
-pub async fn team_join(app: AppHandle, state: State<'_, AppState>, name: String, code: Option<String>) -> Result<(), String> {
+pub async fn team_join(app: AppHandle, state: State<'_, AppState>, name: String, code: Option<String>, replace: bool) -> Result<bool, String> {
     let config = {
         let mut core = state.core.lock().await;
         check_mode_change(&current_ui(&state))?;
         core.may_enter_race()?;
-        let config = core.race_config(&name, code.as_deref(), &site_dir(&app))?;
+        let config = RaceConfig { replace, ..core.race_config(&name, code.as_deref(), &site_dir(&app))? };
         core.close_copy().await;
         config
     };
@@ -875,7 +877,7 @@ pub async fn team_join(app: AppHandle, state: State<'_, AppState>, name: String,
                 core.open_space(&site_dir(&app)).await;
                 show_space(&app, &core);
             }
-            return Err(e);
+            return if e == team::COPY_DIFFERS { Ok(false) } else { Err(e) };
         }
     };
     if let Err(e) = check_mode_change(&current_ui(&state)) {
@@ -886,7 +888,7 @@ pub async fn team_join(app: AppHandle, state: State<'_, AppState>, name: String,
     stop_engine(&app);
     let entered = core.install_race(race, &name).await;
     show_space(&app, &core);
-    entered
+    entered.map(|()| true)
 }
 
 /// Leaves the race, which goes on without this PC, or closes the copy being read.
