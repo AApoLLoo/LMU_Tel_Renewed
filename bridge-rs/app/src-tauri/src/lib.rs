@@ -13,6 +13,7 @@ pub mod race;
 pub mod rates;
 pub mod recorder;
 pub mod shell;
+pub mod solo;
 
 use auth_store::KeyringStore;
 use commands::{AppState, Core};
@@ -49,6 +50,8 @@ pub fn run() {
             commands::get_boot_state,
             commands::set_options,
             commands::install_update,
+            commands::set_mode,
+            commands::retry_solo,
             commands::set_panel,
             commands::reload_site
         ])
@@ -63,7 +66,9 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show_main(app),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        tauri::async_runtime::spawn(commands::quit(app.clone()));
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, e| {
@@ -74,6 +79,10 @@ pub fn run() {
                 .build(app)?;
 
             let handle = app.handle().clone();
+            // Before the page can ask for the boot state.
+            tauri::async_runtime::block_on(async {
+                handle.state::<AppState>().core.lock().await.open_space(&commands::site_dir(&handle)).await;
+            });
             tauri::async_runtime::spawn(async move {
                 if let Some(e) = config_error {
                     let _ = handle.emit("log", log::LogLine { at_ms: 0, level: log::Level::Warn, text: e });

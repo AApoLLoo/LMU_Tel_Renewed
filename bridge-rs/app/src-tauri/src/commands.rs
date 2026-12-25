@@ -3,10 +3,12 @@
 
 use crate::api::{ApiError, Lineup, ServerApi};
 use crate::auth_store::TokenStore;
-use crate::config::{Config, DEFAULT_SITE_URL};
+use crate::config::{Config, DEFAULT_SITE_URL, Mode};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
 use crate::shell::{apply_layout, open_site, site_start};
+use crate::solo;
+use fbt_server::embedded::Embedded;
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
 use serde::Serialize;
@@ -16,12 +18,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 use ts_rs::TS;
 
+/// The server of the solo mode.
+#[derive(Serialize, TS, Debug, Clone, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SoloState {
+    /// Online mode.
+    Off,
+    Ready,
+    Failed { message: String },
+}
+
 #[derive(Serialize, TS, Debug, Clone, PartialEq)]
 pub struct BootState {
     pub logged_in: bool,
     /// (id, label) of the chosen team.
     pub team: Option<(String, String)>,
     pub config: Config,
+    pub solo: SoloState,
     pub version: String,
 }
 
@@ -48,13 +61,76 @@ pub struct Core {
     dir: PathBuf,
     tokens: Arc<dyn TokenStore>,
     config: Config,
+    solo: Option<Embedded>,
+    solo_error: String,
+}
+
+/// Laps queued before the modes existed were meant for the server of the settings, now the online one.
+fn move_old_laps(laps: &Path) -> std::io::Result<()> {
+    let old: Vec<PathBuf> = match std::fs::read_dir(laps) {
+        Ok(files) => files.filter_map(|f| Some(f.ok()?.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect(),
+        Err(_) => return Ok(()),
+    };
+    if old.is_empty() {
+        return Ok(());
+    }
+    let online = laps.join("online");
+    std::fs::create_dir_all(&online)?;
+    old.iter().try_for_each(|p| std::fs::rename(p, online.join(p.file_name().unwrap_or_default())))
 }
 
 impl Core {
-    /// `dir` is `%APPDATA%\FBT Bridge`. The second value is a config read error, for the logs.
+    /// `dir` is `%APPDATA%\FBT Bridge`. The second value is a read error, for the logs.
     pub fn load(dir: PathBuf, tokens: Arc<dyn TokenStore>) -> (Core, Option<String>) {
         let (config, err) = Config::load(&dir);
-        (Core { dir, tokens, config }, err)
+        let moved = move_old_laps(&dir.join("laps")).map_err(|e| format!("Tours en attente non repris : {e}"));
+        (Core { dir, tokens, config, solo: None, solo_error: "Démarrage en cours".into() }, err.or(moved.err()))
+    }
+
+    /// Starts this PC's own server in solo mode; only stops it in online mode. A failure is
+    /// reported by `boot_state`.
+    pub async fn open_space(&mut self, site_dir: &Path) {
+        self.close_space().await;
+        if self.config.mode == Mode::Solo {
+            match solo::start(&self.dir, site_dir).await {
+                Ok(server) => self.solo = Some(server),
+                Err(e) => self.solo_error = e,
+            }
+        }
+    }
+
+    pub async fn close_space(&mut self) {
+        if let Some(server) = self.solo.take() {
+            server.stop().await;
+        }
+    }
+
+    pub async fn set_mode(&mut self, mode: Mode, site_dir: &Path) -> Result<(), String> {
+        let old = std::mem::replace(&mut self.config.mode, mode);
+        if let Err(e) = self.save() {
+            self.config.mode = old;
+            return Err(e);
+        }
+        self.open_space(site_dir).await;
+        Ok(())
+    }
+
+    /// The server refused the token.
+    async fn token_refused(&mut self) {
+        match self.config.mode {
+            Mode::Online => self.logout(),
+            Mode::Solo => {
+                self.close_space().await;
+                self.solo_error = "La session locale a expiré".into();
+            }
+        }
+    }
+
+    fn token(&self) -> Option<String> {
+        match self.config.mode {
+            Mode::Solo => self.solo.as_ref().map(|s| s.token.clone()),
+            Mode::Online => self.tokens.get(),
+        }
     }
 
     fn save(&self) -> Result<(), String> {
@@ -62,10 +138,16 @@ impl Core {
     }
 
     pub fn boot_state(&self) -> BootState {
+        let (team, solo) = match (self.config.mode, &self.solo) {
+            (Mode::Online, _) => (self.config.team_id.clone().map(|id| (id, self.config.team_label.clone().unwrap_or_default())), SoloState::Off),
+            (Mode::Solo, Some(s)) => (Some((s.team_id.clone(), solo::TEAM_LABEL.into())), SoloState::Ready),
+            (Mode::Solo, None) => (None, SoloState::Failed { message: self.solo_error.clone() }),
+        };
         BootState {
-            logged_in: self.tokens.get().is_some(),
-            team: self.config.team_id.clone().map(|id| (id, self.config.team_label.clone().unwrap_or_default())),
+            logged_in: self.token().is_some(),
+            team,
             config: self.config.clone(),
+            solo,
             version: env!("CARGO_PKG_VERSION").into(),
         }
     }
@@ -109,22 +191,37 @@ impl Core {
         self.save()
     }
 
-    /// The page the site opens on, and the token that signs it in.
-    pub fn site_session(&self) -> (Url, Option<String>) {
-        let token = self.tokens.get();
-        let site = Url::parse(&self.config.site_url).unwrap_or_else(|_| Url::parse(DEFAULT_SITE_URL).expect("default site address"));
-        (site_start(&site, token.is_some(), self.config.team_id.as_deref()), token)
+    /// The page the site opens on, and the token that signs it in. `None` when this PC's own
+    /// server, which serves it, is not running.
+    pub fn site_session(&self) -> Option<(Url, Option<String>)> {
+        let token = self.token();
+        let (address, team) = match self.config.mode {
+            Mode::Online => (&self.config.site_url, self.config.team_id.as_deref()),
+            Mode::Solo => self.solo.as_ref().map(|s| (&s.origin, Some(s.team_id.as_str())))?,
+        };
+        let site = Url::parse(address).unwrap_or_else(|_| Url::parse(DEFAULT_SITE_URL).expect("default site address"));
+        Some((site_start(&site, token.is_some(), team), token))
+    }
+
+    pub fn is_solo(&self) -> bool {
+        self.config.mode == Mode::Solo
     }
 
     /// `None` until the user is logged in and has chosen a team.
     pub fn engine_params(&self) -> Option<EngineParams> {
-        let token = self.tokens.get()?;
-        self.config.team_id.as_ref()?;
+        let token = self.token()?;
+        let mut config = self.config.clone();
+        if let Some(s) = &self.solo {
+            config.server_url = s.origin.clone();
+            config.team_id = Some(s.team_id.clone());
+            config.username = Some(s.username.clone());
+        }
+        config.team_id.as_ref()?;
         Some(EngineParams {
-            config: self.config.clone(),
             token,
-            username: self.config.username.clone().unwrap_or_default(),
-            laps_dir: self.dir.join("laps"),
+            username: config.username.clone().unwrap_or_default(),
+            config,
+            laps_dir: self.dir.join("laps").join(if self.is_solo() { "solo" } else { "online" }),
             lmu_rest_url: lmu_reader::rest::DEFAULT_BASE_URL.into(),
         })
     }
@@ -146,6 +243,24 @@ pub struct AppState {
     pub update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
     /// The bridge shows its full column rather than the bar.
     pub panel_open: AtomicBool,
+}
+
+/// The site shipped with the app.
+pub fn site_dir(app: &AppHandle) -> PathBuf {
+    if cfg!(debug_assertions) {
+        return Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/dist-app");
+    }
+    app.path().resource_dir().unwrap_or_default().join("site")
+}
+
+/// Sends what is left, then ends the app.
+pub async fn quit(app: AppHandle) {
+    stop_engine(&app);
+    let state = app.state::<AppState>();
+    let close = async { state.core.lock().await.close_space().await };
+    // A server that does not answer must not keep the app open.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), close).await;
+    app.exit(0);
 }
 
 fn stop_engine(app: &AppHandle) {
@@ -178,7 +293,7 @@ pub fn restart_engine(app: &AppHandle, core: &Core) {
             if state.server == ServerStatus::Unauthorized {
                 let state = app2.state::<AppState>();
                 let mut core = state.core.lock().await;
-                core.logout();
+                core.token_refused().await;
                 session_expired(&app2, &core);
                 break;
             }
@@ -225,6 +340,28 @@ pub async fn choose_team(app: AppHandle, state: State<'_, AppState>, team_id: St
 }
 
 #[tauri::command]
+pub async fn set_mode(app: AppHandle, state: State<'_, AppState>, mode: Mode) -> Result<(), String> {
+    let mut core = state.core.lock().await;
+    check_mode_change(&current_ui(&state))?;
+    stop_engine(&app);
+    let changed = core.set_mode(mode, &site_dir(&app)).await;
+    restart_engine(&app, &core);
+    open_site(&app, &core);
+    changed
+}
+
+/// Tries again to start this PC's own server; the result is in the boot state.
+#[tauri::command]
+pub async fn retry_solo(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let mut core = state.core.lock().await;
+    stop_engine(&app);
+    core.open_space(&site_dir(&app)).await;
+    restart_engine(&app, &core);
+    open_site(&app, &core);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn get_boot_state(state: State<'_, AppState>) -> Result<BootState, String> {
     Ok(state.core.lock().await.boot_state())
 }
@@ -232,12 +369,12 @@ pub async fn get_boot_state(state: State<'_, AppState>) -> Result<BootState, Str
 #[tauri::command]
 pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, server_url: String, site_url: String) -> Result<(), String> {
     let mut core = state.core.lock().await;
-    let old_site = core.site_session().0;
+    let old_site = core.site_session().map(|s| s.0);
     core.set_options(record_laps, debug, server_url, site_url)?;
     if app.state::<AppState>().engine.lock().unwrap().is_some() {
         restart_engine(&app, &core);
     }
-    if core.site_session().0 != old_site {
+    if core.site_session().map(|s| s.0) != old_site {
         open_site(&app, &core);
     }
     Ok(())
@@ -266,9 +403,22 @@ pub fn app_log(app: &AppHandle) -> LogSink {
     })
 }
 
+fn current_ui(state: &AppState) -> UiState {
+    state.engine.lock().unwrap().as_ref().map(|e| e.ui_state().borrow().clone()).unwrap_or_default()
+}
+
+/// The two spaces never share a stint.
+pub fn check_mode_change(ui: &UiState) -> Result<(), String> {
+    if on_track(ui) { Err("Reviens au garage avant de changer de mode".into()) } else { Ok(()) }
+}
+
+fn on_track(state: &UiState) -> bool {
+    matches!(state.driver.state, DriverState::Driving | DriverState::Pit)
+}
+
 /// An update never installs while the driver is in the car: the restart would cut the telemetry.
 pub fn can_install_update(state: &UiState) -> bool {
-    !matches!(state.driver.state, DriverState::Driving | DriverState::Pit)
+    !on_track(state)
 }
 
 #[derive(Serialize, Clone)]
@@ -295,8 +445,7 @@ pub async fn check_update(app: AppHandle) {
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let ui = state.engine.lock().unwrap().as_ref().map(|e| e.ui_state().borrow().clone()).unwrap_or_default();
-    if !can_install_update(&ui) {
+    if !can_install_update(&current_ui(&state)) {
         return Err("Mise à jour impossible pendant que tu roules : réessaie depuis les menus du jeu".into());
     }
     let update = state.update.lock().await.take().ok_or("Aucune mise à jour disponible")?;

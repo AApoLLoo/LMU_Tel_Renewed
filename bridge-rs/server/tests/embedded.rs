@@ -1,0 +1,120 @@
+//! The server run inside the desktop app: one local account, one team, this PC only.
+
+mod common;
+
+use common::temp_dir;
+use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
+use protocol::{LapSample, LapUpload};
+use serde_json::{Value, json};
+use std::path::Path;
+
+fn config(dir: &Path, port: u16) -> EmbeddedConfig {
+    EmbeddedConfig { db_path: dir.join("solo").join("fbt.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into() }
+}
+
+async fn get(e: &Embedded, path: &str) -> (u16, Value) {
+    let r = reqwest::Client::new().get(format!("{}{path}", e.origin)).bearer_auth(&e.token).send().await.unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+async fn post(e: &Embedded, path: &str, token: &str, body: Value) -> u16 {
+    reqwest::Client::new().post(format!("{}{path}", e.origin)).bearer_auth(token).json(&body).send().await.unwrap().status().as_u16()
+}
+
+fn port(e: &Embedded) -> u16 {
+    e.origin.rsplit(':').next().unwrap().parse().unwrap()
+}
+
+fn lap(session: &str) -> Value {
+    let samples = vec![LapSample::default()];
+    serde_json::to_value(LapUpload { session_id: session.into(), lap: 1, driver_name: "Max".into(), lap_time: Some(91.2), invalidated: false, avg_speed_kmh: 180.0, samples }).unwrap()
+}
+
+#[tokio::test]
+async fn starts_signed_in_with_a_leader() {
+    let dir = temp_dir();
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    assert_eq!((e.username.as_str(), e.team_id.as_str()), ("pilote", "seul"));
+    assert_eq!(get(&e, "/api/my-lineups").await, (200, json!([{ "id": "seul", "myRole": "leader" }])));
+    e.stop().await;
+}
+
+/// The local account has no password, and nobody else can enter its team.
+#[tokio::test]
+async fn nobody_else_gets_in() {
+    let dir = temp_dir();
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    assert_eq!(post(&e, "/api/auth/login", "", json!({ "username": "pilote", "password": "!" })).await, 401);
+    let r = reqwest::Client::new().post(format!("{}/api/auth/register", e.origin)).json(&json!({ "username": "autre", "password": "motdepasse" })).send().await.unwrap();
+    let other: Value = r.json().await.unwrap();
+    let token = other["token"].as_str().unwrap();
+    assert_eq!(post(&e, "/api/teams/seul/join", token, json!({})).await, 401);
+    assert_eq!(post(&e, "/api/teams/seul/join", token, json!({ "password": "!" })).await, 403);
+    e.stop().await;
+}
+
+#[tokio::test]
+async fn restart_keeps_data_and_user() {
+    let dir = temp_dir();
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    let old_token = e.token.clone();
+    assert_eq!(post(&e, "/api/laps", &e.token, lap("seul_RACE_1765400000")).await, 201);
+    e.stop().await;
+
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    let db = fbt_server::db::connect(&dir.path().join("solo").join("fbt.db")).await.unwrap();
+    let counts: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM teams), (SELECT count(*) FROM lap_traces WHERE uploaded_by = (SELECT id FROM users))").fetch_one(&db).await.unwrap();
+    assert_eq!(counts, (1, 1, 1));
+    assert_eq!(get(&e, "/api/my-lineups").await.0, 200);
+    let stale = reqwest::Client::new().get(format!("{}/api/my-lineups", e.origin)).bearer_auth(old_token).send().await.unwrap();
+    assert_eq!(stale.status().as_u16(), 401, "a token only lives as long as its server");
+    db.close().await;
+    e.stop().await;
+}
+
+#[tokio::test]
+async fn busy_port_falls_back() {
+    let dir = temp_dir();
+    let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let busy = taken.local_addr().unwrap().port();
+    let e = start(config(dir.path(), busy)).await.unwrap();
+    assert_ne!(port(&e), busy);
+    assert_eq!(get(&e, "/health").await.0, 200);
+    e.stop().await;
+}
+
+#[tokio::test]
+async fn listens_on_loopback_only() {
+    let dir = temp_dir();
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    assert!(e.origin.starts_with("http://127.0.0.1:"), "{}", e.origin);
+    // The same port is still free on the other addresses: nothing listens there.
+    let all = std::net::TcpListener::bind(("127.0.0.2", port(&e)));
+    assert!(all.is_ok(), "{all:?}");
+    e.stop().await;
+}
+
+#[tokio::test]
+async fn corrupt_db_is_reported_and_kept() {
+    let dir = temp_dir();
+    let c = config(dir.path(), 0);
+    std::fs::create_dir_all(c.db_path.parent().unwrap()).unwrap();
+    let junk = b"ceci n'est pas une base ".repeat(500);
+    std::fs::write(&c.db_path, &junk).unwrap();
+    let path = c.db_path.clone();
+    assert!(start(c).await.is_err());
+    assert_eq!(std::fs::read(path).unwrap(), junk);
+}
+
+#[tokio::test]
+async fn stop_releases_port_and_file() {
+    let dir = temp_dir();
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    assert_eq!(get(&e, "/health").await.0, 200);
+    let used = port(&e);
+    e.stop().await;
+    std::fs::rename(dir.path().join("solo"), dir.path().join("moved")).expect("no open file left");
+    let again = start(config(dir.path(), used)).await.unwrap();
+    assert_eq!(port(&again), used);
+    again.stop().await;
+}

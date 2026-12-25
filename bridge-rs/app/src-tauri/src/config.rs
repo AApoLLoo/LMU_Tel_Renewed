@@ -9,9 +9,19 @@ pub const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:8080";
 pub const DEFAULT_SITE_URL: &str = "http://127.0.0.1:4173";
 const FILE: &str = "config.json";
 
+#[derive(Serialize, Deserialize, TS, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// This PC runs its own server.
+    Solo,
+    Online,
+}
+
+/// The team, the account and the two addresses are those of the online mode.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    pub mode: Mode,
     pub team_id: Option<String>,
     pub team_label: Option<String>,
     /// Account name from the last login: the bridge compares it with the active driver.
@@ -26,10 +36,11 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            mode: Mode::Solo,
             team_id: None,
             team_label: None,
             username: None,
-            record_laps: false,
+            record_laps: true,
             debug: false,
             server_url: DEFAULT_SERVER_URL.into(),
             site_url: DEFAULT_SITE_URL.into(),
@@ -43,11 +54,24 @@ impl Config {
         match std::fs::read(dir.join(FILE)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), None),
             Err(e) => (Config::default(), Some(format!("Réglages illisibles : {e}"))),
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(bytes) => match serde_json::from_slice(&bytes).and_then(Self::from_json) {
                 Ok(c) => (c, None),
                 Err(e) => (Config::default(), Some(format!("Réglages invalides, valeurs par défaut utilisées : {e}"))),
             },
         }
+    }
+
+    /// Settings older than the modes: a server on this PC becomes the solo mode, which records laps.
+    fn from_json(v: serde_json::Value) -> serde_json::Result<Config> {
+        let old = v.get("mode").is_none();
+        let had_record_laps = v.get("record_laps").is_some();
+        let mut c: Config = serde_json::from_value(v)?;
+        if old {
+            let local = tauri::Url::parse(&c.server_url).is_ok_and(|u| matches!(u.host_str(), Some("127.0.0.1" | "localhost")));
+            c.mode = if local { Mode::Solo } else { Mode::Online };
+            c.record_laps = local || (had_record_laps && c.record_laps);
+        }
+        Ok(c)
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
@@ -72,7 +96,7 @@ mod tests {
     #[test]
     fn save_then_load() {
         let dir = tempfile::tempdir().unwrap();
-        let c = Config { team_id: Some("fbt".into()), team_label: Some("FBT 24h".into()), record_laps: true, ..Config::default() };
+        let c = Config { team_id: Some("fbt".into()), team_label: Some("FBT 24h".into()), record_laps: false, ..Config::default() };
         c.save(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).0, c);
     }

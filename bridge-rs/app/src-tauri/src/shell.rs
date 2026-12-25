@@ -54,14 +54,16 @@ pub fn same_site(site_url: &Url, url: &Url) -> bool {
 
 /// Runs before the site's own code: signs it in with the bridge's account, or out. Once per page
 /// opened by the app, so that reloading keeps what the user did on the site since.
-pub fn session_script(site_url: &Url, token: Option<&str>) -> String {
+/// `solo` tells it that it works for a driver alone.
+pub fn session_script(site_url: &Url, token: Option<&str>, solo: bool) -> String {
     let js = |s: &str| serde_json::Value::from(s).to_string();
     let set = match token {
         Some(t) => format!(r#"localStorage.setItem("fbt.token",{})"#, js(t)),
         None => r#"localStorage.removeItem("fbt.token")"#.into(),
     };
+    let solo = if solo { r#"localStorage.setItem("fbt.solo","1")"# } else { r#"localStorage.removeItem("fbt.solo")"# };
     let origin = js(&site_url.origin().ascii_serialization());
-    format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("fbt.session")){{sessionStorage.setItem("fbt.session","1");{set}}}"#)
+    format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("fbt.session")){{sessionStorage.setItem("fbt.session","1");{set};{solo}}}"#)
 }
 
 // ---- Tauri glue ----
@@ -93,10 +95,10 @@ pub fn open_site(app: &AppHandle, core: &Core) {
     if let Some(old) = app.get_webview("site") {
         let _ = old.close();
     }
-    let (start, token) = core.site_session();
+    let Some((start, token)) = core.site_session() else { return };
     let site = start.clone();
     let page = WebviewBuilder::new("site", WebviewUrl::External(start.clone()))
-        .initialization_script(session_script(&start, token.as_deref()))
+        .initialization_script(session_script(&start, token.as_deref(), core.is_solo()))
         .on_navigation(move |url| same_site(&site, url));
     match window.add_child(page, LogicalPosition::new(COLUMN_W, 0.), LogicalSize::new(1., 1.)) {
         Ok(_) => apply_layout(&window),
@@ -140,13 +142,16 @@ mod tests {
 
     #[test]
     fn session_script_quotes_the_token() {
-        let js = session_script(&site(), Some("a\"b"));
+        let js = session_script(&site(), Some("a\"b"), true);
         assert!(js.contains(r#"location.origin==="http://127.0.0.1:4173""#), "{js}");
         assert!(js.contains(r#"localStorage.setItem("fbt.token","a\"b")"#), "{js}");
+        assert!(js.contains(r#"localStorage.setItem("fbt.solo","1")"#), "{js}");
     }
 
     #[test]
     fn session_script_without_token_clears_it() {
-        assert!(session_script(&site(), None).contains(r#"localStorage.removeItem("fbt.token")"#));
+        let js = session_script(&site(), None, false);
+        assert!(js.contains(r#"localStorage.removeItem("fbt.token")"#), "{js}");
+        assert!(js.contains(r#"localStorage.removeItem("fbt.solo")"#), "{js}");
     }
 }

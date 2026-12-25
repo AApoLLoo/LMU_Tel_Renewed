@@ -1,13 +1,13 @@
 use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
 use fbt_bridge_lib::commands::{Core, export_ui_bindings};
-use fbt_bridge_lib::config::{Config, DEFAULT_SITE_URL};
+use fbt_bridge_lib::config::{Config, DEFAULT_SITE_URL, Mode};
 use std::sync::Arc;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 async fn core_with(server: &MockServer) -> (Core, Arc<MemoryStore>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    Config { server_url: server.uri(), ..Config::default() }.save(dir.path()).unwrap();
+    Config { mode: Mode::Online, server_url: server.uri(), ..Config::default() }.save(dir.path()).unwrap();
     let tokens = Arc::new(MemoryStore::default());
     let (core, err) = Core::load(dir.path().to_path_buf(), tokens.clone());
     assert!(err.is_none());
@@ -105,11 +105,12 @@ fn set_options_rejects_bad_url() {
 #[test]
 fn site_opens_on_the_team_with_the_same_token() {
     let dir = tempfile::tempdir().unwrap();
+    Config { mode: Mode::Online, ..Config::default() }.save(dir.path()).unwrap();
     let tokens = Arc::new(MemoryStore::default());
     let (mut core, _) = Core::load(dir.path().to_path_buf(), tokens.clone());
     core.choose_team("fbt".into(), "FBT".into()).unwrap();
     let start = |c: &Core| {
-        let (url, token) = c.site_session();
+        let (url, token) = c.site_session().unwrap();
         (url.path().to_string(), token)
     };
     assert_eq!(start(&core), ("/".into(), None));
@@ -121,9 +122,9 @@ fn site_opens_on_the_team_with_the_same_token() {
 #[test]
 fn unreadable_site_address_falls_back_to_the_default() {
     let dir = tempfile::tempdir().unwrap();
-    Config { site_url: "n'importe quoi".into(), ..Config::default() }.save(dir.path()).unwrap();
+    Config { mode: Mode::Online, site_url: "n'importe quoi".into(), ..Config::default() }.save(dir.path()).unwrap();
     let (core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()));
-    assert!(core.site_session().0.as_str().starts_with(DEFAULT_SITE_URL));
+    assert!(core.site_session().unwrap().0.as_str().starts_with(DEFAULT_SITE_URL));
 }
 
 /// Writes the UI's TypeScript types (run with `--ignored` after changing a type).
