@@ -263,7 +263,9 @@ async fn stopped_team_closes_its_clients() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_site_is_dropped_others_continue() {
-    let (_app, hub) = setup().await;
+    let (app, _) = setup().await;
+    // The driver speaks once: writing 120 laps must not outlast their presence.
+    let hub = Hub::with_timings(Store::local(app.db.clone()), Timings { presence_ttl: Duration::from_secs(60), ..timings() });
     let team = hub.team("nmfs");
     let (out, _rx) = bridge_out();
     let (max, _) = team.bridge_join("max".into(), out).await;
