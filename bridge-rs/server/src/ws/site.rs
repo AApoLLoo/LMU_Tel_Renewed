@@ -2,6 +2,7 @@
 //! snapshot, then the team's events in order and the live car / field at a capped rate.
 
 use super::{WS_MAX, close_with, first_message, send_json};
+use crate::guest::READ_ONLY;
 use crate::hub::{EditError, SiteOut};
 use crate::{AppState, auth, teams};
 use axum::extract::State;
@@ -48,6 +49,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
         return reject(socket, SiteRejectReason::BadToken, "Session expirée : reconnecte-toi", "bad_token").await;
     };
     let role = match teams::membership(&s.db, &team_id, user.id).await {
+        Ok(Some(_)) if s.guest.is_some() => TeamRole::Member,
         Ok(Some(role)) => role,
         // An admin may watch any team, with a leader's rights.
         Ok(None) if user.is_admin => TeamRole::Leader,
@@ -70,11 +72,20 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
     car_rx.mark_unchanged();
     field_rx.mark_unchanged();
     let (mut car_tick, mut field_tick) = (interval(CAR_INTERVAL), interval(FIELD_INTERVAL));
-    if send_json(&mut socket, &SiteEvent::Welcome { role }).await && send_json(&mut socket, &SiteEvent::Snapshot(snapshot)).await {
+    // What a friend may see; everything for the team.
+    let visible = |e: SiteEvent| match &s.guest {
+        Some(g) => g.filter(e),
+        None => Some(e),
+    };
+    let snapshot = visible(SiteEvent::Snapshot(snapshot)).expect("the snapshot always goes out");
+    if send_json(&mut socket, &SiteEvent::Welcome { role }).await && send_json(&mut socket, &snapshot).await {
         loop {
             let ok = tokio::select! {
                 e = events_rx.recv() => match e {
-                    Some(e) => send_json(&mut socket, &e).await,
+                    Some(e) => match visible(e) {
+                        Some(e) => send_json(&mut socket, &e).await,
+                        None => true,
+                    },
                     None => false, // too slow, or team deleted
                 },
                 _ = car_tick.tick() => match changed(&mut car_rx) {
@@ -88,6 +99,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
                 incoming = socket.recv() => match incoming {
                     Some(Ok(Message::Text(t))) => match serde_json::from_str::<SiteRequest>(&t) {
                         Ok(SiteRequest::Hello { .. }) => true,
+                        Ok(_) if s.guest.is_some() => send_json(&mut socket, &SiteEvent::Error { message: READ_ONLY.into() }).await,
                         Ok(SiteRequest::StrategyEdit { base_version, plan }) => match team.strategy_edit(user.username.clone(), base_version, plan).await {
                             Ok(_) => true, // the broadcast reaches the author too
                             Err(EditError::Conflict(current)) => send_json(&mut socket, &SiteEvent::StrategyConflict { current }).await,

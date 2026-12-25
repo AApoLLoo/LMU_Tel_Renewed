@@ -117,9 +117,14 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
     Ok(if inserted == 1 { StatusCode::CREATED } else { StatusCode::OK })
 }
 
+/// A friend sees no session older than this.
+fn since(s: &AppState) -> i64 {
+    s.guest.as_ref().map_or(i64::MIN, |g| g.since_ms)
+}
+
 /// The team of a session, after checking `user` may read it.
 async fn readable_session(s: &AppState, user: &AuthUser, session: &str) -> ApiResult<String> {
-    let team: Option<String> = sqlx::query_scalar("SELECT team_id FROM sessions WHERE id = $1").bind(session).fetch_optional(&s.db).await?;
+    let team: Option<String> = sqlx::query_scalar("SELECT team_id FROM sessions WHERE id = $1 AND started_at >= $2").bind(session).bind(since(s)).fetch_optional(&s.db).await?;
     let team = team.ok_or(ApiError::NotFound)?;
     if !can_read(user, membership(&s.db, &team, user.id).await?) {
         return Err(ApiError::Forbidden);
@@ -134,9 +139,10 @@ async fn sessions(State(s): State<AppState>, user: AuthUser, Path(team): Path<St
     let rows = sqlx::query(
         "SELECT s.id, s.kind, s.track, s.started_at AS ms,
                 (SELECT count(*) FROM lap_traces t WHERE t.session_id = s.id) AS laps
-         FROM sessions s WHERE s.team_id = $1 ORDER BY s.started_at DESC",
+         FROM sessions s WHERE s.team_id = $1 AND s.started_at >= $2 ORDER BY s.started_at DESC",
     )
     .bind(&team)
+    .bind(since(&s))
     .fetch_all(&s.db)
     .await?;
     let list = rows

@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod embedded;
 pub mod error;
+pub mod guest;
 pub mod hub;
 pub mod import;
 pub mod retention;
@@ -37,6 +38,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limiter: Arc<client_ip::LoginLimiter>,
     pub hub: hub::Hub,
+    /// Set for the friends' door only.
+    pub guest: Option<guest::Guest>,
 }
 
 async fn health(State(s): State<AppState>) -> (axum::http::StatusCode, Json<serde_json::Value>) {
@@ -78,12 +81,15 @@ pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::J
     let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
     let addr = listener.local_addr()?;
     tokio::spawn(retention::run(db.clone(), config.retention_days));
-    Ok((addr, serve_on(listener, db, config)))
+    Ok((addr, serve_on(listener, state(db, config))))
+}
+
+fn state(db: SqlitePool, config: Config) -> AppState {
+    AppState { hub: hub::Hub::new(db.clone()), db, config: Arc::new(config), limiter: Arc::default(), guest: None }
 }
 
 /// Serves in a background task; aborting it closes the port.
-fn serve_on(listener: tokio::net::TcpListener, db: SqlitePool, config: Config) -> tokio::task::JoinHandle<()> {
-    let state = AppState { hub: hub::Hub::new(db.clone()), db, config: Arc::new(config), limiter: Arc::default() };
+fn serve_on(listener: tokio::net::TcpListener, state: AppState) -> tokio::task::JoinHandle<()> {
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {

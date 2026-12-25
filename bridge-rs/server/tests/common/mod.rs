@@ -128,7 +128,7 @@ pub type FakeBridge = FakeClient<ServerMessage>;
 pub type FakeSite = FakeClient<SiteEvent>;
 
 impl<In: DeserializeOwned> FakeClient<In> {
-    async fn open(url: String, origin: Option<&str>) -> Self {
+    pub async fn open(url: String, origin: Option<&str>) -> Self {
         let mut req = url.into_client_request().unwrap();
         if let Some(o) = origin {
             req.headers_mut().insert("origin", o.parse().unwrap());

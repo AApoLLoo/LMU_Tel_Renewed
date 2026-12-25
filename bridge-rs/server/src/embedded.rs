@@ -2,10 +2,14 @@
 
 use crate::auth;
 use crate::config::{Config, ProxyMode};
+use crate::guest::{self, Door, Since};
+use crate::AppState;
 use anyhow::Context;
 use sqlx::SqlitePool;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -30,7 +34,8 @@ pub struct Embedded {
     pub token: String,
     pub username: String,
     pub team_id: String,
-    db: SqlitePool,
+    user_id: i64,
+    state: AppState,
     server: JoinHandle<()>,
 }
 
@@ -58,11 +63,9 @@ async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
     };
     let listen_addr = listener.local_addr()?;
     let origin = format!("http://{listen_addr}");
-    let mut jwt_secret = vec![0; 32];
-    getrandom::fill(&mut jwt_secret).map_err(|e| anyhow::anyhow!("{e}"))?;
     let config = Config {
         db_path: c.db_path,
-        jwt_secret,
+        jwt_secret: new_secret()?,
         site_origin: origin.clone(),
         site_dir: Some(c.site_dir),
         listen_addr,
@@ -72,8 +75,15 @@ async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
         hello_timeout: Duration::from_secs(10),
     };
     let token = auth::issue(&config, user_id, &c.username);
-    let server = crate::serve_on(listener, db.clone(), config);
-    Ok(Embedded { origin, token, username: c.username, team_id: c.team_id, db, server })
+    let state = crate::state(db, config);
+    let server = crate::serve_on(listener, state.clone());
+    Ok(Embedded { origin, token, username: c.username, team_id: c.team_id, user_id, state, server })
+}
+
+pub(crate) fn new_secret() -> anyhow::Result<Vec<u8>> {
+    let mut secret = vec![0; 32];
+    getrandom::fill(&mut secret).map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(secret)
 }
 
 /// Creates what is missing, and returns the account's id.
@@ -93,6 +103,11 @@ impl Embedded {
     pub async fn stop(self) {
         self.server.abort();
         let _ = self.server.await;
-        self.db.close().await;
+        self.state.db.close().await;
+    }
+
+    /// A read-only way in, for friends. It works as long as this server runs.
+    pub async fn door(&self, since: Since, show_setup: Arc<AtomicBool>) -> anyhow::Result<Door> {
+        guest::door(&self.state, self.user_id, &self.username, &self.team_id, since, show_setup).await
     }
 }

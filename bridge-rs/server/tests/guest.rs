@@ -1,0 +1,164 @@
+//! The door of the friends: they read the last session, and nothing else.
+
+mod common;
+
+use common::{FakeBridge, FakeSite, temp_dir};
+use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
+use fbt_server::guest::{Door, ORIGIN, Since};
+use protocol::*;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+const OLD: &str = "seul_RACE_1765400000";
+const LAST: &str = "seul_RACE_1765500000";
+
+async fn solo(dir: &Path) -> Embedded {
+    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
+}
+
+async fn serve(door: &Door) -> String {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap();
+    let router = door.router.clone();
+    tokio::spawn(async move { axum::serve(l, router).await });
+    at.to_string()
+}
+
+async fn call(at: &str, method: &str, path: &str, token: &str, body: Option<Value>) -> (u16, Value) {
+    let r = reqwest::Client::new().request(method.parse().unwrap(), format!("http://{at}{path}")).bearer_auth(token).json(&body).send().await.unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// The app's bridge, driving in `session`.
+async fn drive(e: &Embedded, session: &str) -> FakeBridge {
+    let mut b = FakeBridge::open(format!("{}/ws/bridge", e.origin.replacen("http", "ws", 1)), None).await;
+    b.send(BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "test".into(), team_id: "seul".into(), token: e.token.clone() })).await;
+    b.recv().await;
+    b.send(BridgeMessage::Presence(Presence { state: DriverState::Driving, driver_name: "Max".into(), vehicle_index: Some(0), session_kind: SessionKind::Race })).await;
+    b.wait_for(|m| matches!(m, ServerMessage::ActiveDriverChanged { .. })).await;
+    b.send(BridgeMessage::SessionStarted(SessionStarted { session_id: session.into(), kind: SessionKind::Race, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None })).await;
+    b
+}
+
+async fn trace(e: &Embedded, session: &str) {
+    let lap = LapUpload { session_id: session.into(), lap: 1, driver_name: "Max".into(), lap_time: Some(91.2), invalidated: false, avg_speed_kmh: 180.0, samples: vec![LapSample::default()] };
+    assert_eq!(call(e.origin.trim_start_matches("http://"), "POST", "/api/laps", &e.token, Some(json!(lap))).await.0, 201);
+}
+
+fn env() -> BridgeMessage {
+    BridgeMessage::Env(Env { time_scale: Some(1), setup: vec![SetupValue::default()], ..Env::default() })
+}
+
+async fn watch(at: &str, door: &Door) -> (FakeSite, Snapshot) {
+    let mut s = FakeSite::open(format!("ws://{at}/ws/site"), Some(ORIGIN)).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone() }).await;
+    assert!(matches!(s.recv().await, SiteEvent::Welcome { role: TeamRole::Member }));
+    let SiteEvent::Snapshot(snap) = s.recv().await else { panic!("expected the snapshot") };
+    (s, snap)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_reads_the_last_session_only() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    drop(drive(&e, OLD).await);
+    let _b = drive(&e, LAST).await;
+    trace(&e, OLD).await;
+    trace(&e, LAST).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let (_, list) = call(&at, "GET", "/api/teams/seul/sessions", &door.token, None).await;
+    assert_eq!(list.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), [LAST]);
+    assert_eq!(call(&at, "GET", &format!("/api/sessions/{LAST}/laps/1"), &door.token, None).await.0, 200);
+    for path in ["laps", "laps/1", "track"] {
+        assert_eq!(call(&at, "GET", &format!("/api/sessions/{OLD}/{path}"), &door.token, None).await.0, 404, "{path}");
+    }
+
+    let mine = e.door(Since::Always, Arc::default()).await.unwrap();
+    let (_, list) = call(&serve(&mine).await, "GET", "/api/teams/seul/sessions", &mine.token, None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2, "my own laps, to compare");
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_cannot_write() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let _b = drive(&e, LAST).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    for (method, path) in [
+        ("DELETE", format!("/api/sessions/{LAST}")),
+        ("DELETE", "/api/teams/seul".into()),
+        ("POST", "/api/teams".into()),
+        ("POST", "/api/laps".into()),
+        ("POST", "/api/teams/seul/track".into()),
+        ("POST", "/api/auth/register".into()),
+        ("PATCH", "/api/teams/seul/members/pilote".into()),
+    ] {
+        let status = call(&at, method, &path, &door.token, Some(json!({}))).await.0;
+        assert!([403, 404, 405].contains(&status), "{method} {path}: {status}");
+    }
+    let bridge = tokio_tungstenite::connect_async(format!("ws://{at}/ws/bridge")).await;
+    assert!(bridge.is_err(), "a friend never drives here");
+
+    let (mut s, _) = watch(&at, &door).await;
+    s.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({ "a": 1 }) }).await;
+    s.wait_for(|m| matches!(m, SiteEvent::Error { .. })).await;
+    s.send(SiteRequest::ChatSend { text: "salut".into() }).await;
+    s.wait_for(|m| matches!(m, SiteEvent::Error { .. })).await;
+    let db = fbt_server::db::connect(&dir.path().join("fbt.db")).await.unwrap();
+    let kept: (i64, i64) = sqlx::query_as("SELECT (SELECT version FROM strategies), (SELECT count(*) FROM chat_messages)").fetch_one(&db).await.unwrap();
+    assert_eq!(kept, (0, 0));
+    db.close().await;
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_never_gets_strategy_chat_or_hidden_setup() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    b.send(env()).await;
+    let mut me = FakeSite::open(format!("{}/ws/site", e.origin.replacen("http", "ws", 1)), Some(&e.origin)).await;
+    me.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: e.token.clone(), team_id: "seul".into() }).await;
+    me.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({ "secret": 1 }) }).await;
+    me.send(SiteRequest::ChatSend { text: "note à moi".into() }).await;
+    me.wait_for(|m| matches!(m, SiteEvent::Chat(_))).await;
+
+    let show = Arc::new(AtomicBool::new(false));
+    let door = e.door(Since::LastSession, show.clone()).await.unwrap();
+    let (mut s, snap) = watch(&serve(&door).await, &door).await;
+    assert_eq!(snap.session.unwrap().session_id, LAST);
+    assert_eq!((snap.strategy, snap.chat), (StrategyDoc::default(), vec![]));
+    let first = snap.env.unwrap();
+    assert_eq!((first.time_scale, first.setup.len()), (Some(1), 0));
+
+    me.send(SiteRequest::StrategyEdit { base_version: 1, plan: json!({ "secret": 2 }) }).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    me.send(SiteRequest::ChatSend { text: "encore".into() }).await;
+    b.send(env()).await;
+    // The first event is the car's state, still without its setup: strategy and chat never came.
+    let SiteEvent::Env(hidden) = s.recv().await else { panic!("only the car's state goes out") };
+    assert_eq!(hidden.setup.len(), 0);
+    show.store(true, Ordering::Relaxed);
+    b.send(env()).await;
+    let SiteEvent::Env(shown) = s.recv().await else { panic!("only the car's state goes out") };
+    assert_eq!(shown.setup.len(), 1);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_token_is_refused_by_the_main_server() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    assert_eq!(call(e.origin.trim_start_matches("http://"), "GET", "/api/me", &door.token, None).await.0, 401);
+    assert_eq!(call(&serve(&door).await, "GET", "/api/me", &e.token, None).await.0, 401);
+    e.stop().await;
+}
