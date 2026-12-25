@@ -58,6 +58,7 @@
 ### Task 5 : bout en bout
 
 - [x] Hôte et membre par le vrai rendez-vous, écrans regardés, suites complètes, README.
-- [ ] Installateur construit, installé et vérifié. Deux vrais PC sur deux connexions Internet.
+- [x] Installateur construit, installé et vérifié.
+- [ ] Essai avec deux vrais PC sur deux connexions Internet.
 
 Étape suivante, avec son propre plan : reprise automatique (Raft), copie sur chaque PC, consultation après la course.
