@@ -201,7 +201,7 @@ export default function App() {
           <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onTeam={openTeam} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}
       </main>
-      {inRace && (
+      {(inRace || screen === "settings") && (
         <nav className="flex h-[52px] shrink-0 items-center border-t border-line bg-ink-deep px-4">
           <div className="seg">
             <button aria-pressed={screen === "race"} onClick={() => setScreen("race")}>

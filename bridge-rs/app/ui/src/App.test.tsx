@@ -196,6 +196,19 @@ it("keeps_the_name_given_for_a_share", async () => {
   expect(screen.getByLabelText<HTMLInputElement>("Ton nom, vu par tes amis").value).toBe("Zoé");
 });
 
+it("settings_keep_the_tabs", async () => {
+  boot = solo;
+  const none = { state: null, show_setup: false, offered: [], my_setups: [], viewing: null };
+  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_share" ? none : null));
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await click("Bridge");
+  await click("Réglages");
+  expect(screen.getByRole("button", { name: "Course" }).getAttribute("aria-pressed")).toBe("false");
+  await click("Partage");
+  expect(screen.getByRole("button", { name: "Partager ma session" })).toBeTruthy();
+});
+
 it("no_share_tab_online", async () => {
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });
