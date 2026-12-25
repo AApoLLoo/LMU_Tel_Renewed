@@ -1,14 +1,14 @@
 // The four tyres: each layer against its ideal temperature, how the pressure drifts, and what the wear leaves.
 import { tyreWear, wearFromLaps } from '../../engine/tyreWear'
+import { TYRE_WINDOW_C } from '../../engine/trends'
 import { WAITING } from '../../format'
 import type { WallData } from './useWall'
 
 const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
 const LAYERS = ['surface', 'carcasse', 'cœur']
-/** °C from the ideal temperature still read as in the window. */
-const IN_WINDOW_C = 5
 
-const tone = (d: number) => (d < -IN_WINDOW_C ? 'text-rain' : d > IN_WINDOW_C ? 'text-neg' : 'text-pos')
+/** The surface has no verdict: it cools by 30 °C on every straight. */
+const tone = (d: number, layer: string) => (layer === 'surface' ? 'text-fg-1' : d < -TYRE_WINDOW_C ? 'text-rain' : d > TYRE_WINDOW_C ? 'text-neg' : 'text-pos')
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`
 
 export function TyresCard({ wall }: { wall: WallData }) {
@@ -32,7 +32,7 @@ export function TyresCard({ wall }: { wall: WallData }) {
                   const d = t?.layersVsOptimal[k] ?? null
                   return (
                     <div key={layer}>
-                      <div className={`font-mono font-bold ${d === null ? 'text-fg-3' : tone(d)}`}>{d === null ? WAITING : `${signed(d)}°`}</div>
+                      <div className={`font-mono font-bold ${d === null ? 'text-fg-3' : tone(d, layer)}`}>{d === null ? WAITING : `${signed(d)}°`}</div>
                       <div className="text-[11px] text-fg-3">{layer}</div>
                     </div>
                   )

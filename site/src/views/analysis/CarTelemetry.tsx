@@ -5,17 +5,17 @@ import { isHybridCategory } from '../../engine/strategyEngine'
 import { celsius, fraction, kmh, kpa, liters, percent, WAITING } from '../../format'
 import { useLive } from '../../live/useLive'
 import type { Car } from '../../protocol'
+import { TYRE_WINDOW_C } from '../../engine/trends'
 import { Card } from '../../ui/Card'
 import { Stat } from '../../ui/Stat'
 
 const WHEELS = ['AVG', 'AVD', 'ARG', 'ARD']
 const MOTOR_STATE = ['indisponible', 'inactif', 'propulsion', 'recharge']
 
-// Against the compound's optimal temperature when the game gives it, else fixed bands.
+// Against the ideal the game gives for this car's tyre, which changes with the class and the compound.
 const tyreTempColor = (t: number | null, optimal: number | null) =>
-  t === null ? 'text-fg-2'
-    : optimal !== null ? (Math.abs(t - optimal) <= 10 ? 'text-pos' : t > optimal ? 'text-neg' : 'text-rain')
-      : t > 110 ? 'text-neg' : t > 85 ? 'text-pos' : 'text-rain'
+  t === null || optimal === null ? 'text-fg-1'
+    : Math.abs(t - optimal) <= TYRE_WINDOW_C ? 'text-pos' : t > optimal ? 'text-neg' : 'text-rain'
 const wearColor = (w: number | null) => (w === null ? 'bg-ink-hover' : w > 0.8 ? 'bg-pos' : w > 0.5 ? 'bg-flag' : w > 0.3 ? 'bg-flag' : 'bg-neg')
 const compoundColor = (c: string | null) => {
   const u = (c ?? '').toUpperCase()
@@ -24,7 +24,9 @@ const compoundColor = (c: string | null) => {
 }
 
 function Tyre({ car, i }: { car: Car; i: number }) {
-  const temp = car.tyres.surface_c[i] ?? null
+  // The carcass, not the surface: that one cools by 30 °C on every straight.
+  const temp = car.tyres.carcass_c[i] ?? null
+  const optimal = car.tyres.optimal_c?.[i] ?? null
   const wear = car.tyres.wear[i] ?? null
   const compound = car.tyres.compound[i] ?? null
   return (
@@ -33,7 +35,9 @@ function Tyre({ car, i }: { car: Car; i: number }) {
         <span className="text-xs font-bold text-fg-2">{WHEELS[i]}</span>
         {compound && <span className={`rounded border px-1.5 text-xs font-bold ${compoundColor(compound)}`}>{compound}</span>}
       </div>
-      <div className={`font-mono text-2xl font-bold ${tyreTempColor(temp, car.tyres.optimal_c?.[i] ?? null)}`} title={car.tyres.optimal_c?.[i] != null ? `optimal ${celsius(car.tyres.optimal_c[i])}` : undefined}>{celsius(temp)}</div>
+      <div className={`font-mono text-2xl font-bold ${tyreTempColor(temp, optimal)}`} title="Température de la carcasse">{celsius(temp)}</div>
+      <div className="flex justify-between text-sm text-fg-2"><span>Idéale</span><span className="font-mono text-fg-1">{celsius(optimal)}</span></div>
+      <div className="flex justify-between text-sm text-fg-2"><span>Surface</span><span className="font-mono text-fg-1">{celsius(car.tyres.surface_c[i])}</span></div>
       <div className="flex justify-between text-sm text-fg-2"><span>Pression</span><span className="font-mono text-fg-1">{kpa(car.tyres.pressure_kpa[i])}</span></div>
       <div className="flex justify-between text-sm text-fg-2"><span>Usure</span><span className="font-mono text-fg-1">{fraction(wear)}</span></div>
       <div className="h-1.5 overflow-hidden rounded bg-ink-raised"><div className={`glide h-full ${wearColor(wear)}`} style={{ width: `${(wear ?? 0) * 100}%` }} /></div>

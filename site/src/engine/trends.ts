@@ -12,6 +12,9 @@ export interface TyreSample {
   optimal: (number | null)[]
 }
 
+/** °C from the ideal temperature still read as in the window: the game gives the ideal of each car's tyre, not a width. */
+export const TYRE_WINDOW_C = 10
+
 export interface TyreTrend {
   wheel: number
   /** Surface, carcass and inner layer minus the optimal temperature, °C; null when unknown. */

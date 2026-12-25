@@ -27,7 +27,7 @@ test('renders_car_values_with_units', () => {
   expect(screen.getByTestId('gear').textContent).toBe(String(car.gear))
   const fl = screen.getByTestId('tyre-0')
   expect(within(fl).getByText('172 kPa')).toBeTruthy()
-  expect(within(fl).getByText('90 °C')).toBeTruthy()
+  expect(within(fl).getByText('92 °C')).toBeTruthy()
   expect(within(fl).getByText(`${Math.round(car.tyres.wear[0]! * 100)} %`)).toBeTruthy()
   expect(within(fl).getByText('MEDIUM')).toBeTruthy()
   expect(screen.getByText(`${car.fuel_l!.toFixed(1)} L`)).toBeTruthy()
@@ -67,12 +67,19 @@ test('telemetry_shows_regen_and_soc', () => {
   expect(screen.getByText('40 %')).toBeTruthy()
 })
 
-test('tyre_temperature_green_near_optimal', () => {
+test('tyre_judged_on_its_carcass_against_the_ideal_of_the_car', () => {
   const car = { ...demoSnapshot(4500).car! }
-  car.tyres = { ...car.tyres, surface_c: [70, 89, 86, 85], optimal_c: [75, 75, 75, 75] }
+  // GT3 at Monza: on a straight the surface is far below the ideal while the tyre itself is in its window.
+  car.tyres = { ...car.tyres, surface_c: [58, 58, 58, 58], carcass_c: [89, 73, 104, 95], optimal_c: [92, 92, 92, null] }
   setup({ car })
-  expect(within(screen.getByTestId('tyre-0')).getByText('70 °C').className).toContain('text-pos')
-  expect(within(screen.getByTestId('tyre-1')).getByText('89 °C').className).toContain('text-neg')
+  const tyre = (i: number) => within(screen.getByTestId(`tyre-${i}`))
+  expect(tyre(0).getByText('89 °C').className).toContain('text-pos')
+  expect(tyre(0).getByText('92 °C')).toBeTruthy()
+  expect(tyre(0).getByText('58 °C').className).not.toMatch(/text-(pos|neg|rain)/)
+  expect(tyre(1).getByText('73 °C').className).toContain('text-rain')
+  expect(tyre(2).getByText('104 °C').className).toContain('text-neg')
+  // No ideal from the game: no verdict.
+  expect(tyre(3).getByText('95 °C').className).not.toMatch(/text-(pos|neg|rain)/)
 })
 
 /** The demo car as a combustion-only car of `cls`: no electric motor, and no energy unless the class runs on it. */
