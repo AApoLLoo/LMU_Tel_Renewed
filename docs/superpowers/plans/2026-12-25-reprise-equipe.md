@@ -40,7 +40,7 @@
 
 **Produit :** `Stmt::new(sql).bind(v)` ; `Store::local(db)` ; `Store::write(Vec<Stmt>) -> Result<Vec<u64>, StoreError>` (lignes touchées) ; `Store::lock()` pour lire puis écrire ; `StoreError::{Unavailable, Db}` ; `ApiError::Unavailable` (503, `Retry-After`).
 
-- [ ] Test `every_write_gives_its_own_time` : aucune colonne de date ne vient d'une valeur par défaut. Toutes les suites du serveur restent vertes. Commit.
+- [x] Test `every_write_gives_its_own_time` : aucune colonne de date ne vient d'une valeur par défaut. Toutes les suites du serveur restent vertes. Commit.
 
 ### Task 2 : le vote
 
@@ -48,8 +48,8 @@
 
 **Produit :** `Replica::{create, open, answer, write, leading, voters, copy_to, history, shutdown}` ; `trait Peers { call(&PcInfo, Vec<u8>) -> Result<Vec<u8>> }` ; `compare(mine, theirs) -> Standing::{Contained, Newer, Apart}`.
 
-- [ ] La suite de tests d'`openraft` passe sur le journal et la base.
-- [ ] Points 1, 2 et 4 avec des PC en mémoire. Commit.
+- [x] La suite de tests d'`openraft` passe sur le journal et la base.
+- [x] Points 1, 2 et 4 avec des PC en mémoire. Commit.
 
 ### Task 3 : la liaison entre tous les PC
 

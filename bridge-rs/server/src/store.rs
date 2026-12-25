@@ -1,6 +1,7 @@
 //! The only way to write in the database while serving: a batch of statements, all applied or none.
 //! In a team race, the same batch is applied on every PC: nothing in it may depend on the PC.
 
+use crate::replica::Replica;
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::sync::Arc;
@@ -113,12 +114,18 @@ pub(crate) async fn run(conn: &mut SqliteConnection, batch: &[Stmt]) -> sqlx::Re
 pub struct Store {
     db: SqlitePool,
     writing: Arc<Mutex<()>>,
+    replica: Option<Arc<Replica>>,
 }
 
 impl Store {
     /// Writes in this database only.
     pub fn local(db: SqlitePool) -> Store {
-        Store { db, writing: Arc::default() }
+        Store { db, writing: Arc::default(), replica: None }
+    }
+
+    /// Writes in the databases of all the race's PCs, this one included.
+    pub fn replicated(db: SqlitePool, replica: Arc<Replica>) -> Store {
+        Store { db, writing: Arc::default(), replica: Some(replica) }
     }
 
     /// To read.
@@ -132,17 +139,27 @@ impl Store {
 
     /// To read, then write what was decided: nothing else is written meanwhile.
     pub async fn lock(&self) -> Writing<'_> {
-        Writing { store: self, _held: self.writing.lock().await }
+        let held = self.writing.lock().await;
+        let lead = match &self.replica {
+            Some(r) => Some((r.clone(), r.ready().await)),
+            None => None,
+        };
+        Writing { store: self, lead, _held: held }
     }
 }
 
 pub struct Writing<'a> {
     store: &'a Store,
+    /// Under which leadership the reads are made: under another one, they may be out of date.
+    lead: Option<(Arc<Replica>, Option<crate::replica::Lead>)>,
     _held: MutexGuard<'a, ()>,
 }
 
 impl Writing<'_> {
     pub async fn write(self, batch: Vec<Stmt>) -> Result<Vec<u64>, StoreError> {
+        if let Some((replica, lead)) = self.lead {
+            return replica.write(lead.ok_or(StoreError::Unavailable)?, batch).await;
+        }
         let mut tx = self.store.db.begin_with("BEGIN IMMEDIATE").await?;
         let changed = run(&mut tx, &batch).await?;
         tx.commit().await?;

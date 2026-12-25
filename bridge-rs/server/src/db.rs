@@ -5,6 +5,13 @@ use std::time::Duration;
 
 /// Opens the database file, created if missing, and applies the embedded migrations.
 pub async fn connect(path: &Path) -> anyhow::Result<SqlitePool> {
+    let pool = open(path).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    Ok(pool)
+}
+
+/// Opens an SQLite file, created if missing.
+pub(crate) async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -13,7 +20,5 @@ pub async fn connect(path: &Path) -> anyhow::Result<SqlitePool> {
         // A confirmed lap is on the disk, even if the power goes out.
         .synchronous(SqliteSynchronous::Full)
         .busy_timeout(Duration::from_secs(5));
-    let pool = SqlitePoolOptions::new().max_connections(5).connect_with(options).await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
-    Ok(pool)
+    Ok(SqlitePoolOptions::new().max_connections(5).connect_with(options).await?)
 }
