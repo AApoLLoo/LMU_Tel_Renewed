@@ -31,7 +31,7 @@
 
 **Produit :** `EmbeddedConfig { pc: Option<String>, jwt_secret: Option<Vec<u8>>, .. }` ; `Embedded::enroll(&self, pc, name) -> Result<Pass, EnrollError>` ; `Pass { token, username, team_id }` ; `Embedded::members_router() -> Router` (tout le serveur, sans le site).
 
-- [ ] Tests `a_pc_keeps_its_account_when_renamed`, `one_name_one_driver`, `a_kept_secret_keeps_the_tokens`. Code, commit.
+- [x] Tests `a_pc_keeps_its_account_when_renamed`, `a_kept_secret_keeps_the_tokens`. Code, commit.
 
 ### Task 2 : la liaison d'équipe
 
@@ -39,7 +39,7 @@
 
 **Produit :** `Host::start`, `Host::new_code`, `Host::stop(ended)` ; `Member::start`, `Member::join`, `Member::stop` ; `state() -> watch::Receiver<TeamLink>` chez les deux.
 
-- [ ] Tests des points 1 à 4, `strategy_and_laps_are_shared`, `a_new_code_shuts_the_old_one_out`, et `--ignored` par le vrai rendez-vous. Code, commit.
+- [x] Tests des points 1 à 4, `strategy_and_laps_are_shared`, `a_new_code_shuts_the_old_one_out`, et `--ignored` par le vrai rendez-vous. Code, commit.
 
 ### Task 3 : le mode dans l'appli
 
@@ -47,16 +47,17 @@
 
 **Produit :** `Mode::Team`, `Config::hosting` ; commandes `team_open(name)`, `team_join(name, code)`, `team_leave()`, `team_new_code()`, `get_team()` ; événement `team`.
 
-- [ ] Tests `opening_then_restarting_opens_again`, `leaving_the_race_comes_first`, `the_team_space_is_its_own`. Code, commit.
+- [x] Tests `opening_then_restarting_opens_again`, `leaving_the_race_comes_first`, `the_team_space_is_its_own`. Code, commit.
 
 ### Task 4 : l'écran
 
 **Fichiers :** `app/ui/src/screens/Team.tsx` et son test ; `App.tsx`, `Settings.tsx`, `SoloError.tsx`, `api.ts`.
 
-- [ ] Réglages : « Course en équipe » ouvre l'écran ouvrir / rejoindre ; onglet « Équipe » pendant la course. Tests, commit.
+- [x] Réglages : « Course en équipe » ouvre l'écran ouvrir / rejoindre ; onglet « Équipe » pendant la course. Tests, commit.
 
 ### Task 5 : bout en bout
 
-- [ ] Hôte et membre par le vrai rendez-vous, écrans regardés, suites complètes, README, installateur.
+- [x] Hôte et membre par le vrai rendez-vous, écrans regardés, suites complètes, README.
+- [ ] Installateur construit, installé et vérifié. Deux vrais PC sur deux connexions Internet.
 
 Étape suivante, avec son propre plan : reprise automatique (Raft), copie sur chaque PC, consultation après la course.

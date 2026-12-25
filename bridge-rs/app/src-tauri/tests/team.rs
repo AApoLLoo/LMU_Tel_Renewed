@@ -1,13 +1,18 @@
 //! A team race between PCs, without a rendezvous: here every address is this PC's.
 
+use fbt_bridge_lib::config::Config;
+use fbt_bridge_lib::engine::{Engine, EngineParams};
 use fbt_bridge_lib::log::LogSink;
 use fbt_bridge_lib::share::{Invite, Kind, LinkState};
 use fbt_bridge_lib::team::{Entry, Host, HostConfig, Member, MemberConfig, TeamLink, pc_id};
 use fbt_server::embedded::{Embedded, EmbeddedConfig, HostKeys, start};
 use futures_util::{SinkExt, StreamExt};
+use lmu_reader::testing::SnapBuilder;
+use lmu_reader::{ReaderError, ReplaySource, Snapshot};
 use protocol::{LapSample, LapUpload};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
@@ -122,6 +127,39 @@ async fn strategy_and_laps_are_shared() {
     lea_screen.send(Message::text(json!({ "t": "strategy_edit", "base_version": 0, "plan": { "arrets": 3 } }).to_string())).await.unwrap();
     let plan = next(&mut max_screen, "strategy").await;
     assert_eq!((&plan["plan"], &plan["edited_by"]), (&json!({ "arrets": 3 }), &json!("Léa")));
+    lea.stop().await;
+    h.end(false).await;
+}
+
+/// A member drives: its bridge talks to the host through the link, and everybody sees the car.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_whole_team_sees_the_member_who_drives() {
+    let dir = site().await;
+    let h = hosting(dir.path(), false).await;
+    let lea = Member::start(config(dir.path(), 2, "Léa", h.host.invite(), None)).await.unwrap();
+    let pass = lea.entry().pass;
+    let mut screens = [dashboard(&h.server.origin, &h.server.token).await, dashboard(&lea.origin, &pass.token).await];
+
+    let mut b = SnapBuilder::new();
+    b.session(10, false).speed_ms(50.0);
+    let frames: Vec<Snapshot> = (0..300).map(|i| b.lap(1).lap_dist(i as f64).snapshot()).collect();
+    let source = Mutex::new(Some(ReplaySource::from_snapshots(frames, Duration::from_millis(16))));
+    let engine = Engine::start(
+        Box::new(move || source.lock().unwrap().take().map(|s| Box::new(s) as _).ok_or(ReaderError::GameNotRunning)),
+        EngineParams {
+            config: Config { team_id: Some(pass.team_id), server_url: lea.origin.clone(), ..Config::default() },
+            token: pass.token,
+            username: pass.username,
+            laps_dir: dir.path().join("laps"),
+            lmu_rest_url: "http://127.0.0.1:9".into(),
+        },
+        LogSink::discard(),
+    );
+    for screen in &mut screens {
+        assert_eq!(next(screen, "active_driver").await["name"], "Léa");
+        next(screen, "car").await;
+    }
+    engine.stop();
     lea.stop().await;
     h.end(false).await;
 }

@@ -30,13 +30,17 @@ The header's license forbids redistribution: never commit it or the generated bi
 Réglages → Mode:
 
 - **Seul** (default): the app runs `fbt-server` itself, on `127.0.0.1` only (port 47800, or any free one), serves the site from it and signs in with a local account. Data: `%APPDATA%\FBT Bridge\solo\fbt.db`. No Internet needed.
+- **Course en équipe**: one driver's PC hosts the race, up to 15 others join it with the code of the « Équipe » tab
+  (direct links, iroh, encrypted). Everybody drives, sees and edits the same race. The host's PC must stay on: if it
+  stops, the others wait for its return and keep their laps until then; no other PC takes over yet. Data, on the host only:
+  `%APPDATA%\FBT Bridge\equipe\fbt.db`. Design: `docs/superpowers/specs/2026-12-25-trois-modes-design.md`.
 - **Serveur en ligne**: the app sends to `server_url` and shows the site from `site_url` (Réglages → Avancé), with the user's account.
 
 In **Seul**, the « Partage » tab links the PCs of up to 8 friends directly (iroh, encrypted, no telemetry through a server):
 whoever pastes the code sees the others' last session live, read only, and saves the setup files they offer. Design:
 `docs/superpowers/specs/2026-12-25-partage-direct-design.md`.
 
-Laps waiting to be sent stay in their own mode (`laps\solo`, `laps\online`).
+Laps waiting to be sent stay in their own mode (`laps\solo`, `laps\online`, `laps\equipe*`).
 
 In a debug build the site comes from `site/dist-app`: run `npm run build:app` in `site/` first.
 
