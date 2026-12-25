@@ -38,6 +38,12 @@ Le code a avancé depuis l'écriture du plan.
 - La note d'une série passe par `PATCH`, déjà autorisé, au lieu de `PUT`.
 - Traverser la voie des stands sans s'arrêter ne commence pas une série.
 - Mesuré dans le jeu : le premier tour de sortie porte le numéro 0 et n'est pas enregistré ; après un arrêt, la voiture sort déjà sur le tour suivant.
+- `RunStarted.left_s` (horloge de la séance) distingue une nouvelle sortie dans le même tour d'un message renvoyé après une coupure.
+- Les amis ne voient pas les essais. Un essai se supprime et se recrée, il ne se modifie pas.
+- La comparaison porte sur deux séries de la même séance.
+- « Utiliser pour la stratégie » : le rythme est ramené à des pneus neufs. Sans usure mesurable, le réglage de course reste (`tyre_deg_s` vaut alors `null`). Les chiffres d'un autre circuit sont signalés et pas utilisés. Le sec et le mouillé, ou deux voitures, ne se mélangent pas. Une course en cours garde ses propres mesures.
+- Les noms des réglages et `setupDiff` sont dans `site/src/engine/setup.ts`. Les réglages se comparent par cran, sans l'essence, l'énergie, les arrêts ni la gomme.
+- Restent les tâches 1 et 7 (créer un setup) : elles demandent le jeu lancé et un pilote au garage.
 
 ### Task 1 : relever ce que le jeu donne vraiment sur les setups
 
