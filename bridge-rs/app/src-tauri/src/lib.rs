@@ -12,6 +12,7 @@ pub mod log;
 pub mod race;
 pub mod rates;
 pub mod recorder;
+pub mod share;
 pub mod shell;
 pub mod solo;
 pub mod track;
