@@ -15,6 +15,21 @@ pub struct LapUpload {
     pub samples: Vec<LapSample>,
 }
 
+/// A circuit's outline as the game gives it, sent over HTTP (`POST /api/teams/{id}/track`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct TrackUpload {
+    pub track: String,
+    pub points: Vec<TrackPoint>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct TrackPoint {
+    pub x: f64,
+    pub z: f64,
+    /// Distance from the line, metres.
+    pub d: f64,
+}
+
 /// One point of the lap trace.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
 pub struct LapSample {

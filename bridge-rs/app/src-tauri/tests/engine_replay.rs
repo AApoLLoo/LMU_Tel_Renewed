@@ -89,6 +89,48 @@ async fn sends_expected_rates_and_records_lap() {
     assert_eq!(queued, 1, "lap file not queued");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn sends_the_circuit_from_the_garage() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let http = MockServer::start().await;
+    // A square of 4 km; the car stands near its corner, 100 m into the lap.
+    let side = |i: i32| match i / 100 {
+        0 => (i * 10, 0),
+        1 => (1000, (i - 100) * 10),
+        2 => (1000 - (i - 200) * 10, 1000),
+        _ => (0, 1000 - (i - 300) * 10),
+    };
+    let map: Vec<_> = (0..400).map(side).map(|(x, z)| serde_json::json!({"type": 0, "x": x, "y": 0, "z": z})).collect();
+    Mock::given(method("GET")).and(path("/rest/watch/trackmap")).respond_with(ResponseTemplate::new(200).set_body_json(map)).mount(&http).await;
+    Mock::given(method("POST"))
+        .and(path("/api/teams/fbt/track"))
+        .and(header("authorization", "Bearer jwt"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let mut b = SnapBuilder::new();
+    b.session(10, false).set_info(|i| {
+        i.mLapDist = 4000.0;
+        i.mTrackName[0] = b'M' as _;
+    }).set_scoring(0, |s| {
+        s.mInGarageStall = true;
+        s.mLapDist = 100.0;
+        s.mPos = lmu_reader::bindings::TelemVect3::from_xyz([0.0, 0.0, 5.0]);
+    });
+    let frames = (0..3 * FPS).map(|_| b.snapshot()).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(factory_once(frames), EngineParams { lmu_rest_url: http.uri(), ..params(http.uri(), dir.path().into()) }, LogSink::discard());
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    engine.stop();
+    let sent = http.received_requests().await.unwrap();
+    let body: protocol::TrackUpload = sent.iter().find(|r| r.url.path() == "/api/teams/fbt/track").expect("circuit sent").body_json().unwrap();
+    assert!(!body.track.is_empty());
+    let line = body.points[0];
+    assert!(line.d < 10.0 && line.x.abs() < 1.0 && (line.z - 105.0).abs() < 11.0, "{line:?}");
+}
+
 /// Gives `Timeout` forever, like a game that stopped publishing frames.
 struct Frozen;
 impl GameSource for Frozen {

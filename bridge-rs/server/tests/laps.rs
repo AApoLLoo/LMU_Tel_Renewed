@@ -183,6 +183,25 @@ async fn track_outline_from_fastest_valid_lap_serves_later_sessions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn track_outline_from_the_game_wins_over_laps() {
+    let (app, max, lea, bob) = setup().await;
+    session_on(&app, SESSION, "Le Mans").await;
+    assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 1, 130.0, false, 1000)).await, 201);
+    let points = json!([{"x": 1.0, "z": 2.0, "d": 0.0}, {"x": 3.0, "z": 4.0, "d": 10.0}, {"x": 5.0, "z": 6.0, "d": 20.0}]);
+    let post = |token: &str, body: serde_json::Value| {
+        let (app, token) = (&app, token.to_owned());
+        async move { call(app, "POST", "/api/teams/fbt/track", Some(&token), Some(body)).await.0 }
+    };
+    assert_eq!(post(&max, json!({"track": "Le Mans", "points": points})).await, 200);
+    assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 2, 90.0, false, 1000)).await, 201);
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&lea), None).await, (200, points.clone()));
+
+    assert_eq!(post(&bob, json!({"track": "Le Mans", "points": points})).await, 403);
+    assert_eq!(post(&max, json!({"track": "", "points": points})).await, 422);
+    assert_eq!(post(&max, json!({"track": "Le Mans", "points": []})).await, 422);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn non_member_cannot_read_track_outline() {
     let (app, _, _, bob) = setup().await;
     session_on(&app, SESSION, "Le Mans").await;

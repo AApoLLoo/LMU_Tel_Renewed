@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
-use protocol::{LapSample, LapUpload};
+use protocol::{LapSample, LapUpload, TrackUpload};
 use serde_json::{Value, json};
 use sqlx::Row;
 use std::io::Read;
@@ -215,6 +215,26 @@ async fn session_track(State(s): State<AppState>, user: AuthUser, Path(session):
     Ok(Json(points.unwrap_or_else(|| Value::Array(vec![]))))
 }
 
+/// The circuit as the game gives it. Kept with a lap time of 0, so no lap replaces it.
+async fn game_track(State(s): State<AppState>, user: AuthUser, Path(team): Path<String>, Json(up): Json<TrackUpload>) -> ApiResult<StatusCode> {
+    if membership(&s.db, &team, user.id).await?.is_none() {
+        return Err(ApiError::Forbidden);
+    }
+    if up.track.is_empty() || up.track.len() > 200 || !(3..=5000).contains(&up.points.len()) {
+        return Err(ApiError::Unprocessable("Circuit illisible".into()));
+    }
+    sqlx::query(
+        "INSERT INTO track_outlines (team_id, track, lap_time, points) VALUES ($1, $2, 0, $3)
+         ON CONFLICT (team_id, track) DO UPDATE SET lap_time = 0, points = EXCLUDED.points, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)",
+    )
+    .bind(&team)
+    .bind(&up.track)
+    .bind(json!(up.points))
+    .execute(&s.db)
+    .await?;
+    Ok(StatusCode::OK)
+}
+
 async fn delete_session(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Response> {
     let team = readable_session(&s, &user, &session).await?;
     if !can_manage(&user, membership(&s.db, &team, user.id).await?) {
@@ -229,6 +249,7 @@ async fn delete_session(State(s): State<AppState>, user: AuthUser, Path(session)
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/teams/{id}/sessions", get(sessions))
+        .route("/api/teams/{id}/track", post(game_track))
         .route("/api/sessions/{id}", delete(delete_session))
         .route("/api/sessions/{id}/laps", get(session_laps))
         .route("/api/sessions/{id}/laps/{lap}", get(lap))

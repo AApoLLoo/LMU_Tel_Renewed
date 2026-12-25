@@ -1,5 +1,6 @@
 //! HTTP client for the team server.
 
+use protocol::TrackUpload;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -76,6 +77,11 @@ impl ServerApi {
     pub async fn my_lineups(&self, token: &str) -> Result<Vec<Lineup>, ApiError> {
         let req = self.client.get(format!("{}/api/my-lineups", self.base)).bearer_auth(token);
         Self::check(req.send().await).await?.json().await.map_err(|e| ApiError::Network(e.to_string()))
+    }
+
+    pub async fn upload_track(&self, token: &str, team: &str, track: &TrackUpload) -> Result<(), ApiError> {
+        let req = self.client.post(format!("{}/api/teams/{team}/track", self.base)).bearer_auth(token).json(track);
+        Self::check(req.send().await).await.map(|_| ())
     }
 
     pub async fn upload_lap(&self, token: &str, body: &[u8]) -> Result<(), ApiError> {

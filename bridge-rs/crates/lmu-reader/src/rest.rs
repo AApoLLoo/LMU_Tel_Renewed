@@ -15,16 +15,18 @@ enum Route {
     Weather,
     Sessions,
     Garage,
+    TrackMap,
     RepairAndRefuel,
     PitEstimate,
     Usage,
 }
 
 /// (route, path, polling interval; `None` = once per session)
-const ROUTES: [(Route, &str, Option<Duration>); 6] = [
+const ROUTES: [(Route, &str, Option<Duration>); 7] = [
     (Route::Weather, "/rest/sessions/weather", None),
     (Route::Sessions, "/rest/sessions", None),
     (Route::Garage, "/rest/garage/getPlayerGarageData", None),
+    (Route::TrackMap, "/rest/watch/trackmap", None),
     (Route::RepairAndRefuel, "/rest/garage/UIScreen/RepairAndRefuel", Some(Duration::from_millis(200))),
     (Route::PitEstimate, "/rest/strategy/pitstop-estimate", Some(Duration::from_secs(1))),
     (Route::Usage, "/rest/strategy/usage", Some(Duration::from_secs(1))),
@@ -57,6 +59,8 @@ pub struct RestData {
     pub pit_stop_times: Option<PitStopTimes>,
     /// Tyres the team may use in the session (`SESSSET_tires_available_in_garage`).
     pub tyres_available: Option<i64>,
+    /// The circuit's racing line, a closed loop of `[x, z]` that starts anywhere on the lap.
+    pub track_map: Option<Vec<[f64; 2]>>,
 }
 
 /// Pit crew timings from RepairAndRefuel's `pitStopTimes.times` (seconds; fills per second).
@@ -152,7 +156,8 @@ impl RestPoller {
         if !resp.status().is_success() {
             return None;
         }
-        resp.json().await.ok()
+        // `null` is how the game says "not now", in the menus for example.
+        resp.json().await.ok().filter(|v: &Value| !v.is_null())
     }
 }
 
@@ -185,7 +190,14 @@ fn apply(d: &mut RestData, route: Route, body: Option<&Value>) {
             d.pit_stop_estimate = body.cloned();
         }
         Route::Usage => d.stint_usage = body.cloned(),
+        Route::TrackMap => d.track_map = body.map(racing_line),
     }
+}
+
+/// Type 0 is the racing line; the others are the pit lane, the garages and the grid.
+fn racing_line(v: &Value) -> Vec<[f64; 2]> {
+    let points = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    points.iter().filter(|p| p["type"] == 0).filter_map(|p| Some([num(p, "/x")?, num(p, "/z")?])).collect()
 }
 
 fn pit_stop_times(t: &Value) -> PitStopTimes {

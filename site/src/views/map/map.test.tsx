@@ -107,6 +107,27 @@ test('outline_drawn_from_loaded_track', async () => {
   await waitFor(() => expect(screen.getByTestId('track').getAttribute('d')).toMatch(/Z$/))
 })
 
+test('circuit_drawn_before_any_car_drives', async () => {
+  setup(() => Promise.resolve(demoTrack()), null)
+  await waitFor(() => expect(screen.getByTestId('track').getAttribute('d')).toMatch(/^M/))
+  expect(screen.queryByText(/En attente|se dessine/)).toBeNull()
+})
+
+test('circuit_asked_again_until_it_is_there', async () => {
+  vi.useFakeTimers()
+  try {
+    const load = vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('réseau')).mockResolvedValue(demoTrack())
+    setup(load, null)
+    expect(screen.getByText(/En attente/)).toBeTruthy()
+    await act(() => vi.advanceTimersByTimeAsync(10_100))
+    expect(screen.getByTestId('track')).toBeTruthy()
+    await act(() => vi.advanceTimersByTimeAsync(20_000))
+    expect(load).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('outline_drawn_from_the_field_without_any_lap', async () => {
   const store = setup(() => Promise.resolve(null))
   await waitFor(() => expect(screen.getByText(/se dessine/)).toBeTruthy())

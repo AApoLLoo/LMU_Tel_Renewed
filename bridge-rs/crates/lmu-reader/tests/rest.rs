@@ -92,6 +92,21 @@ async fn non_repeating_routes_polled_once_per_session() {
 }
 
 #[tokio::test]
+async fn track_map_keeps_the_racing_line_and_waits_for_the_circuit() {
+    let server = MockServer::start().await;
+    let route = "/rest/watch/trackmap";
+    // In the menus the game answers 200 with null: the circuit is not there yet.
+    Mock::given(method("GET")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::Value::Null)).up_to_n_times(1).mount(&server).await;
+    serve(&server, route, serde_json::json!([
+        {"type": 0, "x": -2.5, "y": -0.4, "z": -73.4}, {"type": 0, "x": -3.1, "y": -0.4, "z": -78.7},
+        {"type": 1, "x": 9.0, "y": 0.0, "z": 9.0}, {"type": 12, "x": 8.0, "y": 0.0, "z": 8.0}])).await;
+    let mut p = RestPoller::new(&server.uri());
+    let t0 = Instant::now();
+    assert_eq!(p.poll(t0).await.track_map, None);
+    assert_eq!(p.poll(t0 + Duration::from_secs(6)).await.track_map, Some(vec![[-2.5, -73.4], [-3.1, -78.7]]));
+}
+
+#[tokio::test]
 async fn repeating_route_respects_interval() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

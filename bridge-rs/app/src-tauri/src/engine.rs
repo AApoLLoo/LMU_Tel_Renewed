@@ -1,6 +1,6 @@
 //! Orchestrates reading, sending, recording and UI state.
 
-use crate::api::ServerApi;
+use crate::api::{ApiError, ServerApi};
 use crate::config::Config;
 use crate::convert::{self, cstr, scoring_for};
 use crate::lap_queue::{LapQueue, run_uploader};
@@ -9,9 +9,10 @@ use crate::log::LogSink;
 use crate::race::{RaceTracker, StintTracker};
 use crate::rates::{GAME_RETRY, Scheduler, UI};
 use crate::recorder::LapRecorder;
+use crate::track;
 use lmu_reader::rest::{RestData, RestPoller};
 use lmu_reader::{FrameStatus, GameSource, ReaderError, Snapshot};
-use protocol::{BridgeMessage, DriverState, Field, Hello, PROTOCOL_VERSION, Presence, SessionKind};
+use protocol::{BridgeMessage, DriverState, Field, Hello, PROTOCOL_VERSION, Presence, SessionKind, TrackUpload};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +27,7 @@ const FRAME_WAIT: Duration = Duration::from_millis(200);
 const NO_FRAMES: Duration = Duration::from_secs(2);
 const QUEUE_MAX_BYTES: u64 = 500 * 1024 * 1024;
 const REST_POLL: Duration = Duration::from_millis(100);
+const TRACK_RETRY: Duration = Duration::from_secs(5);
 const DEBUG_DUMP: Duration = Duration::from_secs(3);
 
 pub type SourceFactory = Box<dyn Fn() -> Result<Box<dyn GameSource>, ReaderError> + Send>;
@@ -122,6 +124,9 @@ impl Engine {
             }
         });
 
+        let (track_tx, track_rx) = watch::channel(None);
+        let track = tokio::spawn(run_track_uploader(track_rx, ServerApi::new(&p.config.server_url), p.token.clone(), team_id.clone(), log.clone()));
+
         let (rest_tx, rest_rx) = watch::channel(RestData::default());
         let rest = tokio::spawn({
             let (stop, game_up, session_reset) = (stop.clone(), game_up.clone(), session_reset.clone());
@@ -152,12 +157,14 @@ impl Engine {
             debug: p.config.debug,
             game_up,
             session_reset,
+            track: track_tx,
+            track_sent: false,
             tracker: RaceTracker::new(team_id),
         };
         let stop_flag = stop.clone();
         std::thread::Builder::new().name("lmu-reader".into()).spawn(move || reader.run(&stop_flag)).expect("reader thread");
 
-        Engine { stop, ui, tasks: vec![uploader, rest] }
+        Engine { stop, ui, tasks: vec![uploader, rest, track] }
     }
 
     pub fn ui_state(&self) -> watch::Receiver<UiState> {
@@ -185,7 +192,27 @@ struct Reader {
     debug: bool,
     game_up: Arc<AtomicBool>,
     session_reset: Arc<AtomicBool>,
+    track: watch::Sender<Option<TrackUpload>>,
+    /// The circuit of this session was handed to the uploader.
+    track_sent: bool,
     tracker: RaceTracker,
+}
+
+/// Sends each circuit once, again while the server cannot be reached. The map also builds up from laps, so any refusal is final.
+async fn run_track_uploader(mut rx: watch::Receiver<Option<TrackUpload>>, api: ServerApi, token: String, team: String, log: LogSink) {
+    while rx.changed().await.is_ok() {
+        let Some(t) = rx.borrow_and_update().clone() else { continue };
+        while let Err(e) = api.upload_track(&token, &team, &t).await {
+            match e {
+                ApiError::Network(_) => tokio::time::sleep(TRACK_RETRY).await,
+                ApiError::Server(404 | 405, _) => break, // a server older than this route
+                e => {
+                    log.warn(format!("Carte du circuit non envoyée : {e}"));
+                    break;
+                }
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -288,6 +315,7 @@ impl Reader {
             self.session_reset.store(true, Ordering::Relaxed);
             *stints = StintTracker::default();
             recorder.reset();
+            self.track_sent = false;
             self.send(live, "session_started", BridgeMessage::SessionStarted(s));
         }
         let idx = snap.player_index();
@@ -324,6 +352,7 @@ impl Reader {
                 session_kind: convert::session_kind(snap.scoring_info().mSession),
             };
             self.send(live, "presence", BridgeMessage::Presence(p));
+            self.send_track(snap);
         }
         let Some(i) = idx.filter(|_| driving) else {
             live.field = None;
@@ -344,6 +373,28 @@ impl Reader {
         if due.env {
             let env = convert::env(&self.rest.borrow());
             self.send(live, "env", BridgeMessage::Env(env));
+        }
+    }
+
+    /// Hands the game's circuit to the uploader, once per session, as soon as it matches where the cars are.
+    fn send_track(&mut self, snap: &Snapshot) {
+        if self.track_sent {
+            return;
+        }
+        let info = snap.scoring_info();
+        let track = cstr(&{ info.mTrackName });
+        let rest = self.rest.borrow();
+        let Some(map) = rest.track_map.as_ref().filter(|_| !track.is_empty()) else { return };
+        let cars: Vec<_> = (0..snap.vehicle_count())
+            .filter_map(|i| snap.vehicle_scoring(i))
+            .map(|v| {
+                let [x, _, z] = { v.mPos }.xyz();
+                (x, z, v.mLapDist)
+            })
+            .collect();
+        if let Some(points) = track::outline(map, info.mLapDist, &cars) {
+            self.track.send_replace(Some(TrackUpload { track, points }));
+            self.track_sent = true;
         }
     }
 

@@ -76,7 +76,7 @@ function useStamped(items: Omit<Call, 'at'>[], now: number): Call[] {
 
 export default function WallView() {
   const { wall, selected, select } = useSharedWall()
-  const hasField = useLive(useDashboard().store, (s) => s.field !== null)
+  const inSession = useLive(useDashboard().store, (s) => s.session !== null)
   const stint = wall?.data.stints.find((s) => s.id === selected && !s.isDone)
   useStintShortcuts({ nudge: wall && stint ? (d) => wall.edit((p) => nudgeLaps(p, stint, d)) : null, undo: wall?.undo ?? (() => {}) })
   const calls = useStamped(wall ? callsOf(wall) : [], wall?.now ?? 0)
@@ -84,7 +84,7 @@ export default function WallView() {
     return (
       <>
         <Card title="Direct"><p className="text-fg-2">En attente des données du bridge : le plan se calcule dès qu'une voiture roule. Tu peux déjà préparer la course dans Stratégie.</p></Card>
-        {hasField && <section className="fbt-panel flex min-h-[28rem] flex-1 p-5"><TrackMap /></section>}
+        {inSession && <section className="fbt-panel flex min-h-[28rem] flex-1 p-5"><TrackMap /></section>}
       </>
     )
   }

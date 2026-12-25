@@ -14,6 +14,7 @@ pub mod rates;
 pub mod recorder;
 pub mod shell;
 pub mod solo;
+pub mod track;
 
 use auth_store::KeyringStore;
 use commands::{AppState, Core};

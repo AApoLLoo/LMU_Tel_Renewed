@@ -1,4 +1,4 @@
-// Circuit map: drawn from positions along the lap, of a recorded lap and of every car on track (2 Hz), so it shows before we drive.
+// Circuit map: the game's own outline once the bridge has sent it, else positions along the lap, of a recorded lap and of every car on track (2 Hz).
 import { useEffect, useState } from 'react'
 import { carClass, raceClasses } from '../../classes'
 import { useDashboard } from '../../dashboard/context'
@@ -13,6 +13,8 @@ const PLAYER_COLOR = '#ffffff'
 const MARGIN = 50
 /** Length of the trail behind a car, as a share of the lap. */
 const TRAIL = 0.022
+/** The bridge sends the circuit shortly after the session starts: asked again until it is there. */
+const TRACK_RETRY_MS = 5000
 
 const position = (v: FieldVehicle): Point | null => (v.x !== null && v.z !== null ? { x: v.x, z: v.z } : null)
 /** Cars on the racing line: not in the pit lane or the garage, with a position and a distance along the lap. */
@@ -39,11 +41,17 @@ export function TrackMap() {
   useEffect(() => {
     if (!sessionId || !loadTrack) return
     let current = true
-    loadTrack(sessionId)
-      .then((points) => current && points && add(sessionId, points))
-      .catch(() => {}) // the cars on track still draw it
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = async () => {
+      const points = await loadTrack(sessionId).catch(() => null) // the cars on track still draw it
+      if (!current) return
+      if (points) add(sessionId, points)
+      else timer = setTimeout(load, TRACK_RETRY_MS)
+    }
+    void load()
     return () => {
       current = false
+      clearTimeout(timer)
     }
   }, [sessionId, loadTrack])
 
@@ -59,15 +67,14 @@ export function TrackMap() {
     return store.subscribe(take)
   }, [store])
 
-  if (!field) return <Waiting />
-
   const outline = known.session === sessionId ? known.outline : new Map<number, Point>()
-  const trackLength = field.session.track_length_m ?? null
+  const trackLength = field?.session.track_length_m ?? null
+  const vehicles = field?.vehicles ?? []
   const { runs, closed } = outlineRuns(outline, trackLength)
   const path = runs.flat()
   const cum = closed ? lengths(path) : []
   const share = trackLength ? Math.min(100, Math.round((outline.size * 1000) / trackLength)) : null
-  const cars = field.vehicles.map((v) => ({ v, at: position(v) })).filter((c): c is { v: FieldVehicle; at: Point } => c.at !== null)
+  const cars = vehicles.map((v) => ({ v, at: position(v) })).filter((c): c is { v: FieldVehicle; at: Point } => c.at !== null)
   const all = [...path, ...cars.map((c) => c.at)]
   if (!all.length) return <Waiting />
   const b = bounds(all)
@@ -75,7 +82,7 @@ export function TrackMap() {
   const d = runs.map((r) => r.map((p, i) => { const q = toSvg(p); return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}` }).join(' ')).join(' ') + (closed ? ' Z' : '')
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   // Our car last, so it is drawn on top.
-  const classes = raceClasses(field.vehicles.filter((v) => !v.is_player))
+  const classes = raceClasses(vehicles.filter((v) => !v.is_player))
   const ordered = [...cars].sort((a, c) => Number(a.v.is_player) - Number(c.v.is_player))
 
   const lo = toSvg({ x: b.minX, z: b.maxZ })
@@ -84,9 +91,9 @@ export function TrackMap() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {!closed && <p className="text-sm text-fg-2">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
+      {field && !closed && <p className="text-sm text-fg-2">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
       <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="min-h-0 w-full flex-1 basis-80" role="group" aria-label="Carte du circuit">
-        <path key={`edge${closed}`} d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke={field.session.game_phase === CAUTION_PHASE ? '#fbbf24' : '#33466a'} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
+        <path key={`edge${closed}`} d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke={field?.session.game_phase === CAUTION_PHASE ? '#fbbf24' : '#33466a'} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
         <path key={`road${closed}`} data-testid="track" d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke="#141d30" strokeWidth={17} strokeLinejoin="round" strokeLinecap="round" />
         {closed && trackLength && ordered.map(({ v, at }) => {
           if (v.in_pits || v.in_garage || v.lap_distance_m === null) return null
