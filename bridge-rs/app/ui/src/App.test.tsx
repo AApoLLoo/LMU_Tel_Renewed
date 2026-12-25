@@ -209,9 +209,9 @@ it("a_race_opens_from_the_settings_and_has_its_tab", async () => {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "team_open") {
       boot = { ...solo, team: ["equipe", "Course en équipe"], config: { ...solo.config, mode: "team", hosting: true } };
-      link = { hosting: true, code: "", pcs: [], problem: null };
+      link = { role: "host", code: "", pcs: [], takeover: "too_few", problem: null, other: null, newer: null, stopped_at: null };
     }
-    return Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_team" ? { state: link, last_host: null } : null);
+    return Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_team" ? { state: link, last_host: null, has_copy: true, old_copies: [] } : null);
   });
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });
@@ -224,7 +224,7 @@ it("a_race_opens_from_the_settings_and_has_its_tab", async () => {
   expect(screen.queryByRole("button", { name: "Partage" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Se déconnecter" })).toBeNull();
   // The code comes once the rendezvous answers.
-  await act(async () => emit("team", { hosting: true, code: "EQUIPE-abc", pcs: [], problem: null }));
+  await act(async () => emit("team", { role: "host", code: "EQUIPE-abc", pcs: [], takeover: "too_few", problem: null, other: null, newer: null, stopped_at: null }));
   expect(screen.getByLabelText<HTMLInputElement>("Code de l'équipe").value).toBe("EQUIPE-abc");
 });
 

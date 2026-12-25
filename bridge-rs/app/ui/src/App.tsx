@@ -69,7 +69,11 @@ export default function App() {
       on<LogLine>("log", (l) => setLogs((prev) => [...prev.slice(-(MAX_LINES - 1)), l])),
       // A friend who left is no longer watched: the app went back to my dashboard.
       on<ShareState | null>("share", (state) => setShare((s) => s && { ...s, state, viewing: state?.peers.some((p) => p.id === s.viewing) ? s.viewing : null })),
-      on<TeamLink>("team", (state) => setTeam((t) => (t?.state ? { ...t, state } : t))),
+      on<TeamLink>("team", (state) => {
+        setTeam((t) => (t?.state ? { ...t, state } : t));
+        // Nothing is recorded any more.
+        if (state.role === "ended") setUi(EMPTY_UI);
+      }),
       on<{ version: string }>("update-available", (u) => setUpdate(u)),
       on<null>("auth-expired", () => {
         setUi(EMPTY_UI);

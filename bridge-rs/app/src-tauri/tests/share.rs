@@ -22,7 +22,7 @@ struct Pc {
 async fn solo(dir: &Path) -> Embedded {
     std::fs::create_dir_all(dir.join("site")).unwrap();
     std::fs::write(dir.join("site/index.html"), "<p>le site</p>").unwrap();
-    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into(), host: None }).await.unwrap()
+    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
 }
 
 /// `name`'s app, with one lap recorded in `LAST` on both PCs: same session name, other data.

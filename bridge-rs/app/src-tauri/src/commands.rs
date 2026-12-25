@@ -10,10 +10,11 @@ use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::setups::{self, Offered};
 use crate::share::{Invite, Kind, SetupFile, Share, ShareConfig, ShareState, clean_name};
 use crate::solo;
-use crate::team::{self, Entry, Host, HostConfig, Member, MemberConfig, TeamLink};
+use crate::team::{self, Race, RaceConfig, Reading, Role, TeamLink};
 use crate::team_keys::{Joined, TeamKeys};
-use fbt_server::embedded::{self, Embedded, EmbeddedConfig, HostKeys};
+use fbt_server::embedded::Embedded;
 use fbt_server::guest::Since;
+use fbt_server::race::Pass;
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
 use serde::Serialize;
@@ -75,16 +76,34 @@ struct Sharing {
 pub struct TeamInfo {
     /// `None` outside a race.
     pub state: Option<TeamLink>,
-    /// Who hosted the last race joined from this PC.
+    /// Who hosted the last race left from this PC, that may still be running.
     pub last_host: Option<String>,
+    /// This PC has the copy of a race, to read.
+    pub has_copy: bool,
+    /// The older copies put aside, the latest first.
+    pub old_copies: Vec<String>,
 }
 
 /// What answers at this PC's own address.
 enum Here {
     Solo(Embedded),
-    Host(Embedded, Host),
-    /// The entry is the one in use, kept from an earlier launch: the host may have given another since.
-    Member(Member, Entry),
+    Race(Race, Account),
+    /// A copy of a race, read outside of it.
+    Reading(Reading),
+}
+
+/// What this PC uses in a race. Another one is needed when the race goes on in a new one.
+struct Account {
+    pass: Pass,
+    race: String,
+    /// Laps waiting for a team never go to another.
+    began_at: i64,
+}
+
+impl Account {
+    async fn of(race: &Race) -> Option<Account> {
+        Some(Account { race: race.id()?, pass: race.pass().await?, began_at: race.began_at().await })
+    }
 }
 
 const IN_RACE: &str = "Termine ou quitte d'abord la course en équipe, dans l'onglet Équipe";
@@ -152,7 +171,6 @@ impl Core {
         let opened = match self.config.mode {
             Mode::Online => return,
             Mode::Solo => solo::start(&self.dir, site_dir).await.map(Here::Solo),
-            Mode::Team if self.config.hosting => self.host_race(site_dir).await,
             Mode::Team => self.back_in_race(site_dir).await,
         };
         match opened {
@@ -161,95 +179,104 @@ impl Core {
         }
     }
 
-    /// The members of a race wait for this PC, which may come back.
+    /// In a race, another PC takes over; this one may come back.
     pub async fn close_space(&mut self) {
-        self.close(false).await;
-    }
-
-    async fn close(&mut self, race_over: bool) {
         self.stop_share().await;
         match self.here.take() {
             None => {}
             Some(Here::Solo(server)) => server.stop().await,
-            Some(Here::Host(server, host)) => {
-                host.stop(race_over).await;
-                server.stop().await;
+            Some(Here::Race(race, _)) => {
+                race.leave().await;
+                race.stop().await;
             }
-            Some(Here::Member(member, _)) => member.stop().await,
+            Some(Here::Reading(copy)) => copy.stop().await,
         }
     }
 
-    async fn host_race(&self, site_dir: &Path) -> Result<Here, String> {
-        let keys = TeamKeys::load(&*self.team_keys)?;
-        let name = self.config.share_name.clone();
-        let server = embedded::start(EmbeddedConfig {
-            db_path: self.dir.join("equipe").join("fbt.db"),
-            site_dir: site_dir.into(),
-            port: team::PORT,
-            username: name.clone(),
-            team_id: "equipe".into(),
-            host: Some(HostKeys { pc: team::pc_id(&keys.key), jwt_secret: keys.jwt.to_vec() }),
-        });
-        let server = server.await.map_err(|e| format!("Impossible d'ouvrir les données de l'équipe sur ce PC : {e:#}"))?;
-        let config = HostConfig { key: keys.key, secret: keys.secret, name, members: server.members(), rendezvous: self.rendezvous, udp_port: 0, log: self.log.clone() };
-        match Host::start(config).await {
-            Ok(host) => Ok(Here::Host(server, host)),
-            Err(e) => {
-                server.stop().await;
-                Err(e)
-            }
-        }
+    fn team_dir(&self) -> PathBuf {
+        self.dir.join("equipe")
     }
 
-    /// The race this PC was in when the app closed; the host may be away.
+    /// The race this PC was in when the app closed; the others may be away.
     async fn back_in_race(&self, site_dir: &Path) -> Result<Here, String> {
-        let config = self.member_config(&self.config.share_name, None, site_dir)?;
-        let Joined { entry, .. } = TeamKeys::load(&*self.team_keys)?.joined.ok_or("Aucune course à rejoindre")?;
-        Ok(Here::Member(Member::start(MemberConfig { entry: Some(entry.clone()), ..config }).await?, entry))
+        let config = self.race_config(&self.config.share_name, None, site_dir)?;
+        let copy = fbt_server::race::peek(&config.dir).await.map_err(|e| format!("Impossible d'ouvrir les données de l'équipe sur ce PC : {e:#}"))?;
+        let race = match (copy.history.is_empty(), self.config.hosting) {
+            (false, _) => Race::resume(config).await?,
+            // Opened by a version without the takeover.
+            (true, true) => Race::open(config).await?,
+            (true, false) => return Err("Ce PC n'a pas de copie de la course : repasse en mode Seul, puis rejoins-la avec le code".into()),
+        };
+        Self::in_race(race).await
     }
 
-    /// What joining a race needs; the last one without a code. It starts without this lock: linking
+    async fn in_race(race: Race) -> Result<Here, String> {
+        match Account::of(&race).await {
+            Some(account) => Ok(Here::Race(race, account)),
+            None => {
+                race.stop().await;
+                Err("Ton compte n'est pas dans cette copie de la course : rejoins-la avec le code".into())
+            }
+        }
+    }
+
+    /// What a race needs: that of `code`, or the last one. Joining starts without this lock: linking
     /// takes seconds.
-    pub fn member_config(&self, name: &str, code: Option<&str>, site_dir: &Path) -> Result<MemberConfig, String> {
+    pub fn race_config(&self, name: &str, code: Option<&str>, site_dir: &Path) -> Result<RaceConfig, String> {
         let keys = TeamKeys::load(&*self.team_keys)?;
-        let code = match code {
-            Some(c) => c.to_string(),
-            None => keys.joined.ok_or("Aucune course à rejoindre")?.code,
+        let invite = match (code, &keys.joined) {
+            (Some(c), _) => Some(Invite::decode(c, Kind::Team)?),
+            // This PC opened that race: the others are those of its copy.
+            (None, Some(j)) => Some(Invite::decode(&j.code, Kind::Team)?),
+            (None, None) => None,
         };
-        Ok(MemberConfig {
+        let own = |i: &Invite| code.is_none() && i.addr.id.to_string() == team::pc_id(&keys.key);
+        Ok(RaceConfig {
             key: keys.key,
-            invite: Invite::decode(&code, Kind::Team)?,
+            secret: invite.as_ref().map_or(keys.secret, |i| i.secret),
             name: name.into(),
-            entry: None,
+            dir: self.team_dir(),
             site_dir: site_dir.into(),
             port: team::PORT,
             rendezvous: self.rendezvous,
+            to: invite.filter(|i| !own(i)).map(|i| i.addr),
             log: self.log.clone(),
         })
     }
 
     /// Checked before the seconds that joining takes, and again after.
     pub fn may_enter_race(&self) -> Result<(), String> {
-        if matches!(self.here, Some(Here::Host(..) | Here::Member(..))) { Err(IN_RACE.into()) } else { Ok(()) }
+        if matches!(self.here, Some(Here::Race(..))) { Err(IN_RACE.into()) } else { Ok(()) }
     }
 
-    /// Enters the race that `member` is linked to.
-    pub async fn install_member(&mut self, member: Member, name: &str) -> Result<(), String> {
-        let entered = self.may_enter_race().and_then(|()| {
-            let mut keys = TeamKeys::load(&*self.team_keys)?;
-            let code = member.state().borrow().code.clone();
-            keys.joined = Some(Joined { code, entry: member.entry() });
-            keys.save(&*self.team_keys)?;
-            self.enter_race(false, name)
-        });
+    /// The copy of the race is free: joining replaces it.
+    pub async fn close_copy(&mut self) {
+        if let Some(Here::Reading(_)) = self.here {
+            self.close_space().await;
+        }
+    }
+
+    /// Enters the race that was just joined.
+    pub async fn install_race(&mut self, race: Race, name: &str) -> Result<(), String> {
+        let link = race.state().borrow().clone();
+        let entered = self.may_enter_race().and_then(|()| self.keep_race(&race, &link)).and_then(|()| self.enter_race(false, name));
         if let Err(e) = entered {
-            member.stop().await;
+            race.leave().await;
+            race.stop().await;
             return Err(e);
         }
-        self.close(false).await;
-        let entry = member.entry();
-        self.here = Some(Here::Member(member, entry));
+        let here = Self::in_race(race).await?;
+        self.close_space().await;
+        self.here = Some(here);
         Ok(())
+    }
+
+    /// Keeps the way back into a race.
+    fn keep_race(&self, race: &Race, link: &TeamLink) -> Result<(), String> {
+        let mut keys = TeamKeys::load(&*self.team_keys)?;
+        let host = link.pcs.iter().find(|p| p.hosting).or(link.pcs.first()).map(|p| p.name.clone());
+        keys.joined = Some(Joined { code: race.invite().encode(Kind::Team), host: host.unwrap_or_default() });
+        keys.save(&*self.team_keys)
     }
 
     fn enter_race(&mut self, hosting: bool, name: &str) -> Result<(), String> {
@@ -264,53 +291,145 @@ impl Core {
         if clean_name(name).is_empty() {
             return Err("Indique ton nom de pilote".into());
         }
-        let old = self.config.clone();
-        self.enter_race(true, name)?;
-        self.open_space(site_dir).await;
-        if self.here.is_some() {
-            return Ok(());
+        let secret = TeamKeys::load(&*self.team_keys)?.secret;
+        let config = RaceConfig { secret, to: None, ..self.race_config(name, None, site_dir)? };
+        self.close_space().await;
+        let opened = async {
+            let race = Race::open(config).await?;
+            let kept = self.keep_race(&race, &TeamLink::default()).and_then(|()| self.enter_race(true, name));
+            if let Err(e) = kept {
+                race.stop().await;
+                return Err(e);
+            }
+            Self::in_race(race).await
+        };
+        match opened.await {
+            Ok(here) => {
+                self.here = Some(here);
+                Ok(())
+            }
+            Err(e) => {
+                self.open_space(site_dir).await;
+                Err(e)
+            }
         }
-        let why = self.here_error.clone();
-        self.config = old;
-        self.save()?;
-        self.open_space(site_dir).await;
-        Err(why)
     }
 
-    /// Back to the solo mode. When this PC hosts, the race is over for the whole team.
+    /// Back to the mode before. In a race, the others go on without this PC.
     pub async fn leave_race(&mut self, site_dir: &Path) -> Result<(), String> {
-        if self.config.mode != Mode::Team {
-            return Ok(());
+        if self.config.mode == Mode::Team {
+            self.config.mode = Mode::Solo;
+            self.save().inspect_err(|_| self.config.mode = Mode::Team)?;
         }
-        self.config.mode = Mode::Solo;
-        self.save().inspect_err(|_| self.config.mode = Mode::Team)?;
-        self.close(true).await;
+        if let Some(Here::Race(race, _)) = &self.here {
+            let link = race.state().borrow().clone();
+            let kept = if link.role == Role::Ended || link.pcs.is_empty() {
+                TeamKeys::load(&*self.team_keys).and_then(|mut k| {
+                    k.joined = None;
+                    k.save(&*self.team_keys)
+                })
+            } else {
+                self.keep_race(race, &link)
+            };
+            if let Err(e) = kept {
+                self.log.log(Level::Warn, e);
+            }
+        }
         self.open_space(site_dir).await;
         Ok(())
     }
 
-    /// The code given so far opens nothing more.
-    pub fn new_team_code(&mut self) -> Result<(), String> {
-        let Some(Here::Host(_, host)) = &self.here else { return Err("Seul l'hôte de la course peut changer le code".into()) };
+    fn race(&self) -> Result<&Race, String> {
+        match &self.here {
+            Some(Here::Race(race, _)) => Ok(race),
+            _ => Err("Aucune course en cours".into()),
+        }
+    }
+
+    /// Host: the race is over for the whole team.
+    pub async fn end_race(&self) -> Result<(), String> {
+        self.race()?.end().await
+    }
+
+    /// Without a host: goes on from this PC's copy.
+    pub async fn restart_race(&self) -> Result<(), String> {
+        self.race()?.restart().await
+    }
+
+    /// Follows the race of another PC, that went on differently.
+    pub async fn follow_other(&self, id: &str) -> Result<(), String> {
+        self.race()?.follow(id).await
+    }
+
+    /// Host: the code given so far opens nothing more.
+    pub async fn new_team_code(&mut self) -> Result<(), String> {
+        let race = self.race()?;
+        let secret = team::new_secret()?;
+        race.new_code(secret).await?;
         let mut keys = TeamKeys::load(&*self.team_keys)?;
-        keys.secret = team::new_secret()?;
+        keys.secret = secret;
         keys.save(&*self.team_keys)?;
-        host.new_code(keys.secret);
-        Ok(())
+        self.keep_race(race, &TeamLink::default())
+    }
+
+    /// Opens a copy of a race to read it: the last one, or one put aside.
+    pub async fn read_copy(&mut self, old: Option<&str>, site_dir: &Path) -> Result<(), String> {
+        self.may_enter_race()?;
+        let file = match old {
+            None => self.team_dir().join("fbt.db"),
+            // Only a name from the list.
+            Some(name) if self.old_copies().iter().any(|c| c == name) => self.team_dir().join("copies").join(format!("{name}.db")),
+            Some(_) => return Err("Cette copie n'existe plus".into()),
+        };
+        let pc = team::pc_id(&TeamKeys::load(&*self.team_keys)?.key);
+        self.close_space().await;
+        match Reading::open(&file, &pc, site_dir, team::PORT).await {
+            Ok(copy) => {
+                self.here = Some(Here::Reading(copy));
+                Ok(())
+            }
+            Err(e) => {
+                self.open_space(site_dir).await;
+                Err(e)
+            }
+        }
+    }
+
+    fn old_copies(&self) -> Vec<String> {
+        let files = std::fs::read_dir(self.team_dir().join("copies")).into_iter().flatten().filter_map(|f| Some(f.ok()?.path()));
+        let mut names: Vec<_> = files.filter(|p| p.extension().is_some_and(|x| x == "db")).filter_map(|p| Some(p.file_stem()?.to_str()?.to_string())).collect();
+        names.sort_unstable_by(|a, b| b.cmp(a));
+        names
     }
 
     /// Follows the race; `None` outside one.
     pub fn team_link(&self) -> Option<tokio::sync::watch::Receiver<TeamLink>> {
-        match &self.here {
-            Some(Here::Host(_, host)) => Some(host.state()),
-            Some(Here::Member(member, _)) => Some(member.state()),
-            _ => None,
-        }
+        self.race().ok().map(Race::state)
     }
 
     pub fn team_info(&self) -> TeamInfo {
-        let last_host = TeamKeys::load(&*self.team_keys).ok().and_then(|k| Some(k.joined?.entry.host));
-        TeamInfo { state: self.team_link().map(|l| l.borrow().clone()), last_host }
+        let state = match &self.here {
+            Some(Here::Race(race, _)) => Some(race.state().borrow().clone()),
+            Some(Here::Reading(copy)) => Some(copy.state()),
+            _ => None,
+        };
+        let last_host = TeamKeys::load(&*self.team_keys).ok().and_then(|k| k.joined).map(|j| j.host);
+        TeamInfo { state, last_host, has_copy: self.team_dir().join("fbt.db").exists(), old_copies: self.old_copies() }
+    }
+
+    /// The race goes on in a new one, where this PC has another account. True when it is now in use.
+    pub async fn follow_account(&mut self) -> bool {
+        let Some(Here::Race(race, used)) = &mut self.here else { return false };
+        if race.id().is_none_or(|id| id == used.race) {
+            return false;
+        }
+        match Account::of(race).await {
+            Some(new) => {
+                *used = new;
+                true
+            }
+            None => false,
+        }
     }
 
     /// What a new share needs. It starts without this lock: linking takes seconds.
@@ -399,21 +518,16 @@ impl Core {
         Ok(())
     }
 
-    /// The server refused the token. True when the host of the race has given a newer one, now in use.
+    /// The server refused the token. True when the race has given a newer one, now in use.
     pub async fn token_refused(&mut self) -> bool {
-        if let Some(Here::Member(member, used)) = &mut self.here
-            && member.entry() != *used
-        {
-            *used = member.entry();
-            let entry = used.clone();
-            let kept = TeamKeys::load(&*self.team_keys).and_then(|mut k| {
-                k.joined.iter_mut().for_each(|j| j.entry = entry.clone());
-                k.save(&*self.team_keys)
-            });
-            if let Err(e) = kept {
-                self.log.log(Level::Warn, e);
-            }
-            return true;
+        if let Some(Here::Race(race, used)) = &mut self.here {
+            return match Account::of(race).await {
+                Some(new) => {
+                    *used = new;
+                    true
+                }
+                None => false,
+            };
         }
         match self.config.mode {
             Mode::Online => self.logout(),
@@ -428,13 +542,19 @@ impl Core {
     /// Address, token, team and account of what answers on this PC.
     fn local(&self) -> Option<(&str, &str, &str, &str)> {
         Some(match self.here.as_ref()? {
-            Here::Solo(s) | Here::Host(s, _) => (&s.origin, &s.token, &s.team_id, &s.username),
-            Here::Member(m, e) => (&m.origin, &e.pass.token, &e.pass.team_id, &e.pass.username),
+            Here::Solo(s) => (&s.origin, &s.token, &s.team_id, &s.username),
+            Here::Race(r, a) => (&r.origin, &a.pass.token, &a.pass.team_id, &a.pass.username),
+            Here::Reading(c) => (&c.origin, &c.pass().token, &c.pass().team_id, &c.pass().username),
         })
     }
 
+    /// Reading a copy shows the team's space, whatever the mode kept for the next launch.
+    fn mode(&self) -> Mode {
+        if matches!(self.here, Some(Here::Reading(_))) { Mode::Team } else { self.config.mode }
+    }
+
     fn token(&self) -> Option<String> {
-        match self.config.mode {
+        match self.mode() {
             Mode::Online => self.tokens.get(),
             Mode::Solo | Mode::Team => self.local().map(|l| l.1.into()),
         }
@@ -446,7 +566,7 @@ impl Core {
 
     pub fn boot_state(&self) -> BootState {
         let label = if self.is_solo() { solo::TEAM_LABEL } else { TEAM_LABEL };
-        let (team, solo) = match (self.config.mode, self.local()) {
+        let (team, solo) = match (self.mode(), self.local()) {
             (Mode::Online, _) => (self.config.team_id.clone().map(|id| (id, self.config.team_label.clone().unwrap_or_default())), SoloState::Off),
             (_, Some((_, _, team, _))) => (Some((team.into(), label.into())), SoloState::Ready),
             (_, None) => (None, SoloState::Failed { message: self.here_error.clone() }),
@@ -454,7 +574,7 @@ impl Core {
         BootState {
             logged_in: self.token().is_some(),
             team,
-            config: self.config.clone(),
+            config: Config { mode: self.mode(), ..self.config.clone() },
             solo,
             version: env!("CARGO_PKG_VERSION").into(),
         }
@@ -506,7 +626,7 @@ impl Core {
             return Some((site_start(&Url::parse(&v.origin).ok()?, true, Some(&v.team_id)), Some(v.token)));
         }
         let token = self.token();
-        let (address, team) = match self.config.mode {
+        let (address, team) = match self.mode() {
             Mode::Online => (self.config.site_url.as_str(), self.config.team_id.as_deref()),
             Mode::Solo | Mode::Team => self.local().map(|(origin, _, team, _)| (origin, Some(team)))?,
         };
@@ -516,7 +636,7 @@ impl Core {
 
     /// What the site shows at the moment.
     pub fn space(&self) -> Space {
-        match (self.config.mode, self.sharing.as_ref().is_some_and(|s| s.viewing.is_some())) {
+        match (self.mode(), self.sharing.as_ref().is_some_and(|s| s.viewing.is_some())) {
             (Mode::Online, _) => Space::Online,
             (Mode::Team, _) => Space::Team,
             (Mode::Solo, false) => Space::Mine,
@@ -525,11 +645,14 @@ impl Core {
     }
 
     pub fn is_solo(&self) -> bool {
-        self.config.mode == Mode::Solo
+        self.mode() == Mode::Solo
     }
 
-    /// `None` until the user is logged in and has chosen a team.
+    /// `None` until the user is logged in and has chosen a team, and when the race can only be read.
     pub fn engine_params(&self) -> Option<EngineParams> {
+        if self.team_info().state.is_some_and(|s| s.role == Role::Ended) {
+            return None;
+        }
         let token = self.token()?;
         let mut config = self.config.clone();
         if let Some((origin, _, team, username)) = self.local() {
@@ -541,9 +664,8 @@ impl Core {
         let laps = match &self.here {
             None => "online".into(),
             Some(Here::Solo(_)) => "solo".into(),
-            // Laps waiting for one host never go to another.
-            Some(Here::Host(..)) => "equipe".into(),
-            Some(Here::Member(m, _)) => format!("equipe-{}", &m.host_id()[..16]),
+            Some(Here::Race(_, a)) => format!("equipe-{}", a.began_at),
+            Some(Here::Reading(_)) => return None,
         };
         Some(EngineParams {
             token,
@@ -589,7 +711,7 @@ pub async fn quit(app: AppHandle) {
     let state = app.state::<AppState>();
     let close = async { state.core.lock().await.close_space().await };
     // A server that does not answer must not keep the app open.
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), close).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(6), close).await;
     app.exit(0);
 }
 
@@ -697,14 +819,26 @@ pub async fn retry_solo(app: AppHandle, state: State<'_, AppState>) -> Result<()
     Ok(())
 }
 
-/// Tells the page about the race, until it ends.
+/// Tells the page about the race, until this PC leaves it.
 pub fn follow_race(app: &AppHandle, core: &Core) {
     let Some(mut link) = core.team_link() else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let mut ended = link.borrow().role == Role::Ended;
         while link.changed().await.is_ok() {
             let now = link.borrow_and_update().clone();
+            let over = std::mem::replace(&mut ended, now.role == Role::Ended) != ended;
             let _ = app.emit("team", now);
+            let state = app.state::<AppState>();
+            let mut core = state.core.lock().await;
+            // Left while waiting for the lock: what is open now is not this race.
+            if core.team_link().is_none_or(|l| !l.same_channel(&link)) {
+                return;
+            }
+            if core.follow_account().await || over {
+                restart_engine(&app, &core);
+                open_site(&app, &core);
+            }
         }
     });
 }
@@ -724,24 +858,38 @@ pub async fn team_open(app: AppHandle, state: State<'_, AppState>, name: String)
 #[tauri::command]
 pub async fn team_join(app: AppHandle, state: State<'_, AppState>, name: String, code: Option<String>) -> Result<(), String> {
     let config = {
-        let core = state.core.lock().await;
+        let mut core = state.core.lock().await;
         check_mode_change(&current_ui(&state))?;
         core.may_enter_race()?;
-        core.member_config(&name, code.as_deref(), &site_dir(&app))?
+        let config = core.race_config(&name, code.as_deref(), &site_dir(&app))?;
+        core.close_copy().await;
+        config
     };
-    let member = Member::start(config).await?;
+    let joined = Race::join(config).await;
     let mut core = state.core.lock().await;
+    let race = match joined {
+        Ok(race) => race,
+        Err(e) => {
+            // The copy that was open is closed.
+            if core.boot_state().solo != SoloState::Ready {
+                core.open_space(&site_dir(&app)).await;
+                show_space(&app, &core);
+            }
+            return Err(e);
+        }
+    };
     if let Err(e) = check_mode_change(&current_ui(&state)) {
-        member.stop().await;
+        race.leave().await;
+        race.stop().await;
         return Err(e);
     }
     stop_engine(&app);
-    let entered = core.install_member(member, &name).await;
+    let entered = core.install_race(race, &name).await;
     show_space(&app, &core);
     entered
 }
 
-/// Ends the race when this PC hosts it, leaves it otherwise.
+/// Leaves the race, which goes on without this PC, or closes the copy being read.
 #[tauri::command]
 pub async fn team_leave(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let mut core = state.core.lock().await;
@@ -752,9 +900,36 @@ pub async fn team_leave(app: AppHandle, state: State<'_, AppState>) -> Result<()
     left
 }
 
+/// Ends the race for the whole team.
+#[tauri::command]
+pub async fn team_end(state: State<'_, AppState>) -> Result<(), String> {
+    state.core.lock().await.end_race().await
+}
+
+#[tauri::command]
+pub async fn team_restart(state: State<'_, AppState>) -> Result<(), String> {
+    state.core.lock().await.restart_race().await
+}
+
+#[tauri::command]
+pub async fn team_follow(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.core.lock().await.follow_other(&id).await
+}
+
+/// Opens a copy to read it.
+#[tauri::command]
+pub async fn team_read(app: AppHandle, state: State<'_, AppState>, copy: Option<String>) -> Result<(), String> {
+    let mut core = state.core.lock().await;
+    check_mode_change(&current_ui(&state))?;
+    stop_engine(&app);
+    let opened = core.read_copy(copy.as_deref(), &site_dir(&app)).await;
+    show_space(&app, &core);
+    opened
+}
+
 #[tauri::command]
 pub async fn team_new_code(state: State<'_, AppState>) -> Result<(), String> {
-    state.core.lock().await.new_team_code()
+    state.core.lock().await.new_team_code().await
 }
 
 #[tauri::command]

@@ -68,6 +68,10 @@ pub fn run() {
             commands::team_open,
             commands::team_join,
             commands::team_leave,
+            commands::team_end,
+            commands::team_restart,
+            commands::team_follow,
+            commands::team_read,
             commands::team_new_code,
             commands::get_team
         ])

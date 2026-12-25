@@ -17,7 +17,6 @@ pub async fn start(dir: &Path, site_dir: &Path) -> Result<Embedded, String> {
         port: PORT,
         username: USERNAME.into(),
         team_id: TEAM_ID.into(),
-        host: None,
     };
     embedded::start(config).await.map_err(|e| format!("Impossible d'ouvrir tes données sur ce PC : {e:#}"))
 }

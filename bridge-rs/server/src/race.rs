@@ -57,9 +57,8 @@ pub struct Enter {
 pub enum Entered {
     /// Its copy is good: the entries it lacks are on their way.
     Follow,
-    /// It must first take a copy. `standing` is that of its own one, and `related` tells whether
-    /// both come from the same race.
-    Copy { standing: Standing, related: bool },
+    /// It must first take a copy. This is what its own one is next to the host's.
+    Copy(Standing),
     No(String),
 }
 
@@ -116,21 +115,7 @@ impl Seat {
                 return Err(e);
             }
         };
-        let config = Config {
-            db_path: path,
-            // Drawn at random with the race and known to its PCs only: a token signed by one is good
-            // on the others, whoever hosts.
-            jwt_secret: replica.race().as_bytes().to_vec(),
-            site_origin: ORIGIN.into(),
-            site_dir: None,
-            listen_addr: (Ipv4Addr::LOCALHOST, 0).into(),
-            proxy_mode: ProxyMode::Direct,
-            cloudflare_ranges: Vec::new(),
-            retention_days: 0,
-            hello_timeout: Duration::from_secs(10),
-        };
-        let store = Store::replicated(db.clone(), replica.clone());
-        let state = AppState { hub: hub::Hub::new(store.clone()), db, store, config: Arc::new(config), limiter: Arc::default(), guest: None };
+        let state = app_state(path, Store::replicated(db.clone(), replica.clone()), db, replica.race());
         Ok(Seat { replica, state, hosting: Arc::default(), dir: c.dir, me: c.me })
     }
 
@@ -155,8 +140,8 @@ impl Seat {
 
     /// The account of this PC, once its copy has it.
     pub async fn pass(&self) -> Option<Pass> {
-        let (id, name): (i64, String) = sqlx::query_as("SELECT id, username FROM users WHERE pc = $1").bind(&self.me.pc).fetch_optional(&self.state.db).await.ok()??;
-        Some(Pass { token: auth::issue(&self.state.config, id, &name), username: name, team_id: TEAM.into() })
+        let (id, name) = sqlx::query_as("SELECT id, username FROM users WHERE pc = $1").bind(&self.me.pc).fetch_optional(&self.state.db).await.ok()??;
+        Some(pass(&self.state, id, name))
     }
 
     /// Host: lets a PC in. Whoever calls has checked that it knows the team's code.
@@ -182,8 +167,7 @@ impl Seat {
                 self.replica.join(id, ask.me).await?;
                 return Ok(Entered::Follow);
             }
-            let related = ask.history.iter().any(|(r, _)| mine.iter().any(|(m, _)| m == r));
-            Ok::<_, StoreError>(Entered::Copy { standing: compare(&ask.history, &mine), related })
+            Ok::<_, StoreError>(Entered::Copy(compare(&ask.history, &mine)))
         };
         entered.await.unwrap_or_else(|e| Entered::No(e.to_string()))
     }
@@ -246,10 +230,69 @@ impl Seat {
     }
 
     /// Returns once the files are free.
-    pub async fn close(self) {
+    pub async fn close(&self) {
         self.unhost().await;
         self.replica.shutdown().await;
         self.state.db.close().await;
+    }
+}
+
+fn app_state(db_path: PathBuf, store: Store, db: SqlitePool, race: &str) -> AppState {
+    let config = Config {
+        db_path,
+        // Drawn at random with the race and known to its PCs only: a token signed by one is good
+        // on the others, whoever hosts.
+        jwt_secret: race.as_bytes().to_vec(),
+        site_origin: ORIGIN.into(),
+        site_dir: None,
+        listen_addr: (Ipv4Addr::LOCALHOST, 0).into(),
+        proxy_mode: ProxyMode::Direct,
+        cloudflare_ranges: Vec::new(),
+        retention_days: 0,
+        hello_timeout: Duration::from_secs(10),
+    };
+    AppState { hub: hub::Hub::new(store.clone()), db, store, config: Arc::new(config), limiter: Arc::default(), guest: None }
+}
+
+fn pass(state: &AppState, id: i64, name: String) -> Pass {
+    Pass { token: auth::issue(&state.config, id, &name), username: name, team_id: TEAM.into() }
+}
+
+/// A copy opened to be read, outside of any race.
+pub struct Reading {
+    pub router: Router,
+    pub pass: Pass,
+    /// Where the copy stops, when it does not go to the end of its race.
+    pub stopped_at: Option<i64>,
+    db: SqlitePool,
+}
+
+impl Reading {
+    /// `pc` is this one: its driver reads.
+    pub async fn open(file: &Path, pc: &str) -> anyhow::Result<Reading> {
+        anyhow::ensure!(file.exists(), "no copy at {}", file.display());
+        let db = crate::db::connect(file).await?;
+        let read = async {
+            let (race, ended): (String, bool) = sqlx::query_as("SELECT id, ended_at IS NOT NULL FROM races ORDER BY n DESC LIMIT 1").fetch_optional(&db).await?.unwrap_or_default();
+            let applied: Option<i64> = sqlx::query_scalar("SELECT applied_at FROM replica").fetch_one(&db).await?;
+            // An older copy may not know this PC.
+            let (id, name) = sqlx::query_as("SELECT u.id, u.username FROM users u JOIN team_members m ON m.user_id = u.id ORDER BY u.pc IS $1 DESC, u.id LIMIT 1").bind(pc).fetch_one(&db).await?;
+            // Without a race in the copy, anything unknown to the others will do.
+            let secret = if race.is_empty() { format!("{:016x}{:016x}", replica::random_id()?, replica::random_id()?) } else { race };
+            let state = app_state(file.into(), Store::local(db.clone()), db.clone(), &secret);
+            anyhow::Ok((read_only(&state), pass(&state, id, name), applied.filter(|_| !ended)))
+        };
+        match read.await {
+            Ok((router, pass, stopped_at)) => Ok(Reading { router, pass, stopped_at, db }),
+            Err(e) => {
+                db.close().await;
+                Err(e)
+            }
+        }
+    }
+
+    pub async fn close(self) {
+        self.db.close().await;
     }
 }
 

@@ -10,6 +10,14 @@ export type TeamInfo = {
  */
 state: TeamLink | null, 
 /**
- * Who hosted the last race joined from this PC.
+ * Who hosted the last race left from this PC, that may still be running.
  */
-last_host: string | null, };
+last_host: string | null, 
+/**
+ * This PC has the copy of a race, to read.
+ */
+has_copy: boolean, 
+/**
+ * The older copies put aside, the latest first.
+ */
+old_copies: Array<string>, };

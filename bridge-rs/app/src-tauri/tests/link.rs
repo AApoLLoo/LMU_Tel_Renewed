@@ -209,3 +209,31 @@ async fn laps_completed_while_offline_sent_after_first_presence() {
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Presence(_)));
     assert_eq!(next_msg(&mut ws).await, BridgeMessage::LapCompleted(lap));
 }
+
+/// The host of a race may die just after it received a lap: nothing says that it was recorded.
+#[tokio::test]
+async fn a_lap_during_the_takeover_is_kept() {
+    let (url, mut conns) = fake_server().await;
+    let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
+    let started = |id: &str| BridgeMessage::SessionStarted(SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None });
+    let lap = |n| BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1".into(), lap: n, lap_time: Some(211.4), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None });
+    let mut ws = conns.recv().await.unwrap();
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
+    for m in [started("fbt_RACE_1"), presence(), lap(1), lap(2)] {
+        link.tx.try_send(m.clone()).unwrap();
+        assert_eq!(next_msg(&mut ws).await, m);
+    }
+    drop(ws);
+    let mut ws = tokio::time::timeout(Duration::from_secs(5), conns.recv()).await.unwrap().unwrap();
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::SessionStarted(_)));
+    link.tx.try_send(presence()).unwrap();
+    for m in [presence(), lap(1), lap(2)] {
+        assert_eq!(next_msg(&mut ws).await, m);
+    }
+    // Once is enough on a connection, and another session's laps are not this one's.
+    for m in [presence(), started("fbt_RACE_2"), presence()] {
+        link.tx.try_send(m.clone()).unwrap();
+        assert_eq!(next_msg(&mut ws).await, m);
+    }
+}

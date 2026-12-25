@@ -2,7 +2,7 @@
 //! in Windows Credential Manager.
 
 use crate::auth_store::TokenStore;
-use crate::team::{Entry, new_secret};
+use crate::team::new_secret;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -10,20 +10,20 @@ pub struct TeamKeys {
     /// This PC's key.
     #[serde(with = "text")]
     pub key: [u8; 32],
-    /// In the code of the races this PC hosts.
+    /// In the code of the races this PC opens.
     #[serde(with = "text")]
     pub secret: [u8; 16],
-    /// Signs the tokens of the races this PC hosts.
-    #[serde(with = "text")]
-    pub jwt: [u8; 32],
-    /// The last race joined at another PC.
+    /// The race this PC is in, or the last one it left.
     pub joined: Option<Joined>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Joined {
+    /// Its secret, and a PC that was in it: this one when it opened the race.
     pub code: String,
-    pub entry: Entry,
+    /// Who hosted it. Empty when saved by an older version.
+    #[serde(default)]
+    pub host: String,
 }
 
 impl TeamKeys {
@@ -32,7 +32,7 @@ impl TeamKeys {
         if let Some(keys) = store.get().and_then(|s| serde_json::from_str(&s).ok()) {
             return Ok(keys);
         }
-        let keys = TeamKeys { key: new_secret()?, secret: new_secret()?, jwt: new_secret()?, joined: None };
+        let keys = TeamKeys { key: new_secret()?, secret: new_secret()?, joined: None };
         keys.save(store)?;
         Ok(keys)
     }
@@ -60,19 +60,28 @@ mod text {
 mod tests {
     use super::*;
     use crate::auth_store::MemoryStore;
-    use fbt_server::embedded::Pass;
+
+    /// Written before the takeover existed: the code still opens the race.
+    #[test]
+    fn older_keys_are_kept() {
+        let store = MemoryStore::default();
+        let b64 = |n: usize| data_encoding::BASE64.encode(&vec![3; n]);
+        let old = format!(r#"{{"key":"{}","secret":"{}","jwt":"{}","joined":{{"code":"EQUIPE-x","entry":{{"host":"Max","pass":{{"token":"t","username":"u","team_id":"equipe"}}}}}}}}"#, b64(32), b64(16), b64(32));
+        store.set(&old).unwrap();
+        let keys = TeamKeys::load(&store).unwrap();
+        assert_eq!((keys.key, keys.secret, keys.joined.unwrap().code.as_str()), ([3; 32], [3; 16], "EQUIPE-x"));
+    }
 
     #[test]
     fn keys_are_kept_and_fit_in_windows() {
         let store = MemoryStore::default();
         let mut keys = TeamKeys::load(&store).unwrap();
-        assert!(keys.key != keys.jwt && keys.joined.is_none());
-        let name = "É".repeat(32);
-        let entry = Entry { host: name.clone(), pass: Pass { token: "x".repeat(260), username: name, team_id: "equipe".into() } };
-        keys.joined = Some(Joined { code: "EQUIPE-".to_string() + &"x".repeat(140), entry: entry.clone() });
+        assert!(keys.joined.is_none());
+        let host = "É".repeat(32);
+        keys.joined = Some(Joined { code: "EQUIPE-".to_string() + &"x".repeat(140), host: host.clone() });
         keys.save(&store).unwrap();
         let back = TeamKeys::load(&store).unwrap();
-        assert_eq!((back.key, back.secret, back.jwt, back.joined.unwrap().entry), (keys.key, keys.secret, keys.jwt, entry));
+        assert_eq!((back.key, back.secret, back.joined.unwrap().host), (keys.key, keys.secret, host));
         assert!(store.get().unwrap().encode_utf16().count() <= 1280);
     }
 }

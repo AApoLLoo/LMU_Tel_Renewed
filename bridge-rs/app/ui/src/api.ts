@@ -30,7 +30,16 @@ export const api = {
   teamOpen: (name: string) => invoke<void>("team_open", { name }),
   /** The last race joined, without a code. */
   teamJoin: (name: string, code: string | null) => invoke<void>("team_join", { name, code }),
+  /** Leaves the race, or closes the copy being read. */
   teamLeave: () => invoke<void>("team_leave"),
+  /** Host: over for the whole team. */
+  teamEnd: () => invoke<void>("team_end"),
+  /** Without a host: goes on from this PC's copy. */
+  teamRestart: () => invoke<void>("team_restart"),
+  /** Leaves this PC's copy for the race that another PC hosts. */
+  teamFollow: (id: string) => invoke<void>("team_follow", { id }),
+  /** Opens the last copy to read it, or an older one. */
+  teamRead: (copy: string | null) => invoke<void>("team_read", { copy }),
   teamNewCode: () => invoke<void>("team_new_code"),
 };
 

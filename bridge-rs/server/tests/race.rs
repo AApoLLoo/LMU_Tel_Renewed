@@ -6,7 +6,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use common::temp_dir;
-use fbt_server::race::{self, Enter, Entered, Seat, SeatConfig};
+use fbt_server::race::{self, Enter, Entered, Reading, Seat, SeatConfig};
 use fbt_server::replica::{PcInfo, Peers, Reply, Standing};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -50,7 +50,7 @@ async fn get(router: Router, token: &str, path: &str) -> (u16, Value) {
 
 /// The copy that a PC let in receives, as its own seat.
 async fn copied(host: &Seat, dir: &Path, name: &str) -> Seat {
-    assert_eq!(host.enter(enter(&format!("pc-{name}"), name)).await, Entered::Copy { standing: Standing::Contained, related: false });
+    assert_eq!(host.enter(enter(&format!("pc-{name}"), name)).await, Entered::Copy(Standing::Contained));
     std::fs::create_dir_all(dir).unwrap();
     let new = dir.join("nouvelle.db");
     std::fs::write(&new, host.copy().await.unwrap()).unwrap();
@@ -101,8 +101,8 @@ async fn who_may_enter_and_how() {
     lea.close().await;
     let lea = Seat::open(config(&dir.path().join("lea"), "Lea")).await.unwrap();
     let apart = host.enter(back(&lea, "Lea", lea.history().await.unwrap())).await;
-    assert_eq!(apart, Entered::Copy { standing: Standing::Newer, related: true });
-    assert_eq!(lea.enter(back(&host, "Max", host.history().await.unwrap())).await, Entered::Copy { standing: Standing::Contained, related: true });
+    assert_eq!(apart, Entered::Copy(Standing::Newer));
+    assert_eq!(lea.enter(back(&host, "Max", host.history().await.unwrap())).await, Entered::Copy(Standing::Contained));
     lea.close().await;
     host.close().await;
 }
@@ -134,6 +134,34 @@ async fn an_ended_race_stays_readable() {
     assert_eq!(get(host.read_only(), &token, "/api/teams/equipe/sessions").await, (200, json!([])));
     assert_eq!(ask(host.read_only(), "DELETE", &token, "/api/teams/equipe", Value::Null).await.0, 403);
     host.close().await;
+}
+
+/// Outside of any race, a copy opens to be read, and says where it stops.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_is_read_alone() {
+    let dir = temp_dir();
+    let file = dir.path().join("fbt.db");
+    assert!(Reading::open(&file, "pc-Max").await.is_err());
+    assert!(!file.exists(), "nothing is made");
+    let host = hosting(dir.path()).await;
+    host.enter(enter("pc-Lea", "Lea")).await;
+    host.close().await;
+
+    let r = Reading::open(&file, "pc-Lea").await.unwrap();
+    assert_eq!((r.pass.username.as_str(), r.stopped_at.is_some()), ("Lea", true));
+    assert_eq!(get(r.router.clone(), &r.pass.token, "/api/teams/equipe/sessions").await.0, 200);
+    assert_eq!(ask(r.router.clone(), "DELETE", &r.pass.token, "/api/teams/equipe", Value::Null).await.0, 403);
+    r.close().await;
+
+    let host = Seat::resume(config(dir.path(), "Max")).await.unwrap();
+    while host.host().await.is_err() {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    host.end().await.unwrap();
+    host.close().await;
+    let r = Reading::open(&file, "pc-unknown").await.unwrap();
+    assert_eq!((r.pass.username.as_str(), r.stopped_at), ("Max", None), "whole, and read by whoever is here");
+    r.close().await;
 }
 
 /// A copy with something of its own is put aside, never lost.

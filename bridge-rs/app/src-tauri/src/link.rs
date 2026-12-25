@@ -55,11 +55,12 @@ fn may_send_when_not_active(m: &BridgeMessage) -> bool {
     matches!(m, BridgeMessage::Presence(_) | BridgeMessage::SessionStarted(_) | BridgeMessage::LapCompleted(_))
 }
 
-/// Laps kept while offline, the oldest dropped first: hours of driving at any lap length.
+/// Laps kept of a session, the oldest dropped first: hours of driving at any lap length.
 const MAX_KEPT_LAPS: usize = 200;
 
-/// What survives a disconnection: the last session start with when it was emitted, and the laps
-/// completed while offline. Both are sent again on the next connection.
+/// What survives a disconnection: the last session start with when it was emitted, and the session's
+/// laps. All are sent again on the next connection: the server may have been lost with the last
+/// ones, and ignores those it knows.
 #[derive(Default)]
 struct Kept {
     session: Option<(SessionStarted, Instant)>,
@@ -67,22 +68,20 @@ struct Kept {
 }
 
 impl Kept {
-    /// Every message, connected or not: a new session makes the kept laps another session's.
-    fn session(&mut self, m: &BridgeMessage) {
-        if let BridgeMessage::SessionStarted(s) = m {
-            self.session = Some((s.clone(), Instant::now()));
-            self.laps.clear();
-        }
-    }
-
-    /// A message that could not be sent: other live data is stale and dropped.
-    fn offline(&mut self, m: &BridgeMessage) {
-        self.session(m);
-        if let BridgeMessage::LapCompleted(l) = m {
-            if self.laps.len() == MAX_KEPT_LAPS {
-                self.laps.remove(0);
+    /// Every message, connected or not.
+    fn keep(&mut self, m: &BridgeMessage) {
+        match m {
+            BridgeMessage::SessionStarted(s) => {
+                self.session = Some((s.clone(), Instant::now()));
+                self.laps.clear();
             }
-            self.laps.push(l.clone());
+            BridgeMessage::LapCompleted(l) => {
+                if self.laps.len() == MAX_KEPT_LAPS {
+                    self.laps.remove(0);
+                }
+                self.laps.push(l.clone());
+            }
+            _ => {}
         }
     }
 }
@@ -93,7 +92,7 @@ fn refreshed((s, at): &(SessionStarted, Instant)) -> BridgeMessage {
 }
 
 /// Runs `fut` (a wait while not connected) and keeps reading the queue meanwhile: other messages are
-/// stale and dropped, a session start is remembered with the time it was emitted. `None` when the
+/// stale and dropped, except a session start and laps. `None` when the
 /// engine has closed the queue.
 async fn offline<T>(fut: impl std::future::Future<Output = T>, rx: &mut mpsc::Receiver<BridgeMessage>, kept: &mut Kept) -> Option<T> {
     tokio::pin!(fut);
@@ -101,7 +100,7 @@ async fn offline<T>(fut: impl std::future::Future<Output = T>, rx: &mut mpsc::Re
         tokio::select! {
             out = &mut fut => return Some(out),
             m = rx.recv() => match m {
-                Some(m) => kept.offline(&m),
+                Some(m) => kept.keep(&m),
                 None => return None,
             },
         }
@@ -152,7 +151,7 @@ async fn session(
     let (mut write, mut read) = ws.split();
     // Same as while offline: what is still queued is stale, except the session start and laps.
     while let Ok(m) = rx.try_recv() {
-        kept.offline(&m);
+        kept.keep(&m);
     }
     let hello = serde_json::to_string(&BridgeMessage::Hello(hello.clone())).expect("hello serializes");
     if write.send(Message::text(hello)).await.is_err() {
@@ -175,25 +174,24 @@ async fn session(
                     status.send_replace(LinkStatus::Stopped);
                     return End::Stop;
                 };
-                kept.session(&m);
-                announced |= matches!(m, BridgeMessage::Presence(_));
+                // The server forgot this bridge's presence when it went away: laps only count after it.
+                let first = !announced && matches!(m, BridgeMessage::Presence(_));
+                announced |= first;
+                kept.keep(&m);
                 if (presence_only || !announced) && !may_send_when_not_active(&m) {
                     continue;
                 }
                 let text = serde_json::to_string(&m).expect("message serializes");
                 if write.send(Message::text(text)).await.is_err() {
-                    kept.offline(&m);
                     return End::Retry;
                 }
-                // The server forgot this bridge's presence when it went away: kept laps only count after it.
-                if matches!(m, BridgeMessage::Presence(_)) && !kept.laps.is_empty() {
+                if first {
                     for l in &kept.laps {
                         let text = serde_json::to_string(&BridgeMessage::LapCompleted(l.clone())).expect("message serializes");
                         if write.send(Message::text(text)).await.is_err() {
                             return End::Retry;
                         }
                     }
-                    kept.laps.clear();
                 }
                 status.send_if_modified(|s| match s {
                     LinkStatus::Connected { last_sent, .. } => {

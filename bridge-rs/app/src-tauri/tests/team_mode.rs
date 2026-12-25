@@ -3,10 +3,8 @@
 use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
 use fbt_bridge_lib::commands::{Core, SoloState};
 use fbt_bridge_lib::config::Mode;
-use fbt_bridge_lib::share::LinkState;
 use fbt_bridge_lib::shell::Space;
-use fbt_bridge_lib::team::{Host, HostConfig, Member, TeamLink, pc_id};
-use fbt_server::embedded::{Embedded, EmbeddedConfig, HostKeys, start};
+use fbt_bridge_lib::team::{Race, RaceConfig, Role, TeamLink};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,27 +54,30 @@ impl App {
         self.core.team_info().state.expect("in a race")
     }
 
+    async fn until(&self, role: Role) {
+        let mut link = self.core.team_link().expect("in a race");
+        let reached = tokio::time::timeout(Duration::from_secs(20), link.wait_for(|s| s.role == role)).await.is_ok();
+        assert!(reached, "never {role:?}: {:?}", self.race());
+    }
+
     async fn status(&self) -> u16 {
         let p = self.core.engine_params().unwrap();
         reqwest::Client::new().get(format!("{}/api/me", p.config.server_url)).bearer_auth(p.token).send().await.unwrap().status().as_u16()
     }
 }
 
-/// Another PC that hosts a race. `jwt` signs its tokens.
-async fn elsewhere(dir: &Path, jwt: u8, udp_port: u16) -> (Embedded, Host) {
-    let host = Some(HostKeys { pc: pc_id(&[1; 32]), jwt_secret: vec![jwt; 32] });
-    let server = start(EmbeddedConfig { db_path: dir.join("hote.db"), site_dir: dir.into(), port: 0, username: "Max".into(), team_id: "equipe".into(), host }).await.unwrap();
-    let link = Host::start(HostConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), members: server.members(), rendezvous: false, udp_port, log: fbt_bridge_lib::log::LogSink::discard() }).await.unwrap();
-    (server, link)
+/// Another PC that hosts a race.
+async fn elsewhere(dir: &Path) -> Race {
+    let log = fbt_bridge_lib::log::LogSink::discard();
+    Race::open(RaceConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), dir: dir.join("equipe"), site_dir: dir.into(), port: 0, rendezvous: false, to: None, log }).await.unwrap()
 }
 
 /// Joins as the command does. The code alone holds no address without a rendezvous.
-async fn join(app: &mut App, host: &Host, name: &str) {
+async fn join(app: &mut App, host: &Race, name: &str) {
     let code = host.state().borrow().code.clone();
-    let mut config = app.core.member_config(name, Some(&code), app.dir.path()).unwrap();
-    config.invite.addr = host.invite().addr;
-    let member = Member::start(config).await.unwrap();
-    app.core.install_member(member, name).await.unwrap();
+    let config = app.core.race_config(name, Some(&code), app.dir.path()).unwrap();
+    let race = Race::join(RaceConfig { to: Some(host.invite().addr), ..config }).await.unwrap();
+    app.core.install_race(race, name).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -85,7 +86,7 @@ async fn opening_then_restarting_opens_again() {
     app.open().await;
     app.host("  Max ").await.unwrap();
     let code = app.race().code;
-    assert!(code.starts_with("EQUIPE-") && app.race().hosting);
+    assert!(code.starts_with("EQUIPE-") && app.race().role == Role::Host);
     assert_eq!(app.status().await, 200);
     let config = std::fs::read_to_string(app.dir.path().join("config.json")).unwrap();
     assert!(!config.contains(&code) && !config.contains(&app.core.engine_params().unwrap().token), "{config}");
@@ -94,9 +95,25 @@ async fn opening_then_restarting_opens_again() {
     let boot = app.core.boot_state();
     assert_eq!((boot.config.mode, boot.solo, boot.team.unwrap().1.as_str()), (Mode::Team, SoloState::Ready, "Course en équipe"));
     assert_eq!(app.race().code, code, "the team keeps its code");
+    app.until(Role::Host).await;
+    assert_eq!(app.status().await, 200);
     app.leave().await;
     assert!(app.core.team_info().state.is_none());
     assert_eq!(app.core.boot_state().config.mode, Mode::Solo);
+    assert_eq!(app.core.team_info().last_host, None, "nobody else is in it");
+    app.core.close_space().await;
+}
+
+/// The race was opened by a version that knew nothing of the takeover.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_race_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("equipe")).unwrap();
+    fbt_server::db::connect(&dir.path().join("equipe").join("fbt.db")).await.unwrap().close().await;
+    std::fs::write(dir.path().join("config.json"), r#"{"mode":"team","hosting":true,"share_name":"Max"}"#).unwrap();
+    let mut app = App::at(dir, Arc::default());
+    app.open().await;
+    assert_eq!((app.core.boot_state().solo, app.race().role), (SoloState::Ready, Role::Host));
     app.core.close_space().await;
 }
 
@@ -147,51 +164,82 @@ async fn a_failed_opening_changes_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_leaves_and_may_come_back() {
     let far = tempfile::tempdir().unwrap();
-    let (server, host) = elsewhere(far.path(), 9, 0).await;
+    let host = elsewhere(far.path()).await;
     let mut app = App::new();
     app.open().await;
-    assert!(app.core.member_config("Léa", None, far.path()).is_err(), "no last race yet");
     join(&mut app, &host, "Léa").await;
     assert_eq!(app.status().await, 200);
-    assert!(app.core.new_team_code().is_err(), "the host's to change");
+    assert!(app.core.new_team_code().await.is_err(), "the host's to change");
     let p = app.core.engine_params().unwrap();
     assert_eq!(p.username, "Léa");
-    assert!(p.laps_dir.ends_with(format!("equipe-{}", &pc_id(&[1; 32])[..16])), "{:?}", p.laps_dir);
+    assert!(p.laps_dir.ends_with(format!("equipe-{}", host.began_at().await)), "{:?}", p.laps_dir);
+    let config = std::fs::read_to_string(app.dir.path().join("config.json")).unwrap();
+    assert!(!config.contains(&app.race().code) && !config.contains(&p.token), "{config}");
 
     let mut app = app.restarted().await;
-    assert_eq!(app.core.boot_state().config.mode, Mode::Team, "still in the race, the host out of reach");
-    assert_eq!(app.race().pcs[0].name, "Max");
+    assert_eq!(app.core.boot_state().config.mode, Mode::Team, "still in the race");
+    app.until(Role::Member).await;
     app.leave().await;
     assert_eq!(app.core.team_info().last_host.as_deref(), Some("Max"));
-    assert!(app.core.member_config("Léa", None, far.path()).is_ok(), "without the code again");
+
+    // Without the code again.
+    let race = Race::join(app.core.race_config("Léa", None, far.path()).unwrap()).await.unwrap();
+    app.core.install_race(race, "Léa").await.unwrap();
+    assert_eq!(app.status().await, 200);
     app.core.close_space().await;
-    host.stop(true).await;
-    server.stop().await;
+    host.stop().await;
 }
 
-/// Weeks later the kept token is too old: the host gave another when the PC came back.
+/// The race goes on in a new one: the tokens given so far are worth nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_old_token_is_renewed_by_the_host() {
+async fn another_race_gives_another_account() {
     let far = tempfile::tempdir().unwrap();
-    let (server, host) = elsewhere(far.path(), 9, 0).await;
-    let port = host.invite().addr.ip_addrs().find(|a| a.is_ipv4()).unwrap().port();
+    let host = elsewhere(far.path()).await;
     let mut app = App::new();
     join(&mut app, &host, "Léa").await;
-    let mut link = app.core.team_link().unwrap();
-    host.stop(false).await;
-    server.stop().await;
-    let direct = |s: &TeamLink| s.pcs[0].link == LinkState::Direct;
-    tokio::time::timeout(Duration::from_secs(20), link.wait_for(|s| !direct(s))).await.unwrap().unwrap();
-    // Another secret: the tokens given so far are worth nothing.
-    let (server, host) = elsewhere(far.path(), 8, port).await;
-    tokio::time::timeout(Duration::from_secs(20), link.wait_for(direct)).await.unwrap().unwrap();
-    drop(link);
+    let before = app.core.engine_params().unwrap();
+    assert!(!app.core.follow_account().await, "the same race");
+    assert!(app.core.token_refused().await && app.status().await == 200, "too old, it is renewed");
+    host.stop().await;
+    app.until(Role::Stuck).await;
+    app.core.restart_race().await.unwrap();
     assert_eq!(app.status().await, 401);
-    assert!(app.core.token_refused().await);
+    assert!(app.core.follow_account().await);
     assert_eq!(app.status().await, 200);
-    let kept = app.keys.get().unwrap();
-    assert!(kept.contains(&app.core.engine_params().unwrap().token), "for the next launch");
+    let after = app.core.engine_params().unwrap();
+    assert_eq!(before.laps_dir, after.laps_dir, "the laps that wait are for the same team");
     app.core.close_space().await;
-    host.stop(true).await;
-    server.stop().await;
+}
+
+/// Over, the race is read: nothing is recorded any more. Later too, without anybody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_race_is_read_after_its_end() {
+    let mut app = App::new();
+    app.open().await;
+    assert!(!app.core.team_info().has_copy);
+    let site = app.dir.path().to_path_buf();
+    assert!(app.core.read_copy(None, &site).await.is_err());
+    assert_eq!(app.status().await, 200, "back where the driver was");
+    app.host("Max").await.unwrap();
+    app.core.end_race().await.unwrap();
+    app.until(Role::Ended).await;
+    assert!(app.core.engine_params().is_none());
+    app.leave().await;
+    assert_eq!(app.core.team_info().last_host, None);
+    assert!(app.core.team_info().has_copy);
+
+    app.core.read_copy(None, &site).await.unwrap();
+    let boot = app.core.boot_state();
+    assert_eq!((boot.config.mode, boot.solo, app.race().role, app.core.space()), (Mode::Team, SoloState::Ready, Role::Ended, Space::Team));
+    assert!(app.core.engine_params().is_none());
+    let (url, token) = app.core.site_session().unwrap();
+    let sessions = reqwest::Client::new().get(url.join("/api/teams/equipe/sessions").unwrap()).bearer_auth(token.unwrap()).send().await.unwrap();
+    assert_eq!(sessions.status().as_u16(), 200);
+    let mut app = app.restarted().await;
+    assert_eq!(app.core.boot_state().config.mode, Mode::Solo, "reading is not kept");
+    app.core.read_copy(None, &site).await.unwrap();
+    assert!(app.core.read_copy(Some("../fbt"), &site).await.is_err(), "from the list only");
+    app.leave().await;
+    assert_eq!(app.status().await, 200);
+    app.core.close_space().await;
 }
