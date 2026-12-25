@@ -123,3 +123,17 @@ async fn oversized_frame_closes() {
     m.send_text("x".repeat(300 * 1024)).await;
     m.closed_reason().await;
 }
+
+/// A database that does not answer for a moment must not sign anybody out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_database_error_is_not_a_bad_token() {
+    let (app, max, ..) = setup().await;
+    sqlx::query("ALTER TABLE users RENAME TO away").execute(&app.db).await.unwrap();
+    assert_eq!(call(&app, "GET", "/api/me", Some(&max), None).await.0, 500);
+    let mut b = FakeBridge::raw(&app).await;
+    b.send(BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "t".into(), team_id: "fbt".into(), token: max.clone() })).await;
+    assert_eq!(b.recv_within(Duration::from_secs(2)).await, None, "closed without a word: the bridge tries again");
+    let mut s = FakeSite::raw(&app, SITE_ORIGIN).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: max, team_id: "fbt".into() }).await;
+    assert_eq!(s.recv_within(Duration::from_secs(2)).await, None);
+}

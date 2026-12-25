@@ -53,11 +53,11 @@ pub struct AuthUser {
     pub is_admin: bool,
 }
 
-/// Valid token of a user that still exists.
-pub async fn user_from_token(state: &AppState, token: &str) -> Option<AuthUser> {
-    let id: i64 = decode(&state.config, token)?.sub.parse().ok()?;
-    let row: Option<(String, bool)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = $1").bind(id).fetch_optional(&state.db).await.ok()?;
-    row.map(|(username, is_admin)| AuthUser { id, username, is_admin })
+/// Valid token of a user that still exists. A database error is not a bad token: it signs nobody out.
+pub async fn user_from_token(state: &AppState, token: &str) -> sqlx::Result<Option<AuthUser>> {
+    let Some(id) = decode(&state.config, token).and_then(|c| c.sub.parse::<i64>().ok()) else { return Ok(None) };
+    let row: Option<(String, bool)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = $1").bind(id).fetch_optional(&state.db).await?;
+    Ok(row.map(|(username, is_admin)| AuthUser { id, username, is_admin }))
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -70,6 +70,6 @@ impl FromRequestParts<AppState> for AuthUser {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
             .ok_or(ApiError::Unauthorized)?;
-        user_from_token(state, token.trim()).await.ok_or(ApiError::Unauthorized)
+        user_from_token(state, token.trim()).await?.ok_or(ApiError::Unauthorized)
     }
 }

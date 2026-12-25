@@ -81,7 +81,7 @@ pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::J
     let listener = tokio::net::TcpListener::bind(config.listen_addr).await?;
     let addr = listener.local_addr()?;
     tokio::spawn(retention::run(db.clone(), config.retention_days));
-    Ok((addr, serve_on(listener, state(db, config))))
+    Ok((addr, serve_on(listener, router(state(db, config)))))
 }
 
 fn state(db: SqlitePool, config: Config) -> AppState {
@@ -89,8 +89,8 @@ fn state(db: SqlitePool, config: Config) -> AppState {
 }
 
 /// Serves in a background task; aborting it closes the port.
-fn serve_on(listener: tokio::net::TcpListener, state: AppState) -> tokio::task::JoinHandle<()> {
-    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+fn serve_on(listener: tokio::net::TcpListener, app: Router) -> tokio::task::JoinHandle<()> {
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
             tracing::error!("server stopped: {e}");

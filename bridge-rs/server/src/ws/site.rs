@@ -39,14 +39,21 @@ fn changed<T: Clone>(rx: &mut watch::Receiver<Option<T>>) -> Option<T> {
 }
 
 async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
+    // Read before any answer: closing with the hello unread resets the connection, and the answer is lost.
+    let hello = first_message(&mut socket, s.config.hello_timeout).await;
     if !origin_ok {
         return reject(socket, SiteRejectReason::BadOrigin, "Origine non autorisée", "bad_origin").await;
     }
-    let Some(SiteRequest::Hello { protocol_version, token, team_id }) = first_message(&mut socket, s.config.hello_timeout).await else {
+    let Some(SiteRequest::Hello { protocol_version, token, team_id }) = hello else {
         return close_with(&mut socket, "hello_expected").await;
     };
-    let Some(user) = auth::user_from_token(&s, &token).await else {
-        return reject(socket, SiteRejectReason::BadToken, "Session expirée : reconnecte-toi", "bad_token").await;
+    let user = match auth::user_from_token(&s, &token).await {
+        Ok(Some(user)) => user,
+        Ok(None) => return reject(socket, SiteRejectReason::BadToken, "Session expirée : reconnecte-toi", "bad_token").await,
+        Err(e) => {
+            tracing::error!("token check failed: {e}");
+            return;
+        }
     };
     let role = match teams::membership(&s.db, &team_id, user.id).await {
         Ok(Some(_)) if s.guest.is_some() => TeamRole::Member,

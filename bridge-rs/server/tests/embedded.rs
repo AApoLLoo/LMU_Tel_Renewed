@@ -137,3 +137,14 @@ async fn stop_releases_port_and_file() {
     assert_eq!(port(&again), used);
     again.stop().await;
 }
+
+/// A web page that points its own name at this PC would pass for the app's site.
+#[tokio::test]
+async fn only_answers_to_its_own_address() {
+    let dir = temp_dir();
+    let e = start(config(dir.path(), 0)).await.unwrap();
+    let ask = async |host: String| reqwest::Client::new().get(format!("{}/health", e.origin)).header("host", host).send().await.unwrap().status().as_u16();
+    assert_eq!(ask(format!("127.0.0.1:{}", port(&e))).await, 200);
+    assert_eq!(ask(format!("piege.test:{}", port(&e))).await, 421);
+    e.stop().await;
+}

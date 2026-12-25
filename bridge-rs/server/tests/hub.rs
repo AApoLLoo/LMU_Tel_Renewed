@@ -318,3 +318,26 @@ async fn restart_ignores_a_session_row_made_by_a_trace_upload() {
     assert_eq!(snap.session.unwrap().session_id, "fbt_RACE_1000");
     assert_eq!(snap.laps.len(), 1);
 }
+
+/// A bridge told once would keep sending 20 messages a second in vain at its next stint in the pits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_driver_back_out_of_the_car_is_told_again() {
+    let (_app, hub) = setup().await;
+    let team = hub.team("fbt");
+    let ((out, mut rx), (max_out, _max_rx)) = (bridge_out(), bridge_out());
+    let (lea, _) = team.bridge_join("lea".into(), out).await;
+    let (max, _) = team.bridge_join("max".into(), max_out).await;
+    let mut told = 0;
+    for _ in 0..2 {
+        team.bridge_message(max, presence(DriverState::Driving)).await;
+        team.bridge_message(lea, BridgeMessage::Car(Car::default())).await;
+        team.bridge_message(max, presence(DriverState::Idle)).await;
+        team.bridge_message(lea, presence(DriverState::Driving)).await;
+        team.bridge_message(lea, presence(DriverState::Idle)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    while let Ok(m) = rx.try_recv() {
+        told += matches!(m, ServerMessage::Rejected { .. }) as u32;
+    }
+    assert_eq!(told, 2);
+}

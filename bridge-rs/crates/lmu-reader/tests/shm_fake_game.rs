@@ -74,6 +74,7 @@ impl FakeGame {
             }
         }
     }
+    #[allow(clippy::mut_from_ref)] // shared memory: no Rust reference guards it
     fn obj(&self) -> &mut SharedMemoryObjectOut {
         unsafe { &mut *self.data.ptr::<SharedMemoryObjectOut>() }
     }

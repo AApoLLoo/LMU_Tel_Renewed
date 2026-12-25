@@ -486,7 +486,9 @@ impl TeamTask {
         for change in changes {
             match change {
                 Change::ActiveDriver(active) => {
-                    for b in self.bridges.values() {
+                    for b in self.bridges.values_mut() {
+                        // In the car again, it sends everything again: to be told at its next change.
+                        b.told_not_active &= active.as_ref() != Some(&b.user);
                         let _ = b.out.try_send(ServerMessage::ActiveDriverChanged { active_driver: active.clone() });
                     }
                     self.broadcast(&[SiteEvent::ActiveDriver { name: active }, SiteEvent::Stints { stints: self.state.stints() }]);

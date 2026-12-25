@@ -22,8 +22,13 @@ async fn run(mut socket: WebSocket, s: AppState) {
     let Some(BridgeMessage::Hello(hello)) = first_message(&mut socket, s.config.hello_timeout).await else {
         return close_with(&mut socket, "hello_expected").await;
     };
-    let Some(user) = auth::user_from_token(&s, &hello.token).await else {
-        return reject(socket, RejectReason::BadToken, "Session expirée : reconnecte-toi", "bad_token").await;
+    let user = match auth::user_from_token(&s, &hello.token).await {
+        Ok(Some(user)) => user,
+        Ok(None) => return reject(socket, RejectReason::BadToken, "Session expirée : reconnecte-toi", "bad_token").await,
+        Err(e) => {
+            tracing::error!("token check failed: {e}");
+            return;
+        }
     };
     match teams::membership(&s.db, &hello.team_id, user.id).await {
         Ok(Some(_)) => {}

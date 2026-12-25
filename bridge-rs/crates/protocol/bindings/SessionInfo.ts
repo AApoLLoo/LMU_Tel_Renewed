@@ -6,7 +6,11 @@ export type SessionInfo = { kind: SessionKind, track: string, track_length_m: nu
 /**
  * LMU game phase (5 green, 6 full-course yellow, 8 over…).
  */
-game_phase: number, yellow_flag_state: number, sector_flags: [number, number, number], time_of_day_s: number | null, ambient_c: number | null, track_c: number | null, 
+game_phase: number, yellow_flag_state: number, 
+/**
+ * 1 where a local yellow is out.
+ */
+sector_flags: [number, number, number], time_of_day_s: number | null, ambient_c: number | null, track_c: number | null, 
 /**
  * 0–1
  */

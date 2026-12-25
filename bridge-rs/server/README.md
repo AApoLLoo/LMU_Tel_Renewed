@@ -102,11 +102,12 @@ commit `e284a6d` : `fbt-server export export.jsonl` écrit toutes les données d
 modifier. Avec la version actuelle et une base neuve, serveur arrêté :
 
 ```sh
-fbt-server import export.jsonl
+sudo install -m 600 -o fbt -g fbt export.jsonl /var/lib/fbt/export.jsonl
+sudo sh -c 'set -a; . /etc/fbt-server.env; exec setpriv --reuid=fbt --regid=fbt --clear-groups /usr/local/bin/fbt-server import /var/lib/fbt/export.jsonl'
 ```
 
 Tout est repris, ou rien : un fichier incomplet ou une base déjà remplie donnent une erreur. Le fichier
-contient les empreintes des mots de passe : l'effacer ensuite.
+contient les empreintes des mots de passe : effacer ensuite les deux copies.
 
 ## Premier administrateur
 

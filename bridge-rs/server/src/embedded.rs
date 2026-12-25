@@ -76,7 +76,7 @@ async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
     };
     let token = auth::issue(&config, user_id, &c.username);
     let state = crate::state(db, config);
-    let server = crate::serve_on(listener, state.clone());
+    let server = crate::serve_on(listener, crate::site_files::only_at(&origin, crate::router(state.clone())));
     Ok(Embedded { origin, token, username: c.username, team_id: c.team_id, user_id, state, server })
 }
 
