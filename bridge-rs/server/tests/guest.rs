@@ -352,3 +352,24 @@ async fn only_the_leader_sets_the_garage() {
     assert_eq!(kept().await, (None, Some("timing".into())));
     assert_eq!(common::call(&app, "PATCH", "/api/teams/inconnue/garage", Some(&max), Some(json!({}))).await.0, 403);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_says_how_the_race_goes() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let card = async || -> GarageCard { reqwest::get(format!("http://{at}/carte")).await.unwrap().json().await.unwrap() };
+    assert_eq!(card().await, GarageCard { level: GarageLevel::Open, name: None, live: None }, "alone, the name is the driver's");
+
+    let mut b = drive(&e, LAST).await;
+    let me = FieldVehicle { is_player: true, driver: "Max V".into(), class: "GT3".into(), ..FieldVehicle::default() };
+    b.send(BridgeMessage::Field(Field { session: SessionInfo { track: "Spa".into(), ..SessionInfo::default() }, vehicles: vec![me] })).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    show(&e, "timing").await;
+    let live = card().await.live.expect("a rival sees it on the game's standings too");
+    assert_eq!((live.track.as_str(), live.driver.as_str(), live.class_cars), ("Spa", "Max V", 1));
+    show(&e, "closed").await;
+    assert_eq!(card().await, GarageCard { level: GarageLevel::Closed, name: None, live: None });
+    e.stop().await;
+}

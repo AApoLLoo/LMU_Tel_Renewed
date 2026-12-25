@@ -28,6 +28,11 @@ pub async fn membership(db: &SqlitePool, team_id: &str, user_id: i64) -> sqlx::R
     Ok(row.and_then(|(r,)| parse_role(&r)))
 }
 
+/// The leader who came first: who created the team, or opened the race.
+pub(crate) async fn first_leader(db: &SqlitePool, team_id: &str) -> sqlx::Result<Option<(i64, String)>> {
+    sqlx::query_as("SELECT u.id, u.username FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND m.role = 'leader' ORDER BY u.id LIMIT 1").bind(team_id).fetch_optional(db).await
+}
+
 /// Leader of the team, or global admin.
 pub fn can_manage(user: &AuthUser, role: Option<TeamRole>) -> bool {
     user.is_admin || role == Some(TeamRole::Leader)

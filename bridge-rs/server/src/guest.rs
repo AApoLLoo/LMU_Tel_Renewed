@@ -2,7 +2,7 @@
 //! inside its encrypted links.
 
 use crate::config::{Config, ProxyMode};
-use crate::{AppState, auth, http, ws};
+use crate::{AppState, auth, garage, http, ws};
 use crate::error::ApiError;
 use axum::Router;
 use axum::extract::{MatchedPath, Request};
@@ -18,6 +18,8 @@ use tokio::sync::Semaphore;
 
 /// The origin the visitor's app announces: no page has it.
 pub const ORIGIN: &str = "http://partage";
+/// Where the server of a race answers its visitors.
+pub const VISITS: &str = "/visite";
 /// Screens at once in a garage.
 pub const VISITORS: usize = 4;
 const VISITING: &str = "Lecture seule : c'est le garage d'un autre";
@@ -45,9 +47,20 @@ pub struct Guest {
 #[derive(Clone)]
 pub(crate) struct Visit {
     pub team_id: String,
-    /// Until its leader chooses.
-    pub by_default: GarageLevel,
+    /// The garage of a driver alone, or of a team race.
+    pub alone: bool,
     pub seats: Arc<Semaphore>,
+}
+
+impl Visit {
+    pub fn new(team_id: &str, alone: bool) -> Visit {
+        Visit { team_id: team_id.into(), alone, seats: Arc::new(Semaphore::new(VISITORS)) }
+    }
+
+    /// Until the leader chooses: who drives alone decides for nobody else.
+    fn by_default(&self) -> GarageLevel {
+        if self.alone { GarageLevel::Open } else { GarageLevel::Closed }
+    }
 }
 
 pub struct Door {
@@ -66,7 +79,7 @@ impl Guest {
     pub(crate) async fn level(&self, db: &SqlitePool) -> GarageLevel {
         let Some(visit) = &self.visit else { return GarageLevel::Open };
         match sqlx::query_scalar::<_, Option<String>>("SELECT garage_level FROM teams WHERE id = $1").bind(&visit.team_id).fetch_one(db).await {
-            Ok(chosen) => chosen.map_or(visit.by_default, |l| serde_json::from_value(l.into()).unwrap_or_default()),
+            Ok(chosen) => chosen.map_or_else(|| visit.by_default(), |l| serde_json::from_value(l.into()).unwrap_or_default()),
             Err(_) => GarageLevel::Closed,
         }
     }
@@ -223,6 +236,7 @@ fn timing_vehicle(v: FieldVehicle) -> FieldVehicle {
 /// The addresses a visitor may ask for. Any other one is closed, those added later too.
 fn opens(level: GarageLevel, route: &str) -> bool {
     match route {
+        "/carte" => true,
         "/ws/site" => level != GarageLevel::Closed,
         "/api/teams/{id}/members"
         | "/api/teams/{id}/sessions"
@@ -243,7 +257,7 @@ pub(crate) fn routes(state: AppState) -> Router {
             if req.method() != Method::GET {
                 return (StatusCode::FORBIDDEN, guest.why).into_response();
             }
-            let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string()).unwrap_or_default();
+            let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().trim_start_matches(VISITS).to_string()).unwrap_or_default();
             // The screens learn why from the socket itself.
             if guest.visit.is_some() && route != "/ws/site" && !opens(guest.level(&db).await, &route) {
                 return ApiError::Forbidden.into_response();
@@ -256,6 +270,7 @@ pub(crate) fn routes(state: AppState) -> Router {
         .merge(http::teams::routes())
         .merge(http::laps::routes())
         .merge(http::training::routes())
+        .merge(garage::routes())
         .route("/ws/site", get(ws::site::handler))
         .layer(axum::middleware::from_fn(read_only))
         .with_state(state)
@@ -267,12 +282,19 @@ pub(crate) async fn door(main: &AppState, user_id: i64, username: &str, team_id:
         Since::Always => (i64::MIN, None),
         Since::LastSession => {
             let last = sqlx::query_scalar("SELECT COALESCE(max(started_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)) FROM sessions WHERE team_id = $1 AND track <> ''").bind(team_id).fetch_one(&main.db).await?;
-            (last, Some(Visit { team_id: team_id.into(), by_default: GarageLevel::Open, seats: Arc::new(Semaphore::new(VISITORS)) }))
+            (last, Some(Visit::new(team_id, true)))
         }
     };
+    let state = visited(main, crate::embedded::new_secret()?, since_ms, show_setup, visit);
+    let token = auth::issue(&state.config, user_id, username);
+    Ok(Door { router: routes(state), token, team_id: team_id.into() })
+}
+
+/// The server that `main` describes, as its visitors reach it: same data and same live race.
+pub(crate) fn visited(main: &AppState, jwt_secret: Vec<u8>, since_ms: i64, show_setup: Arc<AtomicBool>, visit: Option<Visit>) -> AppState {
     let config = Config {
         db_path: main.config.db_path.clone(),
-        jwt_secret: crate::embedded::new_secret()?,
+        jwt_secret,
         site_origin: ORIGIN.into(),
         site_dir: None,
         listen_addr: main.config.listen_addr,
@@ -281,9 +303,7 @@ pub(crate) async fn door(main: &AppState, user_id: i64, username: &str, team_id:
         retention_days: main.config.retention_days,
         hello_timeout: main.config.hello_timeout,
     };
-    let token = auth::issue(&config, user_id, username);
-    let state = AppState { config: Arc::new(config), guest: Some(Guest { since_ms, show_setup, visit, why: VISITING }), ..main.clone() };
-    Ok(Door { router: routes(state), token, team_id: team_id.into() })
+    AppState { config: Arc::new(config), guest: Some(Guest { since_ms, show_setup, visit, why: VISITING }), ..main.clone() }
 }
 
 #[cfg(test)]
@@ -394,7 +414,7 @@ mod tests {
     }
 
     fn guest(show_setup: bool) -> Guest {
-        let visit = Visit { team_id: "seul".into(), by_default: GarageLevel::Open, seats: Arc::new(Semaphore::new(VISITORS)) };
+        let visit = Visit::new("seul", true);
         Guest { since_ms: 0, show_setup: Arc::new(show_setup.into()), visit: Some(visit), why: VISITING }
     }
 
@@ -495,15 +515,15 @@ mod tests {
     /// Every address of the server, read from its source.
     #[test]
     fn routes_are_listed() {
-        let sources = [include_str!("lib.rs"), include_str!("http/accounts.rs"), include_str!("http/teams.rs"), include_str!("http/laps.rs"), include_str!("http/training.rs"), include_str!("http/garage.rs"), include_str!("guest.rs")];
+        let sources = [include_str!("lib.rs"), include_str!("http/accounts.rs"), include_str!("http/teams.rs"), include_str!("http/laps.rs"), include_str!("http/training.rs"), include_str!("http/garage.rs"), include_str!("garage.rs"), include_str!("guest.rs")];
         let all: BTreeSet<&str> = sources.iter().flat_map(|s| s.split(".route(\"").skip(1)).filter_map(|s| s.split('"').next()).filter(|r| r.starts_with('/')).collect();
         assert!(all.len() > 20, "{all:?}");
         let open = |level| all.iter().copied().filter(|r| opens(level, r)).collect::<Vec<_>>();
-        assert_eq!(open(GarageLevel::Closed), Vec::<&str>::new());
-        assert_eq!(open(GarageLevel::Timing), ["/ws/site"]);
+        assert_eq!(open(GarageLevel::Closed), ["/carte"]);
+        assert_eq!(open(GarageLevel::Timing), ["/carte", "/ws/site"]);
         assert_eq!(
             open(GarageLevel::Open),
-            ["/api/sessions/{id}/laps", "/api/sessions/{id}/laps/{lap}", "/api/sessions/{id}/track", "/api/sessions/{id}/training", "/api/teams/{id}/members", "/api/teams/{id}/sessions", "/ws/site"]
+            ["/api/sessions/{id}/laps", "/api/sessions/{id}/laps/{lap}", "/api/sessions/{id}/track", "/api/sessions/{id}/training", "/api/teams/{id}/members", "/api/teams/{id}/sessions", "/carte", "/ws/site"]
         );
     }
 

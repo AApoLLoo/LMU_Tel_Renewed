@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod embedded;
 pub mod error;
+pub mod garage;
 pub mod guest;
 pub mod hub;
 pub mod import;

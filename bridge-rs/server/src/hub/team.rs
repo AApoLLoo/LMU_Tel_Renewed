@@ -58,6 +58,7 @@ enum TeamCmd {
     SiteLeave { conn: ConnId },
     StrategyEdit { user: String, base_version: i64, plan: serde_json::Value, reply: oneshot::Sender<Result<StrategyDoc, EditError>> },
     Chat { user: String, text: String, reply: oneshot::Sender<Result<(), String>> },
+    Live { reply: oneshot::Sender<Option<GarageLive>> },
     Kick { user: String },
     Stop,
 }
@@ -170,6 +171,11 @@ impl TeamHandle {
 
     pub async fn chat(&self, user: String, text: String) -> Result<(), String> {
         self.request(|reply| TeamCmd::Chat { user, text, reply }).await.unwrap_or_else(|| Err("Équipe indisponible".into()))
+    }
+
+    /// The race under way, if someone drives.
+    pub async fn live(&self) -> Option<GarageLive> {
+        self.request(|reply| TeamCmd::Live { reply }).await.flatten()
     }
 }
 
@@ -382,6 +388,9 @@ impl TeamTask {
             }
             TeamCmd::Chat { user, text, reply } => {
                 let _ = reply.send(self.chat(user, text).await);
+            }
+            TeamCmd::Live { reply } => {
+                let _ = reply.send(crate::garage::live(self.field.as_ref(), self.state.active_driver().is_some()));
             }
             TeamCmd::Kick { user } => self.kick(&user).await,
             TeamCmd::Stop => {}

@@ -3,16 +3,17 @@
 
 use crate::config::{Config, ProxyMode};
 use crate::error::ApiError;
-use crate::guest::{self, Guest, ORIGIN};
+use crate::guest::{self, Guest, ORIGIN, VISITS, Visit};
 use crate::replica::{self, History, NodeId, PcInfo, Peers, Replica, Standing, compare};
 use crate::store::{Stmt, Store, StoreError, now_ms};
-use crate::teams::role_str;
+use crate::teams::{first_leader, role_str};
 use crate::{AppState, auth, hub};
 use anyhow::Context;
 use axum::Router;
 use axum::extract::{ConnectInfo, Request};
 use axum::middleware::{Next, from_fn};
 use axum::response::IntoResponse;
+use jsonwebtoken::{Algorithm, EncodingKey};
 use protocol::TeamRole;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -65,6 +66,8 @@ pub enum Entered {
 pub struct Seat {
     pub replica: Arc<Replica>,
     state: AppState,
+    /// The same, as the visitors of its garage reach it.
+    visited: AppState,
     /// Whether this PC answers for the race.
     hosting: Arc<AtomicBool>,
     dir: PathBuf,
@@ -115,8 +118,12 @@ impl Seat {
                 return Err(e);
             }
         };
+        // With no session yet, all of them will be new.
+        let since_ms = sqlx::query_scalar("SELECT COALESCE(max(started_at), 0) FROM sessions WHERE track <> ''").fetch_one(&db).await;
         let state = app_state(path, Store::replicated(db.clone(), replica.clone()), db, replica.race());
-        Ok(Seat { replica, state, hosting: Arc::default(), dir: c.dir, me: c.me })
+        // The setup of a team's car is never shown.
+        let visited = guest::visited(&state, print_of(replica.race(), "nmfs visite").into_bytes(), since_ms.unwrap_or(i64::MAX), Arc::default(), Some(Visit::new(TEAM, false)));
+        Ok(Seat { replica, state, visited, hosting: Arc::default(), dir: c.dir, me: c.me })
     }
 
     pub fn hosting(&self) -> bool {
@@ -142,6 +149,17 @@ impl Seat {
     pub async fn pass(&self) -> Option<Pass> {
         let (id, name) = sqlx::query_as("SELECT id, username FROM users WHERE pc = $1").bind(&self.me.pc).fetch_optional(&self.state.db).await.ok()??;
         Some(pass(&self.state, id, name))
+    }
+
+    /// What lets a visitor in, on any PC that hosts this race. Nothing in it opens the team's own server.
+    pub async fn visit(&self) -> Option<Pass> {
+        let (id, name) = first_leader(&self.state.db, TEAM).await.ok()??;
+        Some(pass(&self.visited, id, name))
+    }
+
+    /// Names this race for the other teams: the same on all its PCs.
+    pub fn garage(&self) -> String {
+        print_of(self.replica.race(), "nmfs garage")
     }
 
     /// Host: lets a PC in. Whoever calls has checked that it knows the team's code.
@@ -221,7 +239,7 @@ impl Seat {
         });
         // The routes that limit the attempts of an address want one: every PC of the team knows its code.
         let from = axum::Extension(ConnectInfo(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))));
-        crate::router(self.state.clone()).layer(from).layer(gate)
+        crate::router(self.state.clone()).nest(VISITS, guest::routes(self.visited.clone())).layer(from).layer(gate)
     }
 
     /// This PC's copy, to read after the race.
@@ -252,6 +270,12 @@ fn app_state(db_path: PathBuf, store: Store, db: SqlitePool, race: &str) -> AppS
         hello_timeout: Duration::from_secs(10),
     };
     AppState { hub: hub::Hub::new(store.clone()), db, store, config: Arc::new(config), limiter: Arc::default(), guest: None }
+}
+
+/// The race's id signs the team's tokens, so it never leaves the team: a keyed print of it does, one for each use.
+fn print_of(race: &str, usage: &str) -> String {
+    let key = EncodingKey::from_secret(race.as_bytes()).expect("hmac key");
+    jsonwebtoken::crypto::sign(usage.as_bytes(), &key, Algorithm::HS256).expect("hmac")
 }
 
 fn pass(state: &AppState, id: i64, name: String) -> Pass {

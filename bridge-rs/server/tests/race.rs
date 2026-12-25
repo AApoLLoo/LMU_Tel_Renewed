@@ -5,9 +5,11 @@ mod common;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
-use common::temp_dir;
+use common::{FakeSite, temp_dir};
 use nmfs_server::race::{self, Enter, Entered, Reading, Seat, SeatConfig};
+use nmfs_server::guest::ORIGIN;
 use nmfs_server::replica::{PcInfo, Peers, Reply, Standing};
+use protocol::{SITE_PROTOCOL_VERSION, SiteEvent, SiteRejectReason, SiteRequest};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -185,4 +187,107 @@ async fn a_replaced_copy_is_kept_when_asked() {
     assert_eq!(nmfs_server::replica::history(&old).await.unwrap(), races);
     old.close().await;
     host.close().await;
+}
+
+/// The first answer to a screen that opens at `path` with `token`.
+async fn screen(seat: &Seat, path: &str, token: &str) -> SiteEvent {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap();
+    let router = seat.router();
+    let server = tokio::spawn(async move { axum::serve(l, router).await });
+    let mut s = FakeSite::open(format!("ws://{at}{path}"), Some(ORIGIN)).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: token.into(), team_id: "equipe".into() }).await;
+    let first = s.recv().await;
+    server.abort();
+    first
+}
+
+/// The race's id signs the team's tokens: neither it nor anything that does its work goes out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_visit_opens_nothing_of_the_team() {
+    let dir = temp_dir();
+    let host = hosting(dir.path()).await;
+    let race = host.copy_state().0;
+    let (max, visit) = (host.pass().await.unwrap().token, host.visit().await.unwrap());
+    assert!(!host.garage().contains(&race) && !visit.token.contains(&race));
+    assert_eq!(ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open" })).await.0, 200);
+    for (method, path) in [
+        ("GET", "/api/me"),
+        ("GET", "/api/my-lineups"),
+        ("GET", "/api/teams"),
+        ("GET", "/api/teams/equipe/members"),
+        ("GET", "/api/teams/equipe/sessions"),
+        ("GET", "/api/teams/equipe/tests"),
+        ("GET", "/api/sessions/s/laps"),
+        ("GET", "/api/sessions/s/laps/1"),
+        ("GET", "/api/sessions/s/track"),
+        ("GET", "/api/sessions/s/training"),
+        ("POST", "/api/teams"),
+        ("POST", "/api/teams/equipe/join"),
+        ("POST", "/api/teams/equipe/tests"),
+        ("POST", "/api/teams/equipe/track"),
+        ("POST", "/api/laps"),
+        ("PATCH", "/api/teams/equipe/garage"),
+        ("PATCH", "/api/teams/equipe/members/Max"),
+        ("PATCH", "/api/sessions/s/runs/0"),
+        ("PATCH", "/api/tests/1"),
+        ("DELETE", "/api/teams/equipe"),
+        ("DELETE", "/api/sessions/s"),
+        ("DELETE", "/api/tests/1"),
+    ] {
+        assert_eq!(ask(host.router(), method, &visit.token, path, json!({})).await.0, 401, "{method} {path}");
+    }
+    let bad = |e| matches!(e, SiteEvent::Rejected { reason: SiteRejectReason::BadToken, .. });
+    assert!(bad(screen(&host, "/ws/site", &visit.token).await));
+    assert!(bad(screen(&host, "/visite/ws/site", &max).await));
+    assert!(matches!(screen(&host, "/visite/ws/site", &visit.token).await, SiteEvent::Welcome { .. }));
+    assert_eq!(get(host.router(), &max, "/visite/api/teams/equipe/sessions").await.0, 401);
+    assert_eq!(get(host.router(), &visit.token, "/visite/api/teams/equipe/sessions").await.0, 200);
+    assert_eq!(ask(host.router(), "PATCH", &visit.token, "/visite/api/teams/equipe/garage", json!({ "level": "closed" })).await.0, 404);
+    assert_eq!(ask(host.router(), "DELETE", &visit.token, "/visite/api/sessions/s", json!({})).await.0, 403);
+    host.unhost().await;
+    assert_eq!(get(host.router(), &visit.token, "/visite/carte").await.0, 503);
+    host.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_visit_survives_a_change_of_host() {
+    let dir = temp_dir();
+    let host = hosting(dir.path()).await;
+    let max = host.pass().await.unwrap().token;
+    ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open" })).await;
+    let lea = copied(&host, &dir.path().join("lea"), "Lea").await;
+    assert_eq!(lea.garage(), host.garage());
+    assert_eq!(get(host.router(), &lea.visit().await.unwrap().token, "/visite/api/teams/equipe/sessions").await.0, 200);
+    let other = hosting(&dir.path().join("autre")).await;
+    assert_ne!(other.garage(), host.garage());
+    assert_eq!(get(other.router(), &lea.visit().await.unwrap().token, "/visite/api/teams/equipe/sessions").await.0, 403, "closed");
+    let max = other.pass().await.unwrap().token;
+    ask(other.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open" })).await;
+    assert_eq!(get(other.router(), &lea.visit().await.unwrap().token, "/visite/api/teams/equipe/sessions").await.0, 401, "another race");
+    for seat in [lea, host, other] {
+        seat.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_race_is_closed_until_its_leader_opens_it() {
+    let dir = temp_dir();
+    let host = hosting(dir.path()).await;
+    host.enter(enter("pc-Lea", "Lea")).await;
+    let card = async |seat: &Seat| get(seat.router(), "", "/visite/carte").await;
+    assert_eq!(card(&host).await, (200, json!({ "level": "closed", "name": "Équipe de Max", "live": null })));
+    let max = host.pass().await.unwrap().token;
+    ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open", "name": "Vortex" })).await;
+    let open = (200, json!({ "level": "open", "name": "Vortex", "live": null }));
+    assert_eq!(card(&host).await, open);
+
+    // Kept with the race: the PC that takes over shows the same.
+    let path = dir.path().join("lea");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("nmfs.db"), host.copy().await.unwrap()).unwrap();
+    host.close().await;
+    let lea = Seat::open(config(&path, "Lea")).await.unwrap();
+    assert_eq!(card(&lea).await, open);
+    lea.close().await;
 }
