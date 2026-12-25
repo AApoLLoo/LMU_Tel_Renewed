@@ -30,8 +30,8 @@ pub enum Since {
 pub struct Guest {
     pub since_ms: i64,
     pub show_setup: Arc<AtomicBool>,
-    /// The strategy and the chat too.
-    whole: bool,
+    /// The strategy, the chat and the tests planned too.
+    pub(crate) whole: bool,
     /// Why nothing can be changed.
     pub why: &'static str,
 }

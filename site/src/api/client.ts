@@ -1,5 +1,5 @@
 // REST client for the team server (accounts, teams, recorded laps).
-import type { LapUpload, TeamRole } from '../protocol'
+import type { LapUpload, PracticeTest, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
 export function serverUrl(setting: string | undefined, pageOrigin: string): string {
@@ -80,6 +80,12 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     sessions: (teamId: string) => call<{ id: string; kind: string; track: string; started_at_ms: number; laps: number }[]>('GET', `${team(teamId)}/sessions`),
     sessionLaps: (sessionId: string) => call<LapSummary[]>('GET', `${session(sessionId)}/laps`),
     lap: (sessionId: string, lap: number) => call<LapUpload>('GET', `${session(sessionId)}/laps/${lap}`),
+    training: (sessionId: string) => call<Training>('GET', `${session(sessionId)}/training`),
+    sayRun: (sessionId: string, firstLap: number, said: { name?: string; note?: string }) => call<{ ok: true }>('PATCH', `${session(sessionId)}/runs/${firstLap}`, said),
+    tests: (teamId: string) => call<PracticeTest[]>('GET', `${team(teamId)}/tests`),
+    addTest: (teamId: string, t: Pick<PracticeTest, 'goal' | 'name' | 'laps'>) => call<PracticeTest[]>('POST', `${team(teamId)}/tests`, t),
+    setTest: (id: number, state: PracticeTest['state']) => call<PracticeTest[]>('PATCH', `/api/tests/${id}`, { state }),
+    removeTest: (id: number) => call<PracticeTest[]>('DELETE', `/api/tests/${id}`),
     /** The circuit kept by the server for this session's track, without points when none is known yet; older servers send the outline alone. */
     track: (sessionId: string) => call<TrackAnswer | OutlinePoint[]>('GET', `${session(sessionId)}/track`),
   }

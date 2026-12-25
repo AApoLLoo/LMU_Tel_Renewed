@@ -1,3 +1,5 @@
+import type { TraceSession } from './dashboard/context'
+
 // One formatter per kind of value, so a number always reads the same way with its unit.
 // A missing value is shown as WAITING, never as 0 or NaN.
 
@@ -62,3 +64,8 @@ export const celsius = (c: N) => unit(c, 0, '°C')
 export const kpa = (p: N) => unit(p, 0, 'kPa')
 export const seconds = (s: N, digits = 1) => unit(s, digits, 's')
 export const kmh = (v: N) => unit(v, 0, 'km/h')
+
+export const SESSION_KIND: Record<string, string> = { race: 'Course', practice: 'Essais', qualify: 'Qualifications', warmup: 'Warm-up' }
+/** A session in a list to choose from. */
+export const sessionName = (s: TraceSession, live: string | null) =>
+  s.id === live ? 'Séance en cours' : `${s.mine ? 'Moi · ' : ''}${SESSION_KIND[s.kind] ?? s.kind} · ${s.track} · ${new Date(s.started_at_ms).toLocaleDateString('fr-FR')}`

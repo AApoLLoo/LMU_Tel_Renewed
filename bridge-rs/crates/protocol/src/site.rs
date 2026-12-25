@@ -164,6 +164,36 @@ pub struct Run {
     pub test_id: Option<i64>,
 }
 
+/// What a test looks for.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TestGoal {
+    Pace,
+    LongRun,
+    Saving,
+    Setup,
+}
+
+/// The next run out of the pits takes the active test, which is then done.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TestState {
+    Todo,
+    Active,
+    Done,
+}
+
+/// `GET /api/teams/{id}/tests`: what the driver sets out to try.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Eq)]
+pub struct PracticeTest {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub goal: TestGoal,
+    pub name: String,
+    pub laps: u32,
+    pub state: TestState,
+}
+
 /// `GET /api/sessions/{id}/training`
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
 pub struct Training {

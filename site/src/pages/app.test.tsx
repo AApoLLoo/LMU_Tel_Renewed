@@ -201,3 +201,36 @@ test('solo_hides_teams_and_members_links', async () => {
   expect(screen.queryByRole('tab', { name: 'Stratégie' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'Équipes' })).toBeNull()
 })
+
+test('training_tab_talks_to_the_server', async () => {
+  localStorage.setItem('fbt.token', 'jwt')
+  localStorage.setItem('fbt.solo', '1')
+  const session = { id: 'seul_PRACTICE_1', kind: 'practice', track: 'Spa', started_at_ms: 0, laps: 0 }
+  const run = { session_id: session.id, first_lap: 4, vehicle: 'FBT #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], left_s: 60, name: 'Base', note: '', test_id: null }
+  const planned = (state: string) => [{ id: 7, goal: 'pace', name: 'Rythme', laps: 5, state }]
+  const calls = server({
+    'GET /api/my-lineups': [200, [{ id: 'seul', myRole: 'leader' }]],
+    'GET /api/teams/seul/members': [200, [{ username: 'pilote', role: 'leader' }]],
+    'GET /api/teams/seul/sessions': [200, [session]],
+    'GET /api/teams/seul/tests': [200, planned('todo')],
+    'POST /api/teams/seul/tests': [201, planned('todo')],
+    'PATCH /api/tests/7': [200, planned('active')],
+    'DELETE /api/tests/7': [200, []],
+    'GET /api/sessions/seul_PRACTICE_1/training': [200, { laps: [], runs: [run] }],
+    'PATCH /api/sessions/seul_PRACTICE_1/runs/4': [200, { ok: true }],
+  })
+  const sent = (method: string) => calls.filter((c) => c.method === method).map((c) => [new URL(c.url).pathname, c.body])
+  renderApp('/equipe/seul')
+  // No car on track: the last session recorded.
+  const name = await screen.findByLabelText('Nom de la série 1')
+  fireEvent.focus(name)
+  type('Nom de la série 1', 'Base 2')
+  fireEvent.blur(name)
+  await waitFor(() => expect(sent('PATCH')).toEqual([['/api/sessions/seul_PRACTICE_1/runs/4', { name: 'Base 2' }]]))
+  fireEvent.click(screen.getByRole('button', { name: "Choisir l'essai Rythme" }))
+  await waitFor(() => expect(sent('PATCH')[1]).toEqual(['/api/tests/7', { state: 'active' }]))
+  fireEvent.click(screen.getByRole('button', { name: "Ajouter l'essai" }))
+  await waitFor(() => expect(sent('POST')).toEqual([['/api/teams/seul/tests', { goal: 'pace', name: 'Rythme', laps: 5 }]]))
+  fireEvent.click(screen.getByRole('button', { name: "Supprimer l'essai Rythme" }))
+  await waitFor(() => expect(sent('DELETE')).toEqual([['/api/tests/7', undefined]]))
+})

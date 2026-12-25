@@ -16,4 +16,8 @@ wetness: number | null,
 /**
  * As the garage last had it; empty when it was never read.
  */
-setup: Array<SetupValue>, };
+setup: Array<SetupValue>, 
+/**
+ * Session clock when it left: tells leaving again on the same lap from the same run said twice.
+ */
+left_s: number | null, };

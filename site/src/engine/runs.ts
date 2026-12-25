@@ -11,6 +11,8 @@ export interface RunStats {
   /** Null while its first lap is being driven. */
   lastLap: number | null
   run: Run | null
+  /** Laps driven, the out lap left aside. */
+  done: number
   /** Laps that say something of the pace: valid, away from the pits, not held up. */
   clean: number
   bestS: number | null
@@ -48,7 +50,8 @@ const used = (x: number | null): x is number => x !== null && x > 0
 function measure(session: string, firstLap: number, run: Run | null, laps: LapRecord[]): RunStats {
   const away = laps.filter((l) => !l.pit_lap)
   // A recorded run begins on its out lap, or on a standing start.
-  const timed = away.flatMap((l) => (l.lap_time !== null && l.lap_time > 0 && !l.invalidated && !(run?.vehicle && l.lap === firstLap) ? [{ age: l.lap, lapTime: l.lap_time }] : []))
+  const driven = run?.vehicle ? laps.filter((l) => l.lap !== firstLap) : laps
+  const timed = driven.flatMap((l) => (l.lap_time !== null && l.lap_time > 0 && !l.invalidated && !l.pit_lap ? [{ age: l.lap, lapTime: l.lap_time }] : []))
   const limit = (median(timed.map((l) => l.lapTime)) ?? 0) * SLOW_LAP_FACTOR
   const clean = timed.filter((l) => l.lapTime <= limit)
   const times = clean.map((l) => l.lapTime)
@@ -56,7 +59,7 @@ function measure(session: string, firstLap: number, run: Run | null, laps: LapRe
   const best = clean.length ? clean.reduce((a, b) => (b.lapTime < a.lapTime ? b : a)) : null
   const wear = tyreWear(wearFromLaps(away))?.perLap.filter((w): w is number => w !== null) ?? []
   return {
-    session, firstLap, run, clean: clean.length, medianS,
+    session, firstLap, run, done: driven.length, clean: clean.length, medianS,
     lastLap: laps[laps.length - 1]?.lap ?? null,
     bestS: best?.lapTime ?? null,
     bestLap: best?.age ?? null,

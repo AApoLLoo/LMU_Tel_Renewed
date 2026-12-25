@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
-import type { LapUpload, TeamRole } from '../protocol'
+import type { LapUpload, PracticeTest, TeamRole, Training } from '../protocol'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
 
@@ -15,6 +15,22 @@ export interface TraceSource {
   lap: (sessionId: string, lap: number) => Promise<LapUpload>
 }
 
+/** Practice: the runs of a session, what is said of them, and the tests planned. */
+export interface TrainingSource {
+  load: (sessionId: string) => Promise<Training>
+  /** Names or notes a run, by the lap that starts it. */
+  say: (sessionId: string, firstLap: number, said: { name?: string; note?: string }) => Promise<unknown>
+  tests: () => Promise<PracticeTest[]>
+  /** Each change answers with the whole list. */
+  addTest: (t: Pick<PracticeTest, 'goal' | 'name' | 'laps'>) => Promise<PracticeTest[]>
+  setTest: (id: number, state: PracticeTest['state']) => Promise<PracticeTest[]>
+  removeTest: (id: number) => Promise<PracticeTest[]>
+}
+
+export interface LapRef { session: string; lap: number }
+/** Two laps to look at in Telemetry. */
+export interface LapPair { lap: LapRef; reference: LapRef }
+
 export interface DashboardValue {
   store: LiveStore
   team: { id: string; role: TeamRole | null }
@@ -25,6 +41,11 @@ export interface DashboardValue {
   /** The circuit of a session (the game's, a recorded lap, or the demo's); null when there is none yet. */
   loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
+  training?: TrainingSource
+  /** From another tab: shows two laps in Telemetry. */
+  openLaps?: (pair: LapPair) => void
+  /** The two laps Telemetry was opened on. */
+  opened?: LapPair | null
   /** A friend's session: their plan stays with them, and nothing is written. */
   readOnly?: boolean
 }

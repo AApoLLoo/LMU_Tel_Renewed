@@ -1,11 +1,11 @@
 // The dashboard frame, shared by a team's live data and the demo: top bar with the tabs, then the view.
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isOver } from '../engine/recap'
 import { Button } from '../ui/Button'
 import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
 import { useFreezePlan } from '../strategy/useFreezePlan'
-import { DashboardContext, useDashboard, type DashboardValue } from './context'
+import { DashboardContext, useDashboard, type DashboardValue, type LapPair } from './context'
 import { RaceStrip } from '../views/wall/RaceStrip'
 import { useSharedWall, WallProvider } from '../views/wall/WallContext'
 import { Loading } from '../ui/Loading'
@@ -14,6 +14,7 @@ import { Header } from './Header'
 // Each view's code loads when its tab is first opened.
 const VIEWS: Record<TabId, ReturnType<typeof lazy>> = {
   wall: lazy(() => import('../views/WallView')),
+  training: lazy(() => import('../views/TrainingView')),
   stints: lazy(() => import('../views/StintsView')),
   standings: lazy(() => import('../views/StandingsView')),
   analysis: lazy(() => import('../views/AnalysisView')),
@@ -25,6 +26,7 @@ const VIEWS: Record<TabId, ReturnType<typeof lazy>> = {
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'wall', label: 'Direct' },
+  { id: 'training', label: 'Entraînement' },
   { id: 'stints', label: 'Stratégie' },
   { id: 'traces', label: 'Télémétrie' },
   { id: 'standings', label: 'Classement' },
@@ -81,14 +83,20 @@ function FinishBar({ onOpen }: { onOpen: () => void }) {
 
 export function DashboardShell({ value, actions }: { value: DashboardValue; actions?: ReactNode }) {
   const [prefs, setPrefs] = usePrefs()
+  const [opened, setOpened] = useState<LapPair | null>(null)
+  const openLaps = useCallback((pair: LapPair) => {
+    setOpened(pair)
+    setPrefs({ tab: 'traces' })
+  }, [setPrefs])
+  const shared = useMemo(() => ({ ...value, opened, openLaps }), [value, opened, openLaps])
   const tabs = value.readOnly ? TABS.filter((t) => t.id !== 'stints') : TABS
   const tab = tabs.some((t) => t.id === prefs.tab) ? prefs.tab : 'wall'
   const View = VIEWS[tab]
   return (
-    <DashboardContext.Provider value={value}>
+    <DashboardContext.Provider value={shared}>
       <WallProvider>
         <div className="flex min-h-screen flex-col">
-          <Header tabs={tabs} tab={tab} onTab={(next) => setPrefs({ tab: next })} actions={actions} />
+          <Header tabs={tabs} tab={tab} onTab={(next) => { setOpened(null); setPrefs({ tab: next }) }} actions={actions} />
           <RaceBand />
           {tab !== 'recap' && <FinishBar onOpen={() => setPrefs({ tab: 'recap' })} />}
           <main className="enter flex w-full min-w-0 flex-1 flex-col gap-4 p-4">

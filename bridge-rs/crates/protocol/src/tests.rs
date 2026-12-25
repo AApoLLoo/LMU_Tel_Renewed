@@ -58,6 +58,7 @@ fn run_started() -> RunStarted {
         fuel_l: Some(86.0),
         wetness: None,
         setup: vec![SetupValue { key: "VM_REAR_WING".into(), value: 1.0, min: 0.0, max: 6.0, text: "6.0 deg".into() }],
+        left_s: Some(61.5),
     }
 }
 

@@ -6,7 +6,7 @@ const lap = (n: number, over: Partial<LapRecord> = {}): LapRecord => ({
   sectors_s: [null, null, null], tyre_wear: [1 - n * 0.01, 1 - n * 0.01, 1 - n * 0.02, 1 - n * 0.02], stationary_s: null, ...over,
 })
 const run = (first_lap: number, over: Partial<Run> = {}): Run => ({
-  session_id: 's', first_lap, vehicle: 'FBT #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], name: '', note: '', test_id: null, ...over,
+  session_id: 's', first_lap, vehicle: 'FBT #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], left_s: null, name: '', note: '', test_id: null, ...over,
 })
 /** Laps `from` to `to`, the first one leaving the pits. */
 const laps = (from: number, to: number, time: (n: number) => number = () => 100) =>
@@ -19,6 +19,8 @@ describe('splitRuns', () => {
     const list = splitRuns([lap(1), lap(2), lap(3, { pit_lap: true }), ...laps(4, 7), lap(8, { pit_lap: true }), lap(9)], [run(0), run(4, { compound: 'Soft' })])
     expect(list.map((r) => [r.firstLap, r.lastLap, r.run?.compound])).toEqual([[0, 3, 'Medium'], [4, 9, 'Soft']])
     expect(list.map((r) => r.clean)).toEqual([2, 4])
+    // The lap that leaves the pits is not one of the run's; the one that comes back is.
+    expect(list.map((r) => r.done)).toEqual([3, 5])
     expect(list[0]!.session).toBe('s')
   })
 
@@ -67,7 +69,7 @@ describe('splitRuns', () => {
 
 describe('compareRuns', () => {
   const stats = (over: Partial<RunStats> = {}): RunStats => ({
-    session: 's', firstLap: 0, lastLap: 8, run: run(0), clean: 8, bestS: 99.8, bestLap: 3, medianS: 100, spreadS: 0.15,
+    session: 's', firstLap: 0, lastLap: 8, run: run(0), done: 8, clean: 8, bestS: 99.8, bestLap: 3, medianS: 100, spreadS: 0.15,
     fuelPerLap: 3, vePerLap: null, wearPctPerLap: null, degS: null, ...over,
   })
 

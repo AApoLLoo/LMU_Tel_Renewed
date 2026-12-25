@@ -20,6 +20,7 @@ CREATE TABLE runs (
     fuel_l REAL,
     wetness REAL,
     setup TEXT NOT NULL DEFAULT '[]',
+    left_s REAL,
     name TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     test_id INTEGER REFERENCES tests (id) ON DELETE SET NULL,

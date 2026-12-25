@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LapSummary } from '../api/client'
 import { useDashboard, type TraceSession } from '../dashboard/context'
 import { compareLaps, type Aligned, type Trace } from '../engine/traces'
-import { lapTime, WAITING } from '../format'
+import { lapTime, SESSION_KIND, sessionName, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -16,7 +16,6 @@ interface Shown { a: Aligned; lap: Loaded; ref: Loaded; lapSel: { session: strin
 /** While the trace of a new lap has not arrived: ask again every RETRY_MS, RETRIES times at most. */
 const RETRY_MS = 5000
 const RETRIES = 12
-const KIND: Record<string, string> = { race: 'Course', practice: 'Essais', qualify: 'Qualifications', warmup: 'Warm-up' }
 const HOW_TO_RECORD =
   "Les traces viennent du bridge du pilote en piste. L'option « Enregistrer les tours » est désactivée par défaut : chaque pilote l'active dans les réglages de son bridge, et chaque tour bouclé s'affiche ici quelques secondes après."
 const keyOf = (p: { session: string; lap: number }) => `${p.session}|${p.lap}`
@@ -33,7 +32,7 @@ function LapPicker({ what, sessions, track, current, live, laps, value, onSessio
       <select aria-label={what === 'comparé' ? 'Séance du tour' : 'Séance de référence'} className={field} value={value?.session ?? current ?? ''} onChange={(e) => onSession(e.target.value)}>
         {sorted.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.id === live ? 'Séance en cours' : `${s.mine ? 'Moi · ' : ''}${KIND[s.kind] ?? s.kind} · ${s.track} · ${new Date(s.started_at_ms).toLocaleDateString('fr-FR')}`}
+            {sessionName(s, live)}
           </option>
         ))}
       </select>
@@ -48,16 +47,16 @@ function LapPicker({ what, sessions, track, current, live, laps, value, onSessio
 }
 
 export default function TracesView() {
-  const { store, traces } = useDashboard()
+  const { store, traces, opened } = useDashboard()
   const state = useSampled(store, 2000)
   const live = state.session?.session_id ?? null
   const lastLap = live && state.laps.length ? state.laps[state.laps.length - 1]!.lap : null
   const [listed, setSessions] = useState<TraceSession[] | null>(null)
   const [lapsBy, setLapsBy] = useState<Record<string, LapSummary[]>>({})
   const [kept, setKept] = useState<Record<string, Loaded>>({})
-  const [follow, setFollow] = useState(true)
-  const [pick, setPick] = useState<Pick | null>(null)
-  const [refPick, setRefPick] = useState<Pick | null>(null)
+  const [follow, setFollow] = useState(!opened)
+  const [pick, setPick] = useState<Pick | null>(opened?.lap ?? null)
+  const [refPick, setRefPick] = useState<Pick | null>(opened?.reference ?? null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [shown, setShown] = useState<Shown | null>(null)
@@ -148,7 +147,7 @@ export default function TracesView() {
   }
 
   const nothingYet = lapsBy[current] !== undefined && recorded(current).length === 0 && !pick && !refPick
-  const label = (p: { session: string; lap: number }) => (p.session === current ? '' : ` (${KIND[sessions.find((s) => s.id === p.session)?.kind ?? ''] ?? 'autre séance'})`)
+  const label = (p: { session: string; lap: number }) => (p.session === current ? '' : ` (${SESSION_KIND[sessions.find((s) => s.id === p.session)?.kind ?? ''] ?? 'autre séance'})`)
 
   return (
     <div className="enter flex flex-col gap-4">

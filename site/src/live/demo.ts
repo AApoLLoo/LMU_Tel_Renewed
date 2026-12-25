@@ -3,10 +3,10 @@
 // site's demoRace.ts. Strategy edits stay local to the browser.
 import type {
   FieldHistory, FieldLap, FieldStop,
-  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PresenceEntry, SiteEvent, Snapshot, Stint,
+  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PracticeTest, PresenceEntry, Run, SiteEvent, Snapshot, Stint,
 } from '../protocol'
 import type { Lineup, Member } from '../api/client'
-import type { TraceSource } from '../dashboard/context'
+import type { TraceSource, TrainingSource } from '../dashboard/context'
 import type { LiveStore } from './store'
 import type { Circuit } from '../views/map/track'
 import type { RacePlan } from '../strategy/plan'
@@ -272,18 +272,20 @@ function fieldAt(t: number): Field {
 
 const four = <T,>(v: T): [T, T, T, T] => [v, v, v, v]
 
+/** Race time when a stint of the player's car starts. */
+const stintStart = (stint: number) => stint * STINT_LAPS * CARS[PLAYER]![2]
+/** Tyres only change at a stop: the car stays on the compound chosen when its stint started. */
+const compoundOf = (stint: number) => (rainAt(stintStart(stint)) > 0.2 ? 'WET' : 'MEDIUM')
+
 function carAt(t: number): Car {
   const laps = myLaps(t)
-  const meanLap = CARS[PLAYER]![2]
   const lapsInStint = (distOf(PLAYER, t) / TRACK_LENGTH) % STINT_LAPS
   const frac = distOf(PLAYER, t) / TRACK_LENGTH - laps
   const wave = Math.cos(frac * 2 * Math.PI * 5)
   const speed = 190 + 110 * wave
   const braking = wave < -0.6
   const wear = 1 - 0.006 * lapsInStint
-  // Tyres only change at a stop: the car stays on the compound chosen when its stint started.
-  const stintStartT = Math.floor(laps / STINT_LAPS) * STINT_LAPS * meanLap
-  const compound = rainAt(stintStartT) > 0.2 ? 'WET' : 'MEDIUM'
+  const compound = compoundOf(Math.floor(laps / STINT_LAPS))
   return {
     lap: laps,
     lap_distance_m: frac * TRACK_LENGTH,
@@ -417,6 +419,7 @@ export function demoEvents(fromS: number, toS: number): SiteEvent[] {
     for (const l of laps.slice(from)) events.push({ t: 'lap', ...l })
     events.push({ t: 'stints', stints: stintsOf(laps) }, { t: 'averages', ...averagesOf(laps) })
   }
+  if (Math.floor(myLaps(toS) / STINT_LAPS) > Math.floor(from / STINT_LAPS)) events.push({ t: 'run_started', session_id: SESSION_ID, first_lap: myLaps(toS) + 1 })
   if (activeAt(fromS) !== activeAt(toS)) events.push({ t: 'active_driver', name: activeAt(toS).user })
   events.push({ t: 'presence', drivers: presenceAt(toS) })
   const before = fieldHistoryAt(fromS)
@@ -560,5 +563,57 @@ export function demoTraces(store: LiveStore): TraceSource {
         avg_speed_kmh: (TRACK_LENGTH / l.lap_time!) * 3.6, samples: demoLapTrace(n, l.driver),
       })
     },
+  }
+}
+
+/** Each stint of the demo's race is a run; what is written about them stays in this tab. */
+export function demoTraining(store: LiveStore): TrainingSource {
+  const said = new Map<number, { name?: string; note?: string }>([[0, { name: 'Base' }], [2, { name: 'Aileron +1', note: 'Plus stable au freinage, un peu lente en ligne droite.' }]])
+  const attached = new Map([[1, 1]])
+  let tests: PracticeTest[] = [
+    { id: 1, goal: 'long_run', name: 'Relais long', laps: 12, state: 'done' },
+    { id: 2, goal: 'saving', name: 'Lever avant le freinage', laps: 8, state: 'active' },
+    { id: 3, goal: 'pace', name: 'Rythme', laps: 5, state: 'todo' },
+  ]
+  let seen = Infinity
+  const current = () => Math.floor(store.getState().laps.length / STINT_LAPS)
+  /** The run that just started takes the active test. */
+  const follow = () => {
+    if (!store.getState().session) return
+    const now = current()
+    const active = tests.find((t) => t.state === 'active')
+    if (now > seen && active) {
+      attached.set(now, active.id)
+      tests = tests.map((t) => (t === active ? { ...t, state: 'done' } : t))
+    }
+    seen = now
+  }
+  const answer = () => Promise.resolve(tests)
+  const change = (next: PracticeTest[]) => {
+    tests = next
+    return answer()
+  }
+  return {
+    load() {
+      follow()
+      const runs = Array.from({ length: current() + 1 }, (_, k): Run => ({
+        session_id: SESSION_ID, first_lap: k === 0 ? 0 : k * STINT_LAPS + 1, vehicle: CARS[PLAYER]![0], class: CARS[PLAYER]![1],
+        compound: compoundOf(k), fuel_l: TANK, wetness: rainAt(stintStart(k)), setup: DEMO_SETUP, left_s: stintStart(k),
+        name: '', note: '', ...said.get(k), test_id: attached.get(k) ?? null,
+      }))
+      return Promise.resolve({ laps: store.getState().laps, runs })
+    },
+    say(_session, firstLap, words) {
+      const k = Math.floor(firstLap / STINT_LAPS)
+      said.set(k, { ...said.get(k), ...words })
+      return Promise.resolve()
+    },
+    tests() {
+      follow()
+      return answer()
+    },
+    addTest: (t) => change([...tests, { ...t, id: Math.max(0, ...tests.map((x) => x.id)) + 1, state: 'todo' }]),
+    setTest: (id, state) => change(tests.map((t) => (t.id === id ? { ...t, state } : state === 'active' && t.state === 'active' ? { ...t, state: 'todo' } : t))),
+    removeTest: (id) => change(tests.filter((t) => t.id !== id)),
   }
 }

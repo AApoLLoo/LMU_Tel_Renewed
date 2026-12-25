@@ -98,6 +98,9 @@ async fn guest_cannot_write() {
         ("POST", "/api/teams".into()),
         ("POST", "/api/laps".into()),
         ("PATCH", format!("/api/sessions/{LAST}/runs/0")),
+        ("POST", "/api/teams/seul/tests".into()),
+        ("PATCH", "/api/tests/1".into()),
+        ("DELETE", "/api/tests/1".into()),
         ("POST", "/api/teams/seul/track".into()),
         ("POST", "/api/auth/register".into()),
         ("PATCH", "/api/teams/seul/members/pilote".into()),
@@ -175,6 +178,18 @@ async fn guest_sees_the_runs_and_their_setup_only_if_shown() {
     show.store(true, Ordering::Relaxed);
     assert_eq!(runs().await[0].start.setup.len(), 1);
     assert_eq!(call(&at, "GET", &format!("/api/sessions/{OLD}/training"), &door.token, None).await.0, 404);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_never_sees_the_tests_planned() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mine = e.origin.trim_start_matches("http://");
+    let test = json!({ "goal": "saving", "name": "Économie", "laps": 8 });
+    assert_eq!(call(mine, "POST", "/api/teams/seul/tests", &e.token, Some(test)).await.0, 201);
+    let door = e.door(Since::LastSession, Arc::new(true.into())).await.unwrap();
+    assert_eq!(call(&serve(&door).await, "GET", "/api/teams/seul/tests", &door.token, None).await.0, 403);
     e.stop().await;
 }
 

@@ -44,7 +44,32 @@ fn run(first_lap: u32, fuel: f64) -> RunStarted {
         fuel_l: Some(fuel),
         wetness: Some(0.0),
         setup: vec![SetupValue { key: "VM_REAR_WING".into(), value: 1.0, min: 0.0, max: 6.0, text: "6.0 deg".into() }],
+        left_s: Some(60.0),
     }
+}
+
+const TESTS: &str = "/api/teams/fbt/tests";
+
+/// What the server answers with the list of tests, as (name, state).
+async fn tests(app: &TestApp, method: &str, path: &str, token: &str, body: Option<Value>) -> (u16, Vec<PracticeTest>) {
+    let (s, v) = call(app, method, path, Some(token), body).await;
+    (s, serde_json::from_value(v).unwrap_or_default())
+}
+
+async fn plan(app: &TestApp, token: &str, name: &str, laps: u32) -> i64 {
+    let (s, list) = tests(app, "POST", TESTS, token, Some(json!({ "goal": "long_run", "name": name, "laps": laps }))).await;
+    assert_eq!(s, 201);
+    list.last().unwrap().id
+}
+
+async fn set(app: &TestApp, token: &str, id: i64, state: &str) -> Vec<TestState> {
+    let (s, list) = tests(app, "PATCH", &format!("/api/tests/{id}"), token, Some(json!({ "state": state }))).await;
+    assert_eq!(s, 200);
+    list.iter().map(|t| t.state).collect()
+}
+
+async fn states(app: &TestApp, token: &str) -> Vec<TestState> {
+    tests(app, "GET", TESTS, token, None).await.1.iter().map(|t| t.state).collect()
 }
 
 fn lap(n: u32) -> LapCompleted {
@@ -127,6 +152,11 @@ async fn run_note_limits() {
     assert_eq!(note(&app, &lea, 5, json!({ "name": "é".repeat(80), "note": "é".repeat(2000) })).await, 200);
     let t = training(&app, &max, 1, 1).await;
     assert_eq!((t.runs[0].start.vehicle.as_str(), t.runs[0].name.chars().count(), t.runs[0].note.chars().count()), ("", 80, 2000));
+    // One of the two alone leaves the other as it is: two people may write at the same time.
+    assert_eq!(note(&app, &lea, 5, json!({ "name": "Base" })).await, 200);
+    assert_eq!(note(&app, &max, 5, json!({ "note": "sous-vireur" })).await, 200);
+    let t = training(&app, &max, 1, 1).await;
+    assert_eq!((t.runs[0].name.as_str(), t.runs[0].note.as_str()), ("Base", "sous-vireur"));
     assert_eq!(note(&app, &max, 5, json!({ "name": "x".repeat(81), "note": "" })).await, 422);
     assert_eq!(note(&app, &max, 5, json!({ "name": "", "note": "x".repeat(2001) })).await, 422);
     assert_eq!(note(&app, &max, 6, json!({ "name": "x", "note": "" })).await, 404, "no such run");
@@ -141,4 +171,109 @@ async fn other_team_gets_403() {
     assert_eq!(call(&app, "GET", TRAINING, Some(&bob), None).await.0, 403);
     assert_eq!(note(&app, &bob, 0, json!({ "name": "x", "note": "" })).await, 403);
     assert_eq!(call(&app, "GET", TRAINING, None, None).await.0, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_active_test_per_team() {
+    use TestState::*;
+    let (app, max, lea, _) = setup().await;
+    let a = plan(&app, &max, " Relais long ", 15).await;
+    let b = plan(&app, &lea, "Aileron +1", 6).await;
+    let (_, list) = tests(&app, "GET", TESTS, &max, None).await;
+    assert_eq!(list[0], PracticeTest { id: a, goal: TestGoal::LongRun, name: "Relais long".into(), laps: 15, state: Todo });
+    assert_eq!(set(&app, &max, a, "active").await, [Active, Todo]);
+    assert_eq!(set(&app, &lea, b, "active").await, [Todo, Active]);
+    assert_eq!(set(&app, &lea, b, "active").await, [Todo, Active], "twice");
+    assert_eq!(set(&app, &max, b, "todo").await, [Todo, Todo]);
+    let (s, list) = tests(&app, "DELETE", &format!("/api/tests/{a}"), &max, None).await;
+    assert_eq!((s, list.iter().map(|t| t.id).collect::<Vec<_>>()), (200, vec![b]));
+
+    for bad in [
+        json!({ "goal": "pace", "name": "  ", "laps": 5 }),
+        json!({ "goal": "pace", "name": "x".repeat(81), "laps": 5 }),
+        json!({ "goal": "pace", "name": "x", "laps": 0 }),
+        json!({ "goal": "pace", "name": "x", "laps": 201 }),
+        json!({ "goal": "repos", "name": "x", "laps": 5 }),
+    ] {
+        assert_eq!(call(&app, "POST", TESTS, Some(&max), Some(bad.clone())).await.0, 422, "{bad}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn active_test_joins_next_run() {
+    use TestState::*;
+    let (app, max, ..) = setup().await;
+    let mut bridge = drive(&app, &max).await;
+    bridge.send(BridgeMessage::RunStarted(run(0, 86.0))).await;
+    training(&app, &max, 1, 0).await;
+    let (a, b) = (plan(&app, &max, "Relais long", 15).await, plan(&app, &max, "Aileron +1", 6).await);
+    set(&app, &max, a, "active").await;
+
+    // The bridge comes back and says the run in progress again: it left before the test was chosen.
+    drop(bridge);
+    let mut bridge = drive(&app, &max).await;
+    bridge.send(BridgeMessage::RunStarted(run(0, 86.0))).await;
+    bridge.send(BridgeMessage::RunStarted(run(3, 60.0))).await;
+    let t = training(&app, &max, 2, 0).await;
+    assert_eq!((t.runs[0].test_id, t.runs[1].test_id), (None, Some(a)));
+    assert_eq!(states(&app, &max).await, [Done, Todo]);
+
+    // Back to the garage during the out lap, another test, and out again with the same car.
+    set(&app, &max, b, "active").await;
+    bridge.send(BridgeMessage::RunStarted(RunStarted { left_s: Some(400.0), ..run(3, 60.0) })).await;
+    bridge.send(BridgeMessage::RunStarted(run(9, 60.0))).await;
+    let t = training(&app, &max, 3, 0).await;
+    assert_eq!((t.runs[1].test_id, t.runs[2].test_id), (Some(b), None));
+    assert_eq!(states(&app, &max).await, [Done, Done]);
+
+    // Without a test, the run keeps the one it had; a test that goes leaves its run.
+    bridge.send(BridgeMessage::RunStarted(RunStarted { left_s: Some(500.0), ..run(3, 60.0) })).await;
+    bridge.send(BridgeMessage::RunStarted(run(12, 60.0))).await;
+    assert_eq!(training(&app, &max, 4, 0).await.runs[1].test_id, Some(b));
+    tests(&app, "DELETE", &format!("/api/tests/{b}"), &max, None).await;
+    assert_eq!(training(&app, &max, 4, 0).await.runs[1].test_id, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tests_are_private_to_the_team() {
+    let (app, max, _, bob) = setup().await;
+    let id = plan(&app, &max, "Relais long", 15).await;
+    create_team(&app, &bob, "autre", None).await;
+    assert_eq!(call(&app, "GET", TESTS, Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "POST", TESTS, Some(&bob), Some(json!({ "goal": "pace", "name": "x", "laps": 5 }))).await.0, 403);
+    assert_eq!(call(&app, "PATCH", &format!("/api/tests/{id}"), Some(&bob), Some(json!({ "state": "active" }))).await.0, 403);
+    assert_eq!(call(&app, "DELETE", &format!("/api/tests/{id}"), Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "DELETE", &format!("/api/tests/{}", id + 1), Some(&max), None).await.0, 404);
+    assert_eq!(tests(&app, "GET", "/api/teams/autre/tests", &bob, None).await, (200, vec![]));
+    assert_eq!(states(&app, &max).await, [TestState::Todo]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_said_again_after_the_app_restarted_takes_no_test() {
+    let (app, max, ..) = setup().await;
+    let start = |at: u64| SessionStarted { session_id: format!("fbt_PRACTICE_{at}"), kind: SessionKind::Practice, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: Some(120.0) };
+    let mut bridge = drive(&app, &max).await;
+    bridge.send(BridgeMessage::SessionStarted(start(1765500000))).await;
+    // The app started again: it gives the same session another name.
+    let again = RunStarted { session_id: "fbt_PRACTICE_1765500100".into(), ..run(0, 86.0) };
+    bridge.send(BridgeMessage::SessionStarted(start(1765500100))).await;
+    bridge.send(BridgeMessage::RunStarted(again.clone())).await;
+    bridge.send(BridgeMessage::LapCompleted(LapCompleted { session_id: again.session_id.clone(), ..lap(1) })).await;
+    let runs = async |n: usize| -> Vec<Run> {
+        for _ in 0..40 {
+            let (_, v) = call(&app, "GET", "/api/sessions/fbt_PRACTICE_1765500000/training", Some(&max), None).await;
+            let runs = serde_json::from_value::<Training>(v).map(|t| t.runs).unwrap_or_default();
+            if runs.len() == n {
+                return runs;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("never {n} runs");
+    };
+    runs(1).await;
+    let id = plan(&app, &max, "Relais long", 15).await;
+    set(&app, &max, id, "active").await;
+    bridge.send(BridgeMessage::RunStarted(again.clone())).await;
+    bridge.send(BridgeMessage::RunStarted(RunStarted { first_lap: 4, ..again })).await;
+    assert_eq!(runs(2).await.iter().map(|r| r.test_id).collect::<Vec<_>>(), [None, Some(id)]);
 }

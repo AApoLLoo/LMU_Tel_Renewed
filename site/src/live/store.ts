@@ -22,6 +22,8 @@ export interface LiveState {
   env: Env | null
   /** Every car's laps and stops this session, kept by the server. */
   fieldHistory: FieldHistory
+  /** The last run out of the pits announced since this page is connected: the training page then reads the session again. */
+  lastRun: { session_id: string; first_lap: number } | null
   /** When the last car or field arrived: tells live data from a stale screen. */
   lastDataAt: number | null
   notice: { text: string; at: number } | null
@@ -49,6 +51,7 @@ const initial: LiveState = {
   field: null,
   env: null,
   fieldHistory: { laps: [], stops: [] },
+  lastRun: null,
   lastDataAt: null,
   notice: null,
 }
@@ -68,7 +71,7 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'snapshot': {
       const { t: _t, chat: _chat, active_driver, field_history, ...rest } = e
       // Connection state (status, role) and the local notice are not server state.
-      return { ...rest, activeDriver: active_driver, fieldHistory: field_history ?? { laps: [], stops: [] }, status: s.status, role: s.role, notice: s.notice, lastDataAt: null }
+      return { ...rest, activeDriver: active_driver, fieldHistory: field_history ?? { laps: [], stops: [] }, status: s.status, role: s.role, notice: s.notice, lastRun: null, lastDataAt: null }
     }
     case 'car': {
       const { t: _t, ...car } = e
@@ -122,6 +125,8 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
       if (h.stops.some(same)) return s
       return { ...s, fieldHistory: { ...h, stops: [...h.stops, st] } }
     }
+    case 'run_started':
+      return { ...s, lastRun: { session_id: e.session_id, first_lap: e.first_lap } }
     case 'strategy': {
       const { t: _t, ...strategy } = e
       return { ...s, strategy }

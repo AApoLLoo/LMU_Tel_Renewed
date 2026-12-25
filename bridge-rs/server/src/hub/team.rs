@@ -3,6 +3,7 @@
 
 use super::field_history::{FieldEvent, FieldTracker};
 use super::state::{Change, RaceState};
+use crate::http::training::load_runs;
 use crate::session_id::{kind_str, parse_kind};
 use protocol::*;
 use crate::store::{Stmt, Store, StoreError, now_ms as now};
@@ -643,13 +644,19 @@ impl TeamTask {
         self.save(vec![row]).await
     }
 
-    /// The bridge says its runs again on every connection: one already kept changes nothing.
+    /// The bridge says its runs again on every connection: one already kept changes nothing, and above all takes no test.
     async fn run_started(&mut self, r: RunStarted) {
         let Some(session) = self.state.current_session(&r.session_id).map(str::to_owned) else { return };
+        let r = RunStarted { session_id: session.clone(), ..r };
+        if load_runs(self.store.db(), &session).await.is_ok_and(|runs| runs.iter().any(|k| k.start == r)) {
+            return;
+        }
         let kept = Stmt::new(
-            "INSERT INTO runs (session_id, first_lap, vehicle, class, compound, fuel_l, wetness, setup) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "INSERT INTO runs (session_id, first_lap, vehicle, class, compound, fuel_l, wetness, setup, left_s, test_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT id FROM tests WHERE team_id = $10 AND state = 'active'))
              ON CONFLICT (session_id, first_lap) DO UPDATE SET vehicle = EXCLUDED.vehicle, class = EXCLUDED.class, compound = EXCLUDED.compound,
-             fuel_l = EXCLUDED.fuel_l, wetness = EXCLUDED.wetness, setup = EXCLUDED.setup",
+             fuel_l = EXCLUDED.fuel_l, wetness = EXCLUDED.wetness, setup = EXCLUDED.setup, left_s = EXCLUDED.left_s,
+             test_id = COALESCE(EXCLUDED.test_id, runs.test_id)",
         )
         .bind(&session)
         .bind(r.first_lap)
@@ -658,8 +665,11 @@ impl TeamTask {
         .bind(r.compound.as_deref())
         .bind(r.fuel_l)
         .bind(r.wetness)
-        .bind(&serde_json::json!(r.setup));
-        if let Err(e) = self.save(vec![kept]).await {
+        .bind(&serde_json::json!(r.setup))
+        .bind(r.left_s)
+        .bind(&self.team_id);
+        let taken = Stmt::new("UPDATE tests SET state = 'done' WHERE team_id = $1 AND state = 'active'").bind(&self.team_id);
+        if let Err(e) = self.save(vec![kept, taken]).await {
             tracing::error!(team = %self.team_id, %session, lap = r.first_lap, "saving run failed: {e}");
             return;
         }

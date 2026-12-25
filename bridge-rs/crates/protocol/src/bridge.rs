@@ -422,6 +422,8 @@ pub struct RunStarted {
     /// As the garage last had it; empty when it was never read.
     #[serde(default)]
     pub setup: Vec<SetupValue>,
+    /// Session clock when it left: tells leaving again on the same lap from the same run said twice.
+    pub left_s: Option<f64>,
 }
 
 /// Laps the game remembers from before the bridge was there; the server keeps those it does not know.

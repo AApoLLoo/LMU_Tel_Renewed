@@ -1,7 +1,8 @@
 // Display preferences, kept in this browser only. Written on a user's change, never per packet.
 import { useCallback, useState } from 'react'
+import { isAlone } from './solo'
 
-export type TabId = 'wall' | 'stints' | 'traces' | 'standings' | 'analysis' | 'control' | 'setup' | 'recap'
+export type TabId = 'wall' | 'training' | 'stints' | 'traces' | 'standings' | 'analysis' | 'control' | 'setup' | 'recap'
 
 export interface Prefs {
   tab: TabId
@@ -12,14 +13,16 @@ export interface Prefs {
 }
 
 const KEY = 'fbt.prefs'
-const TABS: TabId[] = ['wall', 'stints', 'traces', 'standings', 'analysis', 'control', 'setup', 'recap']
+const TABS: TabId[] = ['wall', 'training', 'stints', 'traces', 'standings', 'analysis', 'control', 'setup', 'recap']
 /** Tab ids saved by earlier versions; the map is now part of the wall. */
 const OLD_TABS: Record<string, TabId> = { strategy: 'wall', live: 'standings', telemetry: 'analysis', race: 'control', map: 'wall' }
 export const DEFAULT_PREFS: Prefs = { tab: 'wall', classFilter: [], channels: ['speed_kmh', 'throttle', 'brake', 'tyre_carcass_c'] }
 
+/** Alone, one practises; with a team, one races. */
+const firstTab = (): TabId => (isAlone() ? 'training' : DEFAULT_PREFS.tab)
 const strings = (raw: unknown, or: string[]) => (Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string') : or)
 const tabOf = (raw: unknown): TabId =>
-  TABS.includes(raw as TabId) ? (raw as TabId) : typeof raw === 'string' && OLD_TABS[raw] ? OLD_TABS[raw] : DEFAULT_PREFS.tab
+  TABS.includes(raw as TabId) ? (raw as TabId) : typeof raw === 'string' && OLD_TABS[raw] ? OLD_TABS[raw] : firstTab()
 
 export function loadPrefs(): Prefs {
   try {
@@ -30,7 +33,7 @@ export function loadPrefs(): Prefs {
       channels: strings(raw.channels, DEFAULT_PREFS.channels),
     }
   } catch {
-    return DEFAULT_PREFS
+    return { ...DEFAULT_PREFS, tab: firstTab() }
   }
 }
 

@@ -209,6 +209,7 @@ impl RaceTracker {
                     fuel_l: finite(t.mFuel),
                     wetness: finite(info.mAvgPathWetness),
                     setup: Vec::new(),
+                    left_s: et,
                 });
             }
         }
@@ -533,7 +534,7 @@ mod tests {
         assert_eq!(t.update(&b.snapshot(), 2).run_started, None, "still in the garage");
         pit_lane(&mut b);
         assert_eq!(t.update(&b.snapshot(), 3).run_started, None, "still in the pit lane");
-        b.in_pits(false).speed_ms(50.0).fuel(85.9);
+        b.in_pits(false).speed_ms(50.0).fuel(85.9).set_info(|i| i.mCurrentET = 4.0);
         assert_eq!(
             t.update(&b.snapshot(), 4).run_started,
             Some(RunStarted {
@@ -545,6 +546,7 @@ mod tests {
                 fuel_l: Some(85.9),
                 wetness: Some(0.02),
                 setup: Vec::new(),
+                left_s: Some(4.0),
             })
         );
         assert_eq!(t.update(&b.snapshot(), 5).run_started, None, "once");
