@@ -38,6 +38,9 @@ data-encoding = "2"
 # Where Steam, then the game, are installed.
 winreg = "0.56"
 getrandom = "0.4"
+# The errors of the app's own server, shown in the Journal.
+tracing = "0.1"
+tracing-subscriber = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]

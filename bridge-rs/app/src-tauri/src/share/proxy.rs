@@ -104,11 +104,12 @@ async fn other(State(c): State<Ctx>, req: Request) -> Response {
 /// `page` is the friend's token, as the page sends it.
 pub fn router(link: Arc<Mutex<Option<Connection>>>, mine: Mine, page: HeaderValue, site_dir: &Path, origin: &str) -> Router {
     let ctx = Ctx { link, mine, page, origin: HeaderValue::from_str(origin).expect("local origin") };
-    Router::new()
+    let app = Router::new()
         .route("/api/teams/{id}/sessions", get(sessions))
         .route("/api/sessions/{*rest}", get(session))
         .route("/api/{*rest}", any(other))
         .route("/ws/site", get(other))
         .with_state(ctx)
-        .fallback_service(fbt_server::site_files::files(site_dir, origin))
+        .fallback_service(fbt_server::site_files::files(site_dir, origin));
+    fbt_server::site_files::only_at(origin, app)
 }

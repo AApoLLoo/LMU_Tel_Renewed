@@ -181,6 +181,11 @@ impl Engine {
         self.ui.clone()
     }
 
+    /// Whether `ui` is this engine's state, not the one of an engine it replaced.
+    pub fn publishes(&self, ui: &watch::Receiver<UiState>) -> bool {
+        self.ui.same_channel(ui)
+    }
+
     /// Stops every task. The reader thread exits within one frame wait; the link closes when it does.
     pub fn stop(self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -249,6 +254,13 @@ struct Live {
     debug_last: std::collections::BTreeMap<&'static str, String>,
 }
 
+impl Live {
+    /// Nobody drives once the game is gone.
+    fn lost(&mut self, game: GameStatus) {
+        (self.game, self.state, self.field) = (game, DriverState::Idle, None);
+    }
+}
+
 fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -304,14 +316,13 @@ impl Reader {
                     Ok(_) if now.duration_since(last_frame) > NO_FRAMES => {
                         source = None;
                         next_open = now + GAME_RETRY;
-                        live.game = GameStatus::NoFrames;
-                        live.state = DriverState::Idle;
+                        live.lost(GameStatus::NoFrames);
                     }
                     Ok(_) => {}
                     Err(e) => {
                         self.log.warn(format!("Lecture du jeu interrompue : {e}"));
                         source = None;
-                        live.game = GameStatus::NotRunning;
+                        live.lost(GameStatus::NotRunning);
                     }
                 },
             }

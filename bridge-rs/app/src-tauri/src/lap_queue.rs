@@ -51,11 +51,7 @@ impl LapQueue {
         let path = self.dir.join(format!("{safe}_{:05}.json", lap.lap));
         let tmp = path.with_extension("tmp");
         let res = fs::write(&tmp, serde_json::to_vec(lap)?).and_then(|()| fs::rename(&tmp, &path));
-        if let Err(e) = res {
-            self.error = Some(format!("cannot write {}: {e}", path.display()));
-            return Err(e.into());
-        }
-        Ok(())
+        Ok(res?)
     }
 
     fn entries(&self) -> Vec<(PathBuf, u64, SystemTime)> {
@@ -122,7 +118,11 @@ pub async fn run_uploader(queue: Arc<Mutex<LapQueue>>, api: ServerApi, mut token
             continue;
         }
         for path in pending {
-            let Ok(body) = fs::read(&path) else { continue };
+            let Ok(body) = fs::read(&path) else {
+                // Held by another program: read again at the next round.
+                tokio::time::sleep(IDLE_POLL).await;
+                continue;
+            };
             match api.upload_lap(&tok, &body).await {
                 Ok(()) => {
                     queue.lock().unwrap().remove(&path);
@@ -135,6 +135,11 @@ pub async fn run_uploader(queue: Arc<Mutex<LapQueue>>, api: ServerApi, mut token
                 // Sending it again would be refused again.
                 Err(ApiError::Rejected(reason)) => {
                     log.warn(format!("Tour refusé par le serveur : {reason}, supprimé de la file"));
+                    queue.lock().unwrap().remove(&path);
+                }
+                // Damaged on this PC's disk, by a power cut for example.
+                Err(ApiError::Server(400 | 413, _)) => {
+                    log.warn("Tour illisible, supprimé de la file");
                     queue.lock().unwrap().remove(&path);
                 }
                 Err(e) => {
@@ -187,6 +192,17 @@ mod tests {
         std::fs::File::options().write(true).open(old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(8 * 86400)).unwrap();
         assert_eq!(q.enforce_limits(), 0, "a lap waits for its mode as long as it takes");
         assert_eq!(q.pending().len(), 2);
+    }
+
+    /// A disk that refuses one lap does not end the recording of a long race.
+    #[test]
+    fn one_failed_write_does_not_stop_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = LapQueue::open(dir.path().to_path_buf(), 1 << 30);
+        std::fs::create_dir(dir.path().join("fbt_RACE_1_00001.tmp")).unwrap();
+        assert!(q.push(&lap(1)).is_err());
+        q.push(&lap(2)).unwrap();
+        assert_eq!(q.pending().len(), 1);
     }
 
     #[test]

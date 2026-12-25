@@ -81,14 +81,16 @@ function FinishBar({ onOpen }: { onOpen: () => void }) {
 
 export function DashboardShell({ value, actions }: { value: DashboardValue; actions?: ReactNode }) {
   const [prefs, setPrefs] = usePrefs()
-  const View = VIEWS[prefs.tab]
+  const tabs = value.readOnly ? TABS.filter((t) => t.id !== 'stints') : TABS
+  const tab = tabs.some((t) => t.id === prefs.tab) ? prefs.tab : 'wall'
+  const View = VIEWS[tab]
   return (
     <DashboardContext.Provider value={value}>
       <WallProvider>
         <div className="flex min-h-screen flex-col">
-          <Header tabs={TABS} tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} actions={actions} />
+          <Header tabs={tabs} tab={tab} onTab={(next) => setPrefs({ tab: next })} actions={actions} />
           <RaceBand />
-          {prefs.tab !== 'recap' && <FinishBar onOpen={() => setPrefs({ tab: 'recap' })} />}
+          {tab !== 'recap' && <FinishBar onOpen={() => setPrefs({ tab: 'recap' })} />}
           <main className="enter flex w-full min-w-0 flex-1 flex-col gap-4 p-4">
             <Suspense fallback={<Loading className="p-4" />}>
               <View />
@@ -97,7 +99,7 @@ export function DashboardShell({ value, actions }: { value: DashboardValue; acti
         </div>
       </WallProvider>
       <Notice value={value} />
-      <PlanFreezer />
+      {!value.readOnly && <PlanFreezer />}
     </DashboardContext.Provider>
   )
 }

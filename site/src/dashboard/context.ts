@@ -25,6 +25,8 @@ export interface DashboardValue {
   /** The circuit of a session (the game's, a recorded lap, or the demo's); null when there is none yet. */
   loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
+  /** A friend's session: their plan stays with them, and nothing is written. */
+  readOnly?: boolean
 }
 
 export const DashboardContext = createContext<DashboardValue | null>(null)

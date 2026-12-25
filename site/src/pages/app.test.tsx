@@ -191,4 +191,13 @@ test('solo_hides_teams_and_members_links', async () => {
   await act(async () => {})
   expect(screen.queryByRole('link', { name: 'Membres' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'Équipes' })).toBeNull()
+  expect(screen.getByRole('tab', { name: 'Stratégie' })).toBeTruthy()
+  cleanup()
+
+  // A friend's session, opened by the app.
+  localStorage.setItem('fbt.solo', 'ami')
+  renderApp('/equipe/seul')
+  await screen.findByRole('tab', { name: 'Direct' })
+  expect(screen.queryByRole('tab', { name: 'Stratégie' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Équipes' })).toBeNull()
 })

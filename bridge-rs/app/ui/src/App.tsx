@@ -165,7 +165,7 @@ export default function App() {
           />}
         {screen === "race" && <Race state={ui} onRelogin={logout} />}
         {screen === "logs" && <Logs lines={logs} />}
-        {screen === "share" && boot && share && <Share info={share} name={boot.config.share_name} onChanged={loadShare} />}
+        {screen === "share" && boot && share && <Share info={share} name={boot.config.share_name} onChanged={() => Promise.all([loadShare(), api.bootState().then(setBoot)])} />}
         {screen === "settings" && boot && (
           <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}

@@ -94,3 +94,37 @@ async fn rejected_lap_is_dropped_and_next_sent() {
     assert_eq!(warns, ["Tour refusé par le serveur : Tu ne fais pas partie de cette équipe, supprimé de la file"]);
     task.abort();
 }
+
+/// Files left by a power cut: neither may hold the laps that follow.
+#[tokio::test(flavor = "multi_thread")]
+async fn damaged_laps_do_not_hold_the_others() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/api/laps")).and(wiremock::matchers::body_string("")).respond_with(ResponseTemplate::new(400)).mount(&server).await;
+    Mock::given(method("POST")).and(path("/api/laps")).respond_with(ResponseTemplate::new(201)).mount(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a_00001.json"), b"").unwrap();
+    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30)));
+    q.lock().unwrap().push(&lap(2)).unwrap();
+    let (_tx, rx) = watch::channel(Some("jwt".to_string()));
+    let task = tokio::spawn(run_uploader(q.clone(), ServerApi::new(&server.uri()), rx, LogSink::discard()));
+    assert!(wait_empty(&q).await, "queue not emptied");
+    task.abort();
+}
+
+/// Read again now and then, not in a tight loop.
+#[tokio::test]
+async fn an_unreadable_lap_leaves_time_to_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("a_00001.json")).unwrap();
+    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30)));
+    let (_tx, rx) = watch::channel(Some("jwt".to_string()));
+    let (done, ran) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            tokio::spawn(run_uploader(q, ServerApi::new("http://127.0.0.1:9"), rx, LogSink::discard()));
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let _ = done.send(());
+        });
+    });
+    assert!(ran.recv_timeout(Duration::from_secs(3)).is_ok(), "the uploader never gives way");
+}

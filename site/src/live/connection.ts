@@ -58,6 +58,8 @@ export function connectLive(opts: {
       }
       case 'error':
         store.setNotice(e.message, now())
+        // It may be about the edit under way: the plan on screen stands again, and the next edit can go.
+        store.apply({ t: 'strategy', ...store.getState().strategy }, now())
         return
       default:
         store.apply(e, now())

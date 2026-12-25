@@ -178,6 +178,24 @@ it("share_tab_is_for_the_solo_mode", async () => {
   expect(screen.getByRole("button", { name: "Partager ma session" })).toBeTruthy();
 });
 
+it("keeps_the_name_given_for_a_share", async () => {
+  boot = { ...solo, config: { ...solo.config, share_name: "" } };
+  const none = { state: null, show_setup: false, offered: [], my_setups: [], viewing: null };
+  invokeMock.mockImplementation((cmd: string, args?: { name: string }) => {
+    if (cmd === "share_start") boot = { ...boot, config: { ...boot.config, share_name: args!.name } };
+    return Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_share" ? none : null);
+  });
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await click("Bridge");
+  await click("Partage");
+  await act(async () => fireEvent.change(screen.getByLabelText("Ton nom, vu par tes amis"), { target: { value: "Zoé" } }));
+  await click("Partager ma session");
+  await click("Course");
+  await click("Partage");
+  expect(screen.getByLabelText<HTMLInputElement>("Ton nom, vu par tes amis").value).toBe("Zoé");
+});
+
 it("no_share_tab_online", async () => {
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });

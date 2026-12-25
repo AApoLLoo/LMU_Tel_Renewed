@@ -6,7 +6,7 @@ use crate::auth_store::TokenStore;
 use crate::config::{Config, DEFAULT_SITE_URL, Mode};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
-use crate::shell::{apply_layout, open_site, site_start};
+use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::setups::{self, Offered};
 use crate::share::{Invite, SetupFile, Share, ShareConfig, ShareState};
 use crate::solo;
@@ -310,6 +310,15 @@ impl Core {
         Some((site_start(&site, token.is_some(), team), token))
     }
 
+    /// What the site shows at the moment.
+    pub fn space(&self) -> Space {
+        match (self.config.mode, self.sharing.as_ref().is_some_and(|s| s.viewing.is_some())) {
+            (Mode::Online, _) => Space::Online,
+            (Mode::Solo, false) => Space::Mine,
+            (Mode::Solo, true) => Space::Friend,
+        }
+    }
+
     pub fn is_solo(&self) -> bool {
         self.config.mode == Mode::Solo
     }
@@ -401,8 +410,11 @@ pub fn restart_engine(app: &AppHandle, core: &Core) {
             if state.server == ServerStatus::Unauthorized {
                 let state = app2.state::<AppState>();
                 let mut core = state.core.lock().await;
-                core.token_refused().await;
-                session_expired(&app2, &core);
+                // Replaced while waiting (another mode, another login): its token is no longer ours.
+                if state.engine.lock().unwrap().as_ref().is_some_and(|e| e.publishes(&ui)) {
+                    core.token_refused().await;
+                    session_expired(&app2, &core);
+                }
                 break;
             }
         }
@@ -533,8 +545,9 @@ pub async fn share_view(app: AppHandle, state: State<'_, AppState>, friend: Opti
 /// Saves a friend's setup in the game, always as a new file; returns its name there.
 #[tauri::command]
 pub async fn share_save_setup(state: State<'_, AppState>, friend: String, id: String) -> Result<String, String> {
-    let core = state.core.lock().await;
-    let (from, file, bytes) = core.sharing.as_ref().ok_or(NOT_SHARING)?.share.setup(&friend, &id).await?;
+    // The friend may take seconds to answer: the rest of the app does not wait for it.
+    let share = state.core.lock().await.sharing.as_ref().ok_or(NOT_SHARING)?.share.clone();
+    let (from, file, bytes) = share.setup(&friend, &id).await?;
     let dir = setups::game_dir().ok_or("Le Mans Ultimate est introuvable sur ce PC")?;
     setups::save_new(&dir, &from, &file, &bytes)
 }

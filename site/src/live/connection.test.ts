@@ -1,6 +1,8 @@
 import type { LapRecord, SiteEvent, SiteRequest } from '../protocol'
 import { connectLive, type WebSocketLike } from './connection'
 import { createLiveStore } from './store'
+import { setRace, type RacePlan } from '../strategy/plan'
+import { createStrategyEditor } from '../strategy/useStrategy'
 
 class FakeSocket implements WebSocketLike {
   sent: SiteRequest[] = []
@@ -134,4 +136,19 @@ test('close_stops_everything', () => {
   vi.advanceTimersByTime(120_000)
   expect(sockets).toHaveLength(1)
   expect(store.getState().status).toBe('idle')
+})
+
+test('a_refused_edit_does_not_hold_the_next_ones', () => {
+  const { last, store, conn } = setup()
+  last().open()
+  last().receive({ t: 'welcome', role: 'member' })
+  last().receive(snapshot(0))
+  const editor = createStrategyEditor(store, (v, p) => conn.editStrategy(v, p))
+  editor.subscribe(() => {})
+  editor.edit((p) => setRace(p, { tank_l: 100 }))
+  last().receive({ t: 'error', message: 'Stratégie trop volumineuse' })
+  expect(store.getState().notice?.text).toBe('Stratégie trop volumineuse')
+  editor.edit((p) => setRace(p, { tank_l: 80 }))
+  const sent = last().sent.filter((r) => r.t === 'strategy_edit').map((r) => (r.plan as RacePlan).race.tank_l)
+  expect(sent).toEqual([100, 80])
 })

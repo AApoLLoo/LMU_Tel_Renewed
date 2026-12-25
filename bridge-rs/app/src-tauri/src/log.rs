@@ -1,8 +1,11 @@
 //! Log lines shown in the UI.
 
 use serde::Serialize;
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::SubscriberExt;
 
 #[derive(Serialize, ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -61,5 +64,42 @@ impl LogSink {
 
     pub fn debug(&self, text: impl Into<String>) {
         self.log(Level::Debug, text)
+    }
+}
+
+struct ServerLine(LogSink);
+
+impl Write for ServerLine {
+    /// The formatter writes one whole line at a time.
+    fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+        self.0.error(format!("Serveur local : {}", String::from_utf8_lossy(line).trim()));
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Shows what goes wrong in the server the app runs itself, such as a lap that could not be saved.
+pub fn server_errors(log: LogSink) -> impl tracing::Subscriber + Send + Sync {
+    let lines = tracing_subscriber::fmt::layer().without_time().with_ansi(false).with_level(false).with_target(false).with_writer(move || ServerLine(log.clone()));
+    tracing_subscriber::registry().with(lines).with(Targets::new().with_target("fbt_server", LevelFilter::ERROR))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_journal_shows_the_errors_of_the_local_server() {
+        let (log, lines) = LogSink::collect();
+        tracing::subscriber::with_default(server_errors(log), || {
+            tracing::error!(target: "fbt_server::hub::team", lap = 4, "saving lap failed: disk full");
+            tracing::warn!(target: "fbt_server::hub::team", "too slow");
+            tracing::error!(target: "iroh::net", "elsewhere");
+        });
+        let lines: Vec<_> = lines.lock().unwrap().iter().map(|l| (l.level, l.text.clone())).collect();
+        assert_eq!(lines, [(Level::Error, "Serveur local : saving lap failed: disk full lap=4".to_string())]);
     }
 }

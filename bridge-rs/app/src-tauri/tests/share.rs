@@ -96,6 +96,8 @@ async fn two_apps_see_each_other() {
         assert_eq!(get(&at, "/api/me").await.0, 200);
         assert_eq!(get(&at, &format!("/api/sessions/{LAST}/laps/1")).await.1["driver_name"], friend);
         assert_eq!(get(&(at.0.clone(), "faux".into()), "/api/me").await.0, 401);
+        let trap = reqwest::Client::new().get(&at.0).header("host", "piege.test").send().await.unwrap();
+        assert_eq!(trap.status().as_u16(), 421, "a page's own name pointed at this PC");
     }
     let s = lea.until("the friend's setups", |s| !s.peers[0].setups.is_empty()).await;
     assert_eq!(s.peers[0].setups[0].id, "Monza/a.svm");

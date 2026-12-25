@@ -4,7 +4,7 @@ use fbt_bridge_lib::log::LogSink;
 use futures_util::StreamExt;
 use lmu_reader::testing::SnapBuilder;
 use lmu_reader::{FrameStatus, GameSource, ReaderError, ReplaySource, Snapshot};
-use protocol::BridgeMessage;
+use protocol::{BridgeMessage, DriverState};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -230,6 +230,46 @@ async fn game_lost_then_back() {
     let pos = |g| seen.iter().position(|s| *s == g).unwrap_or_else(|| panic!("{g:?} never seen in {seen:?}"));
     assert!(pos(GameStatus::NoFrames) < pos(GameStatus::NotRunning), "{seen:?}");
     assert!(pos(GameStatus::NotRunning) < pos(GameStatus::OnTrack), "{seen:?}");
+}
+
+struct Breaks(ReplaySource, u32);
+
+impl GameSource for Breaks {
+    fn next_frame(&mut self, out: &mut Snapshot, wait: Duration) -> Result<FrameStatus, ReaderError> {
+        self.1 += 1;
+        if self.1 > 60 { Err(ReaderError::GameNotRunning) } else { self.0.next_frame(out, wait) }
+    }
+}
+
+/// Otherwise the app would refuse to change mode or to update itself until it is started again.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_drives_once_the_game_is_gone() {
+    let (url, _) = fake_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let frames = Mutex::new(Some(race_frames()));
+    let factory: SourceFactory = Box::new(move || match frames.lock().unwrap().take() {
+        Some(f) => Ok(Box::new(Breaks(ReplaySource::from_snapshots(f, Duration::from_millis(16)), 0))),
+        None => Err(ReaderError::GameNotRunning),
+    });
+    let engine = Engine::start(factory, params(url, dir.path().into()), LogSink::discard());
+    let mut ui = engine.ui_state();
+    let wait = Duration::from_secs(5);
+    tokio::time::timeout(wait, ui.wait_for(|s| s.driver.state == DriverState::Driving)).await.expect("driving").unwrap();
+    let gone = tokio::time::timeout(wait, ui.wait_for(|s| s.game == GameStatus::NotRunning)).await.expect("gone").unwrap().clone();
+    engine.stop();
+    assert_eq!((gone.driver.state, gone.position), (DriverState::Idle, None));
+}
+
+/// What an engine that was replaced still says is about the previous mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_knows_its_own_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let one = || Engine::start(factory_once(Vec::new()), params("http://127.0.0.1:9".into(), dir.path().into()), LogSink::discard());
+    let (old, new) = (one(), one());
+    let ui = old.ui_state();
+    assert!(old.publishes(&ui) && !new.publishes(&ui));
+    old.stop();
+    new.stop();
 }
 
 #[tokio::test(flavor = "multi_thread")]

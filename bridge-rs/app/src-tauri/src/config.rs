@@ -1,6 +1,7 @@
 //! User settings in %APPDATA%\FBT Bridge\config.json.
 
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 use std::path::Path;
 use ts_rs::TS;
 
@@ -79,7 +80,13 @@ impl Config {
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
-        std::fs::write(dir.join(FILE), serde_json::to_vec_pretty(self)?)
+        // Beside the old one, then in its place: a power cut leaves one of them whole.
+        let new = dir.join("config.tmp");
+        let mut f = std::fs::File::create(&new)?;
+        f.write_all(&serde_json::to_vec_pretty(self)?)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(new, dir.join(FILE))
     }
 }
 #[cfg(test)]
@@ -102,6 +109,20 @@ mod tests {
         let c = Config { team_id: Some("fbt".into()), team_label: Some("FBT 24h".into()), record_laps: false, ..Config::default() };
         c.save(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).0, c);
+    }
+
+    /// A power cut in the middle of a save must leave one of the two versions whole.
+    #[test]
+    fn save_never_touches_the_old_file() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        Config { share_name: "avant".into(), ..Config::default() }.save(dir.path()).unwrap();
+        let mut old = std::fs::File::open(dir.path().join(FILE)).unwrap();
+        Config { share_name: "après".into(), ..Config::default() }.save(dir.path()).unwrap();
+        let mut text = String::new();
+        old.read_to_string(&mut text).unwrap();
+        assert!(text.contains("avant"), "{text}");
+        assert_eq!(Config::load(dir.path()).0.share_name, "après");
     }
 
     /// Bridges installed before the site setting keep their server.

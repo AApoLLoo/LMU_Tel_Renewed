@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { DEMO_MEMBERS, demoSnapshot } from '../live/demo'
 import { createLiveStore } from '../live/store'
 import type { SiteEvent } from '../protocol'
 import { indicatorText } from './indicator'
@@ -55,4 +56,24 @@ test('tabs_in_order', async () => {
   await screen.findByRole('tablist')
   expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Direct', 'Stratégie', 'Télémétrie', 'Classement', 'Analyse', 'Direction de course', 'Setup', 'Résumé'])
   expect(screen.queryByTestId('driver-column')).toBeNull()
+})
+
+test('a_friend_s_session_is_only_read', async () => {
+  const store = createLiveStore()
+  const snap = demoSnapshot(4500)
+  store.apply({ t: 'snapshot', ...snap, strategy: { version: 2, plan: {}, edited_by: null } }, 0)
+  const editStrategy = vi.fn()
+  const value: DashboardValue = { store, team: { id: 'seul', role: 'member' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy }
+  localStorage.setItem('fbt.prefs', JSON.stringify({ tab: 'stints' }))
+  // At home, the plan of the running stint is written down.
+  const mine = render(<MemoryRouter><DashboardShell value={value} /></MemoryRouter>)
+  await screen.findByRole('tab', { name: 'Stratégie', selected: true })
+  expect(editStrategy).toHaveBeenCalled()
+  mine.unmount()
+  editStrategy.mockClear()
+
+  render(<MemoryRouter><DashboardShell value={{ ...value, readOnly: true }} /></MemoryRouter>)
+  await screen.findByRole('tab', { name: 'Direct', selected: true })
+  expect(screen.queryByRole('tab', { name: 'Stratégie' })).toBeNull()
+  expect(editStrategy).not.toHaveBeenCalled()
 })

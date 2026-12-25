@@ -52,16 +52,29 @@ pub fn same_site(site_url: &Url, url: &Url) -> bool {
     site_url.origin() == url.origin()
 }
 
+/// Whose data the site shows; it hides what does not apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Space {
+    Online,
+    /// A driver alone: no team to manage.
+    Mine,
+    /// A friend's session: read only.
+    Friend,
+}
+
 /// Runs before the site's own code: signs it in with the bridge's account, or out. Once per page
 /// opened by the app, so that reloading keeps what the user did on the site since.
-/// `solo` tells it that it works for a driver alone.
-pub fn session_script(site_url: &Url, token: Option<&str>, solo: bool) -> String {
+pub fn session_script(site_url: &Url, token: Option<&str>, space: Space) -> String {
     let js = |s: &str| serde_json::Value::from(s).to_string();
     let set = match token {
         Some(t) => format!(r#"localStorage.setItem("fbt.token",{})"#, js(t)),
         None => r#"localStorage.removeItem("fbt.token")"#.into(),
     };
-    let solo = if solo { r#"localStorage.setItem("fbt.solo","1")"# } else { r#"localStorage.removeItem("fbt.solo")"# };
+    let solo = match space {
+        Space::Online => r#"localStorage.removeItem("fbt.solo")"#,
+        Space::Mine => r#"localStorage.setItem("fbt.solo","1")"#,
+        Space::Friend => r#"localStorage.setItem("fbt.solo","ami")"#,
+    };
     let origin = js(&site_url.origin().ascii_serialization());
     format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("fbt.session")){{sessionStorage.setItem("fbt.session","1");{set};{solo}}}"#)
 }
@@ -98,7 +111,7 @@ pub fn open_site(app: &AppHandle, core: &Core) {
     let Some((start, token)) = core.site_session() else { return };
     let site = start.clone();
     let page = WebviewBuilder::new("site", WebviewUrl::External(start.clone()))
-        .initialization_script(session_script(&start, token.as_deref(), core.is_solo()))
+        .initialization_script(session_script(&start, token.as_deref(), core.space()))
         .on_navigation(move |url| same_site(&site, url));
     match window.add_child(page, LogicalPosition::new(COLUMN_W, 0.), LogicalSize::new(1., 1.)) {
         Ok(_) => apply_layout(&window),
@@ -142,15 +155,17 @@ mod tests {
 
     #[test]
     fn session_script_quotes_the_token() {
-        let js = session_script(&site(), Some("a\"b"), true);
+        let js = session_script(&site(), Some("a\"b"), Space::Mine);
         assert!(js.contains(r#"location.origin==="http://127.0.0.1:4173""#), "{js}");
         assert!(js.contains(r#"localStorage.setItem("fbt.token","a\"b")"#), "{js}");
         assert!(js.contains(r#"localStorage.setItem("fbt.solo","1")"#), "{js}");
+        // Read only: the page must know.
+        assert!(session_script(&site(), Some("a"), Space::Friend).contains(r#"localStorage.setItem("fbt.solo","ami")"#));
     }
 
     #[test]
     fn session_script_without_token_clears_it() {
-        let js = session_script(&site(), None, false);
+        let js = session_script(&site(), None, Space::Online);
         assert!(js.contains(r#"localStorage.removeItem("fbt.token")"#), "{js}");
         assert!(js.contains(r#"localStorage.removeItem("fbt.solo")"#), "{js}");
     }

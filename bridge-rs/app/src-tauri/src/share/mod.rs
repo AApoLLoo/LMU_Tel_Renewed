@@ -166,6 +166,7 @@ struct Inner {
     tasks: Mutex<JoinSet<()>>,
 }
 
+#[derive(Clone)]
 pub struct Share(Arc<Inner>);
 
 /// A name as shown: the friend chose it, so its length and characters are checked.

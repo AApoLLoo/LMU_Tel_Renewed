@@ -88,6 +88,7 @@ pub fn run() {
                 .build(app)?;
 
             let handle = app.handle().clone();
+            let _ = tracing::subscriber::set_global_default(log::server_errors(commands::app_log(&handle)));
             // Before the page can ask for the boot state.
             tauri::async_runtime::block_on(async {
                 handle.state::<AppState>().core.lock().await.open_space(&commands::site_dir(&handle)).await;

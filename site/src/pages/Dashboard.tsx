@@ -7,7 +7,7 @@ import type { DashboardValue, TraceSource } from '../dashboard/context'
 import { connectLive, type Connection, type WebSocketLike } from '../live/connection'
 import { createLiveStore } from '../live/store'
 import type { LapUpload } from '../protocol'
-import { isSolo } from '../solo'
+import { isFriend, isSolo } from '../solo'
 import type { RacePlan } from '../strategy/plan'
 import { loadSessionTrack } from '../views/map/track'
 import { useTeam } from './useTeam'
@@ -63,7 +63,7 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   }, [client, id])
   const role = lineup?.myRole ?? null
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces }),
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, readOnly: isFriend() }),
     [store, id, role, members, editStrategy, loadTrack, traces],
   )
   const canManage = role === 'leader' || user?.isAdmin === true

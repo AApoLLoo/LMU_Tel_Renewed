@@ -38,7 +38,8 @@ directive `connect-src`, en `https` et `wss`). Le site ne peut joindre aucune au
 
 L'appli de bureau embarque sa propre copie du site, construite par `npm run build:app` dans `dist-app/` :
 elle parle au serveur qui la sert, sans `VITE_SERVER_URL`. En mode Seul, l'appli pose `fbt.solo` dans le
-stockage local, et le site cache les liens vers les équipes et les membres.
+stockage local, et le site cache les liens vers les équipes et les membres. La valeur `ami` (session d'un
+ami, partagée de PC à PC) met en plus le site en lecture seule, sans l'onglet Stratégie.
 
 ## Déploiement (Cloudflare Pages)
 
