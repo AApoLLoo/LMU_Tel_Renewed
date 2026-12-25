@@ -133,7 +133,14 @@ async fn broken_database_is_reported_then_retried() {
     assert!(message.contains("fbt.db"), "{message}");
     assert!(!core.boot_state().logged_in && core.engine_params().is_none());
 
-    std::fs::rename(&db, db.with_extension("old")).unwrap();
+    // SQLite's own thread lets go of the file a moment after the failure.
+    for _ in 0..100 {
+        if std::fs::rename(&db, db.with_extension("old")).is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!db.exists());
     core.open_space(dir.path()).await;
     assert_eq!(core.boot_state().solo, SoloState::Ready);
     core.close_space().await;

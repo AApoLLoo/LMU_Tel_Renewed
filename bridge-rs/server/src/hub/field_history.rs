@@ -74,6 +74,7 @@ impl FieldTracker {
                     lap: now,
                     lap_time: v.last_lap_s.filter(|t| *t > 0.0),
                     pit: seen.pit_this_lap,
+                    sectors_s: v.last_sectors_s,
                 }));
                 seen.pit_this_lap = v.in_pits;
             }
@@ -122,7 +123,7 @@ mod tests {
         let ev = t.observe(&field(200.0, vec![car(1, "A", 4, false, 0, 101.5)]));
         assert_eq!(
             ev,
-            vec![FieldEvent::Lap(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "Driver 1".into(), class: "Hypercar".into(), lap: 4, lap_time: Some(101.5), pit: false })]
+            vec![FieldEvent::Lap(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "Driver 1".into(), class: "Hypercar".into(), lap: 4, lap_time: Some(101.5), pit: false, sectors_s: [None; 3] })]
         );
     }
 

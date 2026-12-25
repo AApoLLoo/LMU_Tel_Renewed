@@ -101,13 +101,13 @@ async fn sends_the_circuit_from_the_garage() {
         2 => (1000 - (i - 200) * 10, 1000),
         _ => (0, 1000 - (i - 300) * 10),
     };
-    let map: Vec<_> = (0..400).map(side).map(|(x, z)| serde_json::json!({"type": 0, "x": x, "y": 0, "z": z})).collect();
+    let map: Vec<_> = (0..400).map(side).map(|(x, z)| serde_json::json!({"type": 0, "x": x, "y": 0, "z": z})).chain([serde_json::json!({"type": 1, "x": 3, "y": 0, "z": 4})]).collect();
     Mock::given(method("GET")).and(path("/rest/watch/trackmap")).respond_with(ResponseTemplate::new(200).set_body_json(map)).mount(&http).await;
     Mock::given(method("POST"))
         .and(path("/api/teams/fbt/track"))
         .and(header("authorization", "Bearer jwt"))
         .respond_with(ResponseTemplate::new(200))
-        .expect(1)
+        .expect(2)
         .mount(&http)
         .await;
     let mut b = SnapBuilder::new();
@@ -119,16 +119,75 @@ async fn sends_the_circuit_from_the_garage() {
         s.mLapDist = 100.0;
         s.mPos = lmu_reader::bindings::TelemVect3::from_xyz([0.0, 0.0, 5.0]);
     });
-    let frames = (0..3 * FPS).map(|_| b.snapshot()).collect();
+    let mut frames: Vec<Snapshot> = (0..2 * FPS).map(|_| b.snapshot()).collect();
+    // Then it leaves and goes through the three sectors (LMU calls the last one 0).
+    for (sector, dist) in [(1, 110.0), (2, 120.0), (0, 130.0)] {
+        b.set_scoring(0, |s| {
+            s.mInGarageStall = false;
+            s.mSector = sector;
+            s.mLapDist = dist;
+        });
+        frames.extend((0..FPS / 2).map(|_| b.snapshot()));
+    }
     let dir = tempfile::tempdir().unwrap();
     let engine = Engine::start(factory_once(frames), EngineParams { lmu_rest_url: http.uri(), ..params(http.uri(), dir.path().into()) }, LogSink::discard());
-    tokio::time::sleep(Duration::from_millis(3200)).await;
+    tokio::time::sleep(Duration::from_millis(4200)).await;
     engine.stop();
-    let sent = http.received_requests().await.unwrap();
-    let body: protocol::TrackUpload = sent.iter().find(|r| r.url.path() == "/api/teams/fbt/track").expect("circuit sent").body_json().unwrap();
+    let sent: Vec<protocol::TrackUpload> =
+        http.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/api/teams/fbt/track").map(|r| r.body_json().unwrap()).collect();
+    assert_eq!(sent.iter().map(|t| t.sectors_m).collect::<Vec<_>>(), [None, Some([115.0, 125.0])]);
+    let body = &sent[0];
+    assert_eq!(body.pit, [[3.0, 4.0]]);
     assert!(!body.track.is_empty());
     let line = body.points[0];
     assert!(line.d < 10.0 && line.x.abs() < 1.0 && (line.z - 105.0).abs() < 11.0, "{line:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sends_past_laps_and_garage_data() {
+    use futures_util::SinkExt;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let game = MockServer::start().await;
+    let lap = |driver: &str, total: u32, time: f64| serde_json::json!({"carClass": "GT3", "driverName": driver, "lapTime": time, "pitting": false, "sectorTime1": 27.0, "sectorTime2": 66.0, "slotID": 0, "totalLaps": total, "vehicleName": "FBT #59"});
+    let history = serde_json::json!({"0": [lap("Lea", 2, 104.0), lap("Max V", 3, 103.0), lap("Max V", 4, -1.0), lap("Max V", 5, 102.0)]});
+    Mock::given(method("GET")).and(path("/rest/watch/standings/history")).respond_with(ResponseTemplate::new(200).set_body_json(history)).mount(&game).await;
+    // The server says who drives: past laps are only taken from that driver.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let got = Arc::new(Mutex::new(Vec::<BridgeMessage>::new()));
+    let g = got.clone();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.send(Message::text(serde_json::json!({"t": "welcome", "active_driver": "Max"}).to_string())).await.unwrap();
+        while let Some(Ok(m)) = ws.next().await {
+            if let Message::Text(t) = m {
+                g.lock().unwrap().push(serde_json::from_str(&t).unwrap());
+            }
+        }
+    });
+    // In the garage, on lap 4 of the game's count: lap 4 is still to be driven.
+    let mut b = SnapBuilder::new();
+    b.session(1, false).lap(4).set_info(|i| i.mInRealtime = false).set_scoring(0, |s| {
+        for (c, n) in s.mDriverName.iter_mut().zip(b"Max V") {
+            *c = *n as _;
+        }
+    });
+    let frames = (0..3 * FPS).map(|_| b.snapshot()).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(factory_once(frames), EngineParams { lmu_rest_url: game.uri(), ..params(url, dir.path().into()) }, LogSink::discard());
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    engine.stop();
+    let got = got.lock().unwrap();
+    let past: Vec<_> = got.iter().filter_map(|m| if let BridgeMessage::LapHistory(h) = m { Some(h) } else { None }).collect();
+    assert_eq!(past.len(), 1, "sent once per connection");
+    assert_eq!(past[0].laps.iter().map(|l| (l.lap, l.lap_time)).collect::<Vec<_>>(), [(2, Some(104.0)), (3, Some(103.0)), (4, None)], "the car has done 4 laps");
+    assert_eq!(past[0].laps[0].sectors_s, [Some(27.0), Some(39.0), Some(38.0)]);
+    // Our own: the teammate's lap is theirs, and laps are numbered as the live ones, from the out lap 0.
+    let own: Vec<_> = got.iter().filter_map(|m| if let BridgeMessage::LapCompleted(l) = m { Some((l.lap, l.lap_time, l.invalidated, l.fuel_used)) } else { None }).collect();
+    assert_eq!(own, [(2, Some(103.0), false, None), (3, None, true, None)]);
+    assert!(got.iter().any(|m| matches!(m, BridgeMessage::Env(_))), "the garage's data is sent without driving");
 }
 
 /// Gives `Timeout` forever, like a game that stopped publishing frames.

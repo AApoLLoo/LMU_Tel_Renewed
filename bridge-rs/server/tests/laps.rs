@@ -161,7 +161,7 @@ async fn track_outline_from_fastest_valid_lap_serves_later_sessions() {
         async move { call(app, "GET", &format!("/api/sessions/{s}/track"), Some(&lea), None).await }
     };
     // Nothing yet on this track.
-    assert_eq!(track("fbt_PRACTICE_1765500000").await, (200, json!([])));
+    assert_eq!(track("fbt_PRACTICE_1765500000").await, (200, json!({"points": [], "pit": [], "sectors_m": null})));
 
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 1, 130.0, false, 1000)).await, 201);
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 2, 120.0, true, 1000)).await, 201); // invalid: ignored
@@ -170,16 +170,16 @@ async fn track_outline_from_fastest_valid_lap_serves_later_sessions() {
 
     let (s, v) = track("fbt_PRACTICE_1765500000").await;
     assert_eq!(s, 200);
-    let points = v.as_array().unwrap();
+    let points = v["points"].as_array().unwrap();
     assert_eq!(points.len(), 100);
     assert_eq!(points[3], json!({"x": 30.0, "z": 125.0, "d": 30.0}));
     // Another circuit has its own.
-    assert_eq!(track("fbt_PRACTICE_1765600000").await, (200, json!([])));
+    assert_eq!(track("fbt_PRACTICE_1765600000").await.1["points"], json!([]));
 
     // Kept after the samples are cleared.
     let far = SystemTime::now() + Duration::from_secs(365 * 86_400);
     fbt_server::retention::sweep(&app.db, 30, far).await.unwrap();
-    assert_eq!(track("fbt_PRACTICE_1765500000").await.1.as_array().unwrap().len(), 100);
+    assert_eq!(track("fbt_PRACTICE_1765500000").await.1["points"].as_array().unwrap().len(), 100);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -194,7 +194,15 @@ async fn track_outline_from_the_game_wins_over_laps() {
     };
     assert_eq!(post(&max, json!({"track": "Le Mans", "points": points})).await, 200);
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 2, 90.0, false, 1000)).await, 201);
-    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&lea), None).await, (200, points.clone()));
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&lea), None).await, (200, json!({"points": points, "pit": [], "sectors_m": null})));
+    // The sector lines come later, and stay when another session sends the circuit without them.
+    let pit = json!([[7.0, 8.0], [9.0, 10.0]]);
+    assert_eq!(post(&max, json!({"track": "Le Mans", "points": points, "pit": pit, "sectors_m": [1895.0, 3755.0]})).await, 200);
+    assert_eq!(post(&max, json!({"track": "Le Mans", "points": points, "pit": pit})).await, 200);
+    assert_eq!(
+        call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&lea), None).await,
+        (200, json!({"points": points, "pit": pit, "sectors_m": [1895.0, 3755.0]}))
+    );
 
     assert_eq!(post(&bob, json!({"track": "Le Mans", "points": points})).await, 403);
     assert_eq!(post(&max, json!({"track": "", "points": points})).await, 422);

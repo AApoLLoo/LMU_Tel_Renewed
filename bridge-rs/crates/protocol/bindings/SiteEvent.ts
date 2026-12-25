@@ -4,6 +4,7 @@ import type { Car } from "./Car";
 import type { ChatLine } from "./ChatLine";
 import type { Env } from "./Env";
 import type { Field } from "./Field";
+import type { FieldHistory } from "./FieldHistory";
 import type { FieldLap } from "./FieldLap";
 import type { FieldStop } from "./FieldStop";
 import type { LapRecord } from "./LapRecord";
@@ -18,4 +19,4 @@ import type { TeamRole } from "./TeamRole";
 /**
  * Server → site.
  */
-export type SiteEvent = { "t": "welcome", role: TeamRole, } | { "t": "rejected", reason: SiteRejectReason, message: string, } | { "t": "snapshot" } & Snapshot | { "t": "car" } & Car | { "t": "field" } & Field | { "t": "env" } & Env | { "t": "lap" } & LapRecord | { "t": "stints", stints: Array<Stint>, } | { "t": "averages" } & Averages | { "t": "presence", drivers: Array<PresenceEntry>, } | { "t": "active_driver", name: string | null, } | { "t": "session" } & SessionSummary | { "t": "strategy" } & StrategyDoc | { "t": "strategy_conflict", current: StrategyDoc, } | { "t": "chat" } & ChatLine | { "t": "field_lap" } & FieldLap | { "t": "field_stop" } & FieldStop | { "t": "error", message: string, };
+export type SiteEvent = { "t": "welcome", role: TeamRole, } | { "t": "rejected", reason: SiteRejectReason, message: string, } | { "t": "snapshot" } & Snapshot | { "t": "car" } & Car | { "t": "field" } & Field | { "t": "env" } & Env | { "t": "lap" } & LapRecord | { "t": "stints", stints: Array<Stint>, } | { "t": "averages" } & Averages | { "t": "presence", drivers: Array<PresenceEntry>, } | { "t": "active_driver", name: string | null, } | { "t": "session" } & SessionSummary | { "t": "strategy" } & StrategyDoc | { "t": "strategy_conflict", current: StrategyDoc, } | { "t": "chat" } & ChatLine | { "t": "field_lap" } & FieldLap | { "t": "field_stop" } & FieldStop | { "t": "field_history" } & FieldHistory | { "t": "error", message: string, };

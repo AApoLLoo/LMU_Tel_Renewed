@@ -6,7 +6,7 @@ use super::state::{Change, RaceState};
 use crate::session_id::{kind_str, parse_kind};
 use protocol::*;
 use sqlx::{SqlitePool, Row};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -428,6 +428,18 @@ impl TeamTask {
             BridgeMessage::Presence(p) => self.state.presence(&user, &p, now_ms()),
             BridgeMessage::SessionStarted(s) => self.state.session_started(&user, &s, now_ms()),
             BridgeMessage::LapCompleted(l) => self.state.lap_completed(&user, &l),
+            BridgeMessage::LapHistory(h) => {
+                if self.state.active_driver() == Some(user.as_str()) {
+                    self.add_history(h).await;
+                }
+                return;
+            }
+            // From the garage too, as long as nobody drives.
+            BridgeMessage::Env(e) if self.state.active_driver().is_none() => {
+                self.env = Some(e.clone());
+                self.broadcast(&[SiteEvent::Env(e)]);
+                return;
+            }
             live @ (BridgeMessage::Car(_) | BridgeMessage::Field(_) | BridgeMessage::Env(_)) => {
                 if self.state.active_driver() != Some(user.as_str()) {
                     self.tell_not_active(conn);
@@ -519,7 +531,9 @@ impl TeamTask {
     /// Every car's new laps and stops in this field: kept, stored, sent to the sites.
     async fn record_field(&mut self, f: &Field) {
         let Some(session) = self.state.session().map(|s| s.session_id.clone()) else { return };
-        let events = self.tracker.observe(f);
+        let mut events = self.tracker.observe(f);
+        // The game's own history may have been faster.
+        events.retain(|e| !matches!(e, FieldEvent::Lap(l) if self.field_history.laps.iter().any(|k| (k.vehicle_id, k.lap, &k.vehicle) == (l.vehicle_id, l.lap, &l.vehicle))));
         if events.is_empty() {
             return;
         }
@@ -541,13 +555,30 @@ impl TeamTask {
         }
     }
 
+    /// Laps the game remembers from before the bridge was there: the unknown ones are added.
+    async fn add_history(&mut self, h: LapHistory) {
+        let Some(session) = self.state.current_session(&h.session_id).map(str::to_owned) else { return };
+        let mut known: HashSet<_> = self.field_history.laps.iter().map(|l| (l.vehicle_id, l.vehicle.clone(), l.lap)).collect();
+        let added: Vec<FieldLap> = h.laps.into_iter().filter(|l| known.insert((l.vehicle_id, l.vehicle.clone(), l.lap))).collect();
+        if added.is_empty() {
+            return;
+        }
+        let events: Vec<FieldEvent> = added.iter().cloned().map(FieldEvent::Lap).collect();
+        if let Err(err) = self.save_field(&session, &events).await {
+            tracing::error!(team = %self.team_id, %session, "saving past laps failed: {err}");
+        }
+        self.field_history.laps.extend(added.iter().cloned());
+        self.field_history.laps.sort_by_key(|l| (l.lap, l.vehicle_id));
+        self.broadcast(&[SiteEvent::FieldHistory(FieldHistory { laps: added, stops: Vec::new() })]);
+    }
+
     /// In one transaction: a full grid crossing the line costs one disk write, not sixty.
     async fn save_field(&self, session: &str, events: &[FieldEvent]) -> sqlx::Result<()> {
         let mut tx = self.db.begin().await?;
         for e in events {
             match e {
                 FieldEvent::Lap(l) => sqlx::query(
-                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
+                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT DO NOTHING",
                 )
                 .bind(session)
                 .bind(l.vehicle_id)
@@ -557,6 +588,9 @@ impl TeamTask {
                 .bind(&l.class)
                 .bind(l.lap_time)
                 .bind(l.pit)
+                .bind(l.sectors_s[0])
+                .bind(l.sectors_s[1])
+                .bind(l.sectors_s[2])
                 .execute(&mut *tx)
                 .await?,
                 FieldEvent::Stop(st) => sqlx::query("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
@@ -676,7 +710,7 @@ pub async fn check(db: &SqlitePool, team_id: &str) -> sqlx::Result<()> {
 }
 
 async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {
-    let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
+    let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3 FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
         .bind(session)
         .fetch_all(db)
         .await?
@@ -689,6 +723,7 @@ async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<Fiel
             class: r.get("class"),
             lap_time: r.get("lap_time"),
             pit: r.get("pit"),
+            sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
         })
         .collect();
     let stops = sqlx::query("SELECT vehicle_id, vehicle, lap, pit_in_s, pit_out_s FROM field_stops WHERE session_id = $1 ORDER BY id")

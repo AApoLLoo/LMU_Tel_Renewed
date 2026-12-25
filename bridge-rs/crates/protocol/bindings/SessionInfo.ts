@@ -18,4 +18,8 @@ cloud_coverage: number | null, wetness_avg: number | null, wetness_min: number |
 /**
  * Track-limit steps per point and per penalty; `None` when the session has none.
  */
-track_limits_steps_per_point: number | null, track_limits_steps_per_penalty: number | null, };
+track_limits_steps_per_point: number | null, track_limits_steps_per_penalty: number | null, 
+/**
+ * LMU's raw `mTrackGripLevel`: the header does not say what each level means.
+ */
+grip_level: number | null, };

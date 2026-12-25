@@ -203,16 +203,22 @@ async fn lap(State(s): State<AppState>, user: AuthUser, Path((session, lap)): Pa
     }))
 }
 
-/// The outline of the session's circuit, from any of the team's sessions there; `[]` when none is known yet.
+/// The outline of the session's circuit, from any of the team's sessions there; without points when none is known yet.
 async fn session_track(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Json<Value>> {
     readable_session(&s, &user, &session).await?;
-    let points: Option<Value> = sqlx::query_scalar(
-        "SELECT o.points FROM track_outlines o JOIN sessions s ON s.team_id = o.team_id AND s.track = o.track WHERE s.id = $1",
+    let row = sqlx::query(
+        "SELECT o.points, o.pit, o.sector2_m, o.sector3_m FROM track_outlines o JOIN sessions s ON s.team_id = o.team_id AND s.track = o.track WHERE s.id = $1",
     )
     .bind(&session)
     .fetch_optional(&s.db)
     .await?;
-    Ok(Json(points.unwrap_or_else(|| Value::Array(vec![]))))
+    Ok(Json(match row {
+        Some(r) => {
+            let sectors = r.get::<Option<f64>, _>("sector2_m").zip(r.get::<Option<f64>, _>("sector3_m"));
+            json!({ "points": r.get::<Value, _>("points"), "pit": r.get::<Value, _>("pit"), "sectors_m": sectors })
+        }
+        None => json!({ "points": [], "pit": [], "sectors_m": null }),
+    }))
 }
 
 /// The circuit as the game gives it. Kept with a lap time of 0, so no lap replaces it.
@@ -220,16 +226,20 @@ async fn game_track(State(s): State<AppState>, user: AuthUser, Path(team): Path<
     if membership(&s.db, &team, user.id).await?.is_none() {
         return Err(ApiError::Forbidden);
     }
-    if up.track.is_empty() || up.track.len() > 200 || !(3..=5000).contains(&up.points.len()) {
+    if up.track.is_empty() || up.track.len() > 200 || !(3..=5000).contains(&up.points.len()) || up.pit.len() > 5000 {
         return Err(ApiError::Unprocessable("Circuit illisible".into()));
     }
     sqlx::query(
-        "INSERT INTO track_outlines (team_id, track, lap_time, points) VALUES ($1, $2, 0, $3)
-         ON CONFLICT (team_id, track) DO UPDATE SET lap_time = 0, points = EXCLUDED.points, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)",
+        "INSERT INTO track_outlines (team_id, track, lap_time, points, pit, sector2_m, sector3_m) VALUES ($1, $2, 0, $3, $4, $5, $6)
+         ON CONFLICT (team_id, track) DO UPDATE SET lap_time = 0, points = EXCLUDED.points, pit = EXCLUDED.pit,
+         sector2_m = COALESCE(EXCLUDED.sector2_m, sector2_m), sector3_m = COALESCE(EXCLUDED.sector3_m, sector3_m), updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)",
     )
     .bind(&team)
     .bind(&up.track)
     .bind(json!(up.points))
+    .bind(json!(up.pit))
+    .bind(up.sectors_m.map(|s| s[0]))
+    .bind(up.sectors_m.map(|s| s[1]))
     .execute(&s.db)
     .await?;
     Ok(StatusCode::OK)

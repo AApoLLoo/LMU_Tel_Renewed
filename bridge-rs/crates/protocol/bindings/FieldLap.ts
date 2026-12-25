@@ -11,4 +11,8 @@ vehicle: string, driver: string, class: string, lap: number, lap_time: number | 
 /**
  * The car was seen in the pits during this lap.
  */
-pit: boolean, };
+pit: boolean, 
+/**
+ * Split sector times; `None` for laps recorded before they were kept.
+ */
+sectors_s: [number | null, number | null, number | null], };

@@ -205,6 +205,58 @@ fn rival_field(at: f64, laps: u32, in_pits: bool, pit_stops: u32) -> BridgeMessa
     BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(at), ..SessionInfo::default() }, vehicles: vec![rival] })
 }
 
+fn past_lap(lap: u32, sectors_s: [Option<f64>; 3]) -> FieldLap {
+    FieldLap { vehicle_id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "Hypercar".into(), lap, lap_time: Some(101.0), pit: false, sectors_s }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn laps_from_before_the_bridge_complete_the_history() {
+    let r = setup().await;
+    let mut b = driver(&r).await;
+    let (mut watching, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    b.send(rival_field(100.0, 2, false, 0)).await;
+    b.send(rival_field(200.0, 3, false, 0)).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::FieldLap(l) if l.lap == 3)).await;
+    let splits = [Some(30.0), Some(35.0), Some(36.0)];
+    let sent = BridgeMessage::LapHistory(LapHistory { session_id: "fbt_RACE_1000".into(), laps: vec![past_lap(1, splits), past_lap(2, splits), past_lap(3, splits), past_lap(4, splits)] });
+    // Sent again after each reconnection: nothing is counted twice.
+    b.send(sent.clone()).await;
+    b.send(sent).await;
+    let laps = |h: &FieldHistory| h.laps.iter().map(|l| l.lap).collect::<Vec<_>>();
+    watching.wait_for(|e| matches!(e, SiteEvent::FieldHistory(h) if laps(h) == [1, 2, 4])).await;
+    // The live field sees lap 4 end after the game's history already had it.
+    b.send(rival_field(300.0, 4, false, 0)).await;
+    b.send(rival_field(400.0, 5, false, 0)).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::FieldLap(l) if l.lap == 5)).await;
+    let (_, snap) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    assert_eq!(laps(&snap.field_history), [1, 2, 3, 4, 5]);
+    assert_eq!(snap.field_history.laps[0].sectors_s, splits);
+    let s3: f64 = sqlx::query_scalar("SELECT sector3 FROM field_laps WHERE session_id = 'fbt_RACE_1000' AND lap = 1").fetch_one(&r.app.db).await.unwrap();
+    assert_eq!(s3, 36.0);
+    // Laps of another session are not this one's.
+    b.send(BridgeMessage::LapHistory(LapHistory { session_id: "fbt_RACE_5".into(), laps: vec![past_lap(9, splits)] })).await;
+    b.send(rival_field(500.0, 6, false, 0)).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::FieldLap(l) if l.lap == 6)).await;
+    let (_, snap) = FakeSite::join(&r.app, &r.lea, "fbt").await;
+    assert_eq!(laps(&snap.field_history), [1, 2, 3, 4, 5, 6]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn garage_data_arrives_while_nobody_drives() {
+    let r = setup().await;
+    let (mut watching, _) = FakeSite::join(&r.app, &r.eng, "fbt").await;
+    let mut b = FakeBridge::connect(&r.app, &r.lea, "fbt").await;
+    let env = |text: &str| BridgeMessage::Env(Env { setup: vec![SetupValue { key: "VM_REAR_WING".into(), text: text.into(), ..SetupValue::default() }], ..Env::default() });
+    b.send(env("6.0 deg")).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::Env(e) if e.setup[0].text == "6.0 deg")).await;
+    // Someone drives: their car is the one shown.
+    let mut max = driver(&r).await;
+    b.send(env("1.0 deg")).await;
+    b.wait_for(|m| matches!(m, ServerMessage::Rejected { reason: RejectReason::NotActiveDriver, .. })).await;
+    max.send(env("7.0 deg")).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::Env(e) if e.setup[0].text == "7.0 deg")).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn snapshot_carries_field_history() {
     let r = setup().await;

@@ -196,10 +196,13 @@ impl RaceState {
         Some(Change::Session(s))
     }
 
+    /// The current session's id, when `id` is one of its names.
+    pub fn current_session(&self, id: &str) -> Option<&str> {
+        self.session.as_ref().map(|s| s.session_id.as_str()).filter(|cur| *cur == id || self.aliases.contains(id))
+    }
+
     pub fn lap_completed(&mut self, user: &str, l: &LapCompleted) -> Vec<Change> {
-        let Some(session_id) = self.session.as_ref().map(|s| s.session_id.clone()).filter(|id| *id == l.session_id || self.aliases.contains(&l.session_id)) else {
-            return Vec::new();
-        };
+        let Some(session_id) = self.current_session(&l.session_id).map(str::to_owned) else { return Vec::new() };
         if !self.is_active(user) || l.lap == 0 {
             return Vec::new();
         }

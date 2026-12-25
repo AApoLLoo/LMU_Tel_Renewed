@@ -20,6 +20,12 @@ pub struct LapUpload {
 pub struct TrackUpload {
     pub track: String,
     pub points: Vec<TrackPoint>,
+    /// The pit lane, `[x, z]` in driving order.
+    #[serde(default)]
+    pub pit: Vec<[f64; 2]>,
+    /// Where sectors 2 and 3 start, metres from the line; `None` until a car was seen crossing both.
+    #[serde(default)]
+    pub sectors_m: Option<[f64; 2]>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]

@@ -1,5 +1,6 @@
 //! Bridge → server messages (WebSocket, JSON text frames tagged by `t`).
 
+use crate::site::FieldLap;
 use crate::units::{Vec3, Wheels};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -14,6 +15,7 @@ pub enum BridgeMessage {
     Env(Env),
     SessionStarted(SessionStarted),
     LapCompleted(LapCompleted),
+    LapHistory(LapHistory),
 }
 
 /// First message on every connection.
@@ -195,6 +197,7 @@ pub struct SessionInfo {
     /// LMU game phase (5 green, 6 full-course yellow, 8 over…).
     pub game_phase: u8,
     pub yellow_flag_state: i8,
+    /// 1 where a local yellow is out.
     pub sector_flags: [i8; 3],
     pub time_of_day_s: Option<f64>,
     pub ambient_c: Option<f64>,
@@ -212,6 +215,9 @@ pub struct SessionInfo {
     pub track_limits_steps_per_point: Option<u8>,
     #[serde(default)]
     pub track_limits_steps_per_penalty: Option<u8>,
+    /// LMU's raw `mTrackGripLevel`: the header does not say what each level means.
+    #[serde(default)]
+    pub grip_level: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
@@ -247,6 +253,9 @@ pub struct FieldVehicle {
     /// Sector times of the last lap, split (not cumulative).
     #[serde(default)]
     pub last_sectors_s: [Option<f64>; 3],
+    /// The game shows this car the blue flag.
+    #[serde(default)]
+    pub blue_flag: bool,
 }
 
 /// Every 5 s: data from LMU's REST API.
@@ -276,6 +285,46 @@ pub struct Env {
     #[serde(default)]
     #[ts(type = "number | null")]
     pub tyres_available: Option<i64>,
+    /// New tyres left in the garage.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub tyres_new: Option<i64>,
+    /// Compounds the car can take.
+    #[serde(default)]
+    pub compounds: Vec<Compound>,
+    /// The car's setup, adjustable settings only.
+    #[serde(default)]
+    pub setup: Vec<SetupValue>,
+    /// Contacts of every car, oldest first.
+    #[serde(default)]
+    pub contacts: Vec<Contact>,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct Compound {
+    pub name: String,
+    /// Temperature it works best at, °C.
+    pub optimal_c: Option<f64>,
+}
+
+/// One setting of the garage. `value` runs from `min` to `max`, both included; `text` is what the game shows for it.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct SetupValue {
+    /// LMU's name: `VM_REAR_WING`, `WM_CAMBER-W_FL`…
+    pub key: String,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct Contact {
+    pub driver: String,
+    /// What was hit: another driver, or LMU's word for scenery (`Immovable`…).
+    pub with: String,
+    /// Session time, seconds.
+    pub at_s: f64,
 }
 
 /// LMU's pit crew times (`pitStopTimes.times`). Concurrent operations run together; the others
@@ -314,6 +363,14 @@ pub struct ForecastNode {
     pub temp_c: Option<f64>,
     /// 0–100
     pub rain_chance: Option<f64>,
+    /// 0–100
+    #[serde(default)]
+    pub humidity: Option<f64>,
+    #[serde(default)]
+    pub wind_kmh: Option<f64>,
+    /// Eighths of a turn clockwise from north.
+    #[serde(default)]
+    pub wind_direction: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
@@ -347,4 +404,11 @@ pub struct LapCompleted {
     /// Time stopped in the pit box during the lap, in seconds; `None` when the car did not stop.
     #[serde(default)]
     pub stationary_s: Option<f64>,
+}
+
+/// Laps the game remembers from before the bridge was there; the server keeps those it does not know.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct LapHistory {
+    pub session_id: String,
+    pub laps: Vec<FieldLap>,
 }

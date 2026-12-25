@@ -51,7 +51,7 @@ async fn import_replays_export() {
     let lap = get(&format!("{SESSION}/laps/1")).await;
     assert_eq!((&lap["lap_time"], &lap["invalidated"]), (&json!(138.4567), &json!(false)));
     assert_eq!(lap["samples"], serde_json::to_value(samples()).unwrap());
-    assert_eq!(get(&format!("{SESSION}/track")).await, json!([{ "d": 0, "x": 1.5, "z": -2 }]));
+    assert_eq!(get(&format!("{SESSION}/track")).await, json!({ "points": [{ "d": 0, "x": 1.5, "z": -2 }], "pit": [], "sectors_m": null }));
 
     let (version, plan): (i64, sqlx::types::Json<serde_json::Value>) = sqlx::query_as("SELECT version, plan FROM strategies").fetch_one(&app.db).await.unwrap();
     assert_eq!((version, plan.0), (3, json!({ "notes": { "0": "départ" }, "schema": 1 })));

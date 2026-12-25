@@ -195,6 +195,7 @@ pub fn field(snap: &Snapshot) -> Field {
                 x: finite(x),
                 z: finite(z),
                 last_sectors_s: sectors(v.mLastSector1, v.mLastSector2, v.mLastLapTime),
+                blue_flag: v.mFlag == 6,
             }
         })
         .collect();
@@ -222,7 +223,7 @@ pub fn field(snap: &Snapshot) -> Field {
             max_laps: Some(info.mMaxLaps),
             game_phase: info.mGamePhase,
             yellow_flag_state: info.mYellowFlagState as i8,
-            sector_flags: { info.mSectorFlag }.map(|f| f as i8),
+            sector_flags: { info.mSectorFlag }.map(|f| !matches!(f, 0 | 11) as i8),
             time_of_day_s: finite(info.mTimeOfDay as f64),
             ambient_c: finite(info.mAmbientTemp),
             track_c: finite(info.mTrackTemp),
@@ -234,6 +235,7 @@ pub fn field(snap: &Snapshot) -> Field {
             wind: (wx.is_finite() && wy.is_finite() && wz.is_finite()).then_some(Vec3 { x: wx, y: wy, z: wz }),
             track_limits_steps_per_point: (info.mTrackLimitsStepsPerPoint > 0).then_some(info.mTrackLimitsStepsPerPoint),
             track_limits_steps_per_penalty: (info.mTrackLimitsStepsPerPenalty > 0).then_some(info.mTrackLimitsStepsPerPenalty),
+            grip_level: Some(info.mTrackGripLevel),
         },
         vehicles,
     }
@@ -242,7 +244,15 @@ pub fn field(snap: &Snapshot) -> Field {
 fn forecast(f: &rest::Forecast) -> Forecast {
     let nodes = |v: &[rest::ForecastNode]| {
         v.iter()
-            .map(|n| ForecastNode { start_fraction: n.start_fraction, sky: n.sky, temp_c: n.temp_c, rain_chance: n.rain_chance })
+            .map(|n| ForecastNode {
+                start_fraction: n.start_fraction,
+                sky: n.sky,
+                temp_c: n.temp_c,
+                rain_chance: n.rain_chance,
+                humidity: n.humidity,
+                wind_kmh: n.wind_kmh,
+                wind_direction: n.wind_direction,
+            })
             .collect()
     };
     Forecast { practice: nodes(&f.practice), qualify: nodes(&f.qualify), race: nodes(&f.race) }
@@ -282,8 +292,13 @@ pub fn env(rest: &RestData) -> Env {
         forecast: rest.forecast.as_ref().map(forecast),
         pit_stop_times: rest.pit_stop_times.as_ref().map(pit_stop_times),
         tyres_available: rest.tyres_available,
+        tyres_new: rest.tyres_new,
+        compounds: rest.compounds.iter().map(|c| Compound { name: c.name.clone(), optimal_c: c.optimal_c }).collect(),
+        setup: rest.setup.iter().map(|s| SetupValue { key: s.key.clone(), value: s.value, min: s.min, max: s.max, text: s.text.clone() }).collect(),
+        contacts: rest.contacts.iter().map(|c| Contact { driver: c.driver.clone(), with: c.with.clone(), at_s: c.at_s }).collect(),
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,6 +439,23 @@ mod tests {
         });
         let f = field(&b.snapshot());
         assert_eq!((f.session.track_limits_steps_per_point, f.session.track_limits_steps_per_penalty), (None, None));
+    }
+
+    #[test]
+    fn field_reads_blue_flag_and_grip() {
+        let mut b = SnapBuilder::new();
+        b.vehicles(2).set_scoring(1, |v| v.mFlag = 6).set_info(|i| i.mTrackGripLevel = 3);
+        let f = field(&b.snapshot());
+        assert_eq!(f.vehicles.iter().map(|v| v.blue_flag).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(f.session.grip_level, Some(3));
+    }
+
+    /// The game gives 11 for a sector without a flag, 1 for a local yellow.
+    #[test]
+    fn sector_flags_are_1_for_yellow_only() {
+        let mut b = SnapBuilder::new();
+        b.set_info(|i| i.mSectorFlag = [11, 1, 0]);
+        assert_eq!(field(&b.snapshot()).session.sector_flags, [0, 1, 0]);
     }
 
     #[test]

@@ -9,13 +9,14 @@ use crate::log::LogSink;
 use crate::race::{RaceTracker, StintTracker};
 use crate::rates::{GAME_RETRY, Scheduler, UI};
 use crate::recorder::LapRecorder;
-use crate::track;
-use lmu_reader::rest::{RestData, RestPoller};
+use crate::track::{self, SectorLines};
+use lmu_reader::rest::{PastLap, RestData, RestPoller};
 use lmu_reader::{FrameStatus, GameSource, ReaderError, Snapshot};
-use protocol::{BridgeMessage, DriverState, Field, Hello, PROTOCOL_VERSION, Presence, SessionKind, TrackUpload};
+use protocol::{BridgeMessage, DriverState, Field, FieldLap, Hello, LapCompleted, LapHistory, PROTOCOL_VERSION, Presence, SessionKind, TrackUpload};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
@@ -28,6 +29,9 @@ const NO_FRAMES: Duration = Duration::from_secs(2);
 const QUEUE_MAX_BYTES: u64 = 500 * 1024 * 1024;
 const REST_POLL: Duration = Duration::from_millis(100);
 const TRACK_RETRY: Duration = Duration::from_secs(5);
+/// Past laps go out in parts, one a second: below the server's message size and the link's queue.
+const HISTORY_PART: usize = 400;
+const HISTORY_PART_OWN: usize = 40;
 const DEBUG_DUMP: Duration = Duration::from_secs(3);
 
 pub type SourceFactory = Box<dyn Fn() -> Result<Box<dyn GameSource>, ReaderError> + Send>;
@@ -104,7 +108,7 @@ impl Engine {
     pub fn start(source_factory: SourceFactory, p: EngineParams, log: LogSink) -> Engine {
         let stop = Arc::new(AtomicBool::new(false));
         let game_up = Arc::new(AtomicBool::new(false));
-        let session_reset = Arc::new(AtomicBool::new(false));
+        let sessions = Arc::new(AtomicU64::new(0));
         let (ui_tx, ui) = watch::channel(UiState { record_laps: p.config.record_laps, ..UiState::default() });
         let team_id = p.config.team_id.clone().unwrap_or_default();
 
@@ -127,18 +131,21 @@ impl Engine {
         let (track_tx, track_rx) = watch::channel(None);
         let track = tokio::spawn(run_track_uploader(track_rx, ServerApi::new(&p.config.server_url), p.token.clone(), team_id.clone(), log.clone()));
 
-        let (rest_tx, rest_rx) = watch::channel(RestData::default());
+        let (rest_tx, rest_rx) = watch::channel((0, RestData::default()));
         let rest = tokio::spawn({
-            let (stop, game_up, session_reset) = (stop.clone(), game_up.clone(), session_reset.clone());
+            let (stop, game_up, sessions) = (stop.clone(), game_up.clone(), sessions.clone());
+            let mut session = 0;
             let mut poller = RestPoller::new(&p.lmu_rest_url);
             async move {
                 while !stop.load(Ordering::Relaxed) {
-                    if session_reset.swap(false, Ordering::Relaxed) {
+                    let now = sessions.load(Ordering::Relaxed);
+                    if now != session {
+                        session = now;
                         poller.reset_session();
                     }
                     if game_up.load(Ordering::Relaxed) {
                         let data = poller.poll(Instant::now()).await.clone();
-                        rest_tx.send_replace(data);
+                        rest_tx.send_replace((session, data));
                     }
                     tokio::time::sleep(REST_POLL).await;
                 }
@@ -156,9 +163,12 @@ impl Engine {
             record_laps: p.config.record_laps,
             debug: p.config.debug,
             game_up,
-            session_reset,
+            sessions,
             track: track_tx,
-            track_sent: false,
+            track_sent: None,
+            sectors: SectorLines::default(),
+            first_lap: None,
+            history: SentHistory::default(),
             tracker: RaceTracker::new(team_id),
         };
         let stop_flag = stop.clone();
@@ -183,7 +193,8 @@ impl Engine {
 struct Reader {
     factory: SourceFactory,
     link: LinkHandle,
-    rest: watch::Receiver<RestData>,
+    /// With the number of the session it was read in.
+    rest: watch::Receiver<(u64, RestData)>,
     queue: Arc<Mutex<LapQueue>>,
     ui: watch::Sender<UiState>,
     log: LogSink,
@@ -191,11 +202,24 @@ struct Reader {
     record_laps: bool,
     debug: bool,
     game_up: Arc<AtomicBool>,
-    session_reset: Arc<AtomicBool>,
+    /// Sessions seen so far.
+    sessions: Arc<AtomicU64>,
     track: watch::Sender<Option<TrackUpload>>,
-    /// The circuit of this session was handed to the uploader.
-    track_sent: bool,
+    /// The circuit of this session as handed to the uploader.
+    track_sent: Option<TrackUpload>,
+    sectors: SectorLines,
+    /// Our lap when the session was first seen: from there on, laps are recorded live.
+    first_lap: Option<i32>,
+    history: SentHistory,
     tracker: RaceTracker,
+}
+
+/// Which of the game's past laps the server has.
+#[derive(Default)]
+struct SentHistory {
+    laps: HashSet<(i32, String, u32)>,
+    /// The last list that went out whole.
+    done: Option<Arc<Vec<PastLap>>>,
 }
 
 /// Sends each circuit once, again while the server cannot be reached. The map also builds up from laps, so any refusal is final.
@@ -312,13 +336,27 @@ impl Reader {
         live.game = if snap.player_index().is_some() { GameStatus::OnTrack } else { GameStatus::InMenu };
         if let Some(s) = ev.session_started {
             self.log.info(format!("Nouvelle session : {}", s.session_id));
-            self.session_reset.store(true, Ordering::Relaxed);
+            self.sessions.fetch_add(1, Ordering::Relaxed);
             *stints = StintTracker::default();
             recorder.reset();
-            self.track_sent = false;
+            self.track_sent = None;
+            self.sectors = SectorLines::default();
+            self.first_lap = None;
+            self.history = SentHistory::default();
             self.send(live, "session_started", BridgeMessage::SessionStarted(s));
         }
         let idx = snap.player_index();
+        if self.first_lap.is_none() {
+            self.first_lap = idx.and_then(|i| snap.telemetry(i)).map(|t| t.mLapNumber);
+        }
+        for v in (0..snap.vehicle_count()).filter_map(|i| snap.vehicle_scoring(i)) {
+            if v.mInPits || v.mInGarageStall {
+                self.sectors.forget(v.mID);
+            } else {
+                // The game calls the last sector 0.
+                self.sectors.observe(v.mID, if v.mSector == 0 { 3 } else { v.mSector as u8 }, v.mLapDist);
+            }
+        }
         let driving = matches!(live.state, DriverState::Driving | DriverState::Pit);
         let driver_name = idx
             .and_then(|i| snap.telemetry(i))
@@ -353,13 +391,19 @@ impl Reader {
             };
             self.send(live, "presence", BridgeMessage::Presence(p));
             self.send_track(snap);
+            self.send_history(snap, &driver_name);
+        }
+        // Also from the garage, where the car is set up; while a team-mate drives, their car is the one shown.
+        if due.env && idx.is_some() && self.nobody_else_drives() {
+            let env = convert::env(&self.rest.borrow().1);
+            self.send(live, "env", BridgeMessage::Env(env));
         }
         let Some(i) = idx.filter(|_| driving) else {
             live.field = None;
             return;
         };
         if due.car {
-            let car = convert::car(snap, &self.rest.borrow(), i);
+            let car = convert::car(snap, &self.rest.borrow().1, i);
             if let Some(car) = car {
                 self.send(live, "car", BridgeMessage::Car(car));
             }
@@ -370,21 +414,35 @@ impl Reader {
             live.field = Some(f.clone());
             self.send(live, "field", BridgeMessage::Field(f));
         }
-        if due.env {
-            let env = convert::env(&self.rest.borrow());
-            self.send(live, "env", BridgeMessage::Env(env));
+    }
+
+    fn nobody_else_drives(&self) -> bool {
+        match &*self.link.status.borrow() {
+            LinkStatus::Connected { active_driver: Some(a), .. } => *a == self.me,
+            LinkStatus::PresenceOnly { .. } => false,
+            _ => true,
         }
     }
 
-    /// Hands the game's circuit to the uploader, once per session, as soon as it matches where the cars are.
+    /// The game's data, unless it was read in the previous session.
+    fn session_rest(&self) -> Option<watch::Ref<'_, (u64, RestData)>> {
+        Some(self.rest.borrow()).filter(|r| r.0 == self.sessions.load(Ordering::Relaxed))
+    }
+
+    /// Hands the game's circuit to the uploader as soon as it matches where the cars are,
+    /// then once more when cars have shown where the sectors start.
     fn send_track(&mut self, snap: &Snapshot) {
-        if self.track_sent {
+        if let Some(sent) = &mut self.track_sent {
+            if let (None, Some(lines)) = (sent.sectors_m, self.sectors.get()) {
+                sent.sectors_m = Some(lines);
+                self.track.send_replace(Some(sent.clone()));
+            }
             return;
         }
         let info = snap.scoring_info();
         let track = cstr(&{ info.mTrackName });
-        let rest = self.rest.borrow();
-        let Some(map) = rest.track_map.as_ref().filter(|_| !track.is_empty()) else { return };
+        let Some(rest) = self.session_rest() else { return };
+        let Some(map) = rest.1.track_map.as_ref().filter(|_| !track.is_empty()) else { return };
         let cars: Vec<_> = (0..snap.vehicle_count())
             .filter_map(|i| snap.vehicle_scoring(i))
             .map(|v| {
@@ -393,8 +451,81 @@ impl Reader {
             })
             .collect();
         if let Some(points) = track::outline(map, info.mLapDist, &cars) {
-            self.track.send_replace(Some(TrackUpload { track, points }));
-            self.track_sent = true;
+            let up = TrackUpload { track, points, pit: rest.1.pit_lane.clone(), sectors_m: self.sectors.get() };
+            drop(rest);
+            self.track.send_replace(Some(up.clone()));
+            self.track_sent = Some(up);
+        }
+    }
+
+    /// The laps the game remembers and the server may not have: those driven before the app was there,
+    /// or while nobody of the team was. The server only takes them from the driver in the car.
+    fn send_history(&mut self, snap: &Snapshot, driver_name: &str) {
+        if !matches!(&*self.link.status.borrow(), LinkStatus::Connected { active_driver: Some(a), .. } if *a == self.me) {
+            self.history = SentHistory::default();
+            return;
+        }
+        let (Some(rest), Some(session_id)) = (self.session_rest(), self.tracker.session_id().map(str::to_owned)) else { return };
+        let Some(past) = rest.1.lap_history.clone() else { return };
+        drop(rest);
+        if self.history.done.as_ref().is_some_and(|d| Arc::ptr_eq(d, &past)) {
+            return;
+        }
+        let first_lap = self.first_lap.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        let mut laps = Vec::new();
+        let mut own = Vec::new();
+        for l in past.iter() {
+            let key = (l.vehicle_id, l.vehicle.clone(), l.total_laps);
+            // More laps than the car has done: the game still answers with the previous session.
+            let ahead = scoring_for(snap, l.vehicle_id).is_some_and(|v| i64::from(v.mTotalLaps) < i64::from(l.total_laps));
+            if ahead || self.history.laps.contains(&key) {
+                continue;
+            }
+            if laps.len() == HISTORY_PART || own.len() == HISTORY_PART_OWN {
+                break;
+            }
+            let lap_time = convert::finite(l.lap_time).filter(|t| *t > 0.0);
+            let sectors_s = convert::sectors(l.sector1, l.sector2, l.lap_time);
+            // Our laps are numbered from the out lap, 0, which the game counts as one lap done.
+            if l.driver == driver_name && (2..=first_lap).contains(&l.total_laps) {
+                own.push(LapCompleted {
+                    session_id: session_id.clone(),
+                    lap: l.total_laps - 1,
+                    lap_time,
+                    fuel_used: None,
+                    ve_used: None,
+                    invalidated: lap_time.is_none() && !l.pit,
+                    pit_lap: l.pit,
+                    sectors_s,
+                    tyre_wear: [None; 4],
+                    stationary_s: None,
+                });
+            }
+            laps.push((key, FieldLap {
+                vehicle_id: l.vehicle_id,
+                vehicle: l.vehicle.clone(),
+                driver: l.driver.clone(),
+                class: l.class.clone(),
+                lap: l.total_laps,
+                lap_time,
+                pit: l.pit,
+                sectors_s,
+            }));
+        }
+        if laps.is_empty() {
+            self.history.done = Some(past);
+            return;
+        }
+        // Room for the whole part, or the next second.
+        if self.link.tx.capacity() <= own.len() {
+            return;
+        }
+        for l in own {
+            let _ = self.link.tx.try_send(BridgeMessage::LapCompleted(l));
+        }
+        let (keys, laps): (Vec<_>, Vec<_>) = laps.into_iter().unzip();
+        if self.link.tx.try_send(BridgeMessage::LapHistory(LapHistory { session_id, laps })).is_ok() {
+            self.history.laps.extend(keys);
         }
     }
 

@@ -8,4 +8,12 @@ start_fraction: number, sky: number | null, temp_c: number | null,
 /**
  * 0–100
  */
-rain_chance: number | null, };
+rain_chance: number | null, 
+/**
+ * 0–100
+ */
+humidity: number | null, wind_kmh: number | null, 
+/**
+ * Eighths of a turn clockwise from north.
+ */
+wind_direction: number | null, };

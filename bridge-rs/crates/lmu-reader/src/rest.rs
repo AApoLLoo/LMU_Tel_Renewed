@@ -3,18 +3,24 @@
 use futures::future::join_all;
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_BASE_URL: &str = "http://localhost:6397";
 const TIMEOUT: Duration = Duration::from_secs(1);
-/// Per-session routes are retried at this pace until they succeed once.
-const ONCE_RETRY: Duration = Duration::from_secs(5);
+/// The latest ones: a long race with a full grid has hundreds.
+const MAX_CONTACTS: usize = 100;
+/// A route that fails is read again after this long at most.
+const RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Route {
     Weather,
     Sessions,
     Garage,
+    Tyres,
+    Contacts,
+    History,
     TrackMap,
     RepairAndRefuel,
     PitEstimate,
@@ -22,10 +28,15 @@ enum Route {
 }
 
 /// (route, path, polling interval; `None` = once per session)
-const ROUTES: [(Route, &str, Option<Duration>); 7] = [
+const ROUTES: [(Route, &str, Option<Duration>); 10] = [
     (Route::Weather, "/rest/sessions/weather", None),
     (Route::Sessions, "/rest/sessions", None),
-    (Route::Garage, "/rest/garage/getPlayerGarageData", None),
+    (Route::Garage, "/rest/garage/getPlayerGarageData", Some(Duration::from_secs(5))),
+    // After Garage: its expected usage wins.
+    (Route::Tyres, "/rest/garage/UIScreen/TireManagement", Some(Duration::from_secs(5))),
+    (Route::Contacts, "/rest/watch/getIncidentsList/1", Some(Duration::from_secs(5))),
+    // Several MB at the end of a long race: the live data covers the laps in between.
+    (Route::History, "/rest/watch/standings/history", Some(Duration::from_secs(60))),
     (Route::TrackMap, "/rest/watch/trackmap", None),
     (Route::RepairAndRefuel, "/rest/garage/UIScreen/RepairAndRefuel", Some(Duration::from_millis(200))),
     (Route::PitEstimate, "/rest/strategy/pitstop-estimate", Some(Duration::from_secs(1))),
@@ -61,6 +72,53 @@ pub struct RestData {
     pub tyres_available: Option<i64>,
     /// The circuit's racing line, a closed loop of `[x, z]` that starts anywhere on the lap.
     pub track_map: Option<Vec<[f64; 2]>>,
+    /// The pit lane, in driving order.
+    pub pit_lane: Vec<[f64; 2]>,
+    pub tyres_new: Option<i64>,
+    pub compounds: Vec<Compound>,
+    /// Adjustable settings of the garage.
+    pub setup: Vec<SetupValue>,
+    pub contacts: Vec<Contact>,
+    /// Every lap of every car so far, a minute old at most. Shared: the data is copied at every poll.
+    pub lap_history: Option<Arc<Vec<PastLap>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Compound {
+    pub name: String,
+    pub optimal_c: Option<f64>,
+}
+
+/// `value` runs from `min` to `max`, both included; `text` is what the game shows for it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SetupValue {
+    pub key: String,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Contact {
+    pub driver: String,
+    pub with: String,
+    pub at_s: f64,
+}
+
+/// A lap as the game remembers it: cumulative sectors, −1 for an unknown time.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PastLap {
+    pub vehicle_id: i32,
+    pub vehicle: String,
+    pub driver: String,
+    pub class: String,
+    /// Laps the car had done once this one was over.
+    pub total_laps: u32,
+    pub lap_time: f64,
+    pub sector1: f64,
+    pub sector2: f64,
+    pub pit: bool,
 }
 
 /// Pit crew timings from RepairAndRefuel's `pitStopTimes.times` (seconds; fills per second).
@@ -95,6 +153,10 @@ pub struct ForecastNode {
     pub sky: Option<i64>,
     pub temp_c: Option<f64>,
     pub rain_chance: Option<f64>,
+    pub humidity: Option<f64>,
+    pub wind_kmh: Option<f64>,
+    /// Eighths of a turn clockwise from north.
+    pub wind_direction: Option<u8>,
 }
 
 pub struct RestPoller {
@@ -133,22 +195,19 @@ impl RestPoller {
             let ok = body.is_some();
             apply(&mut self.data, route, body.as_ref());
             match interval {
-                Some(every) => self.next_due[i] = Some(now + every),
+                Some(every) => self.next_due[i] = Some(now + if ok { every } else { every.min(RETRY) }),
                 None if ok => self.done_once[i] = true,
-                None => self.next_due[i] = Some(now + ONCE_RETRY),
+                None => self.next_due[i] = Some(now + RETRY),
             }
         }
         &self.data
     }
 
-    /// New session: per-session routes are read again.
+    /// New session: every route is read again, and the laps of the previous one are forgotten.
     pub fn reset_session(&mut self) {
-        for (i, r) in ROUTES.iter().enumerate() {
-            if r.2.is_none() {
-                self.done_once[i] = false;
-                self.next_due[i] = None;
-            }
-        }
+        self.next_due = [None; ROUTES.len()];
+        self.done_once = [false; ROUTES.len()];
+        self.data.lap_history = None;
     }
 
     async fn fetch(&self, path: &str) -> Option<Value> {
@@ -175,6 +234,30 @@ fn apply(d: &mut RestData, route: Route, body: Option<&Value>) {
             d.steering_wheel_range = text("VM_STEER_LOCK").and_then(|s| numbers_in(s).first().copied());
             d.expected_fuel_consumption = text("VM_FUEL_CAPACITY").and_then(ratio);
             d.expected_virtual_energy_consumption = text("VM_VIRTUAL_ENERGY").and_then(ratio);
+            d.setup = setup(v);
+        }
+        Route::Tyres => {
+            let used = |key: &str| num(v, &format!("/expectedUsage/{key}")).filter(|x| *x > 0.0);
+            d.expected_fuel_consumption = used("fuelConsumption").or(d.expected_fuel_consumption);
+            d.expected_virtual_energy_consumption = used("virtualEnergyFractionPerLap").map(|f| f * 100.0).or(d.expected_virtual_energy_consumption);
+            d.tyres_new = v.pointer("/tireInventory/newTires").and_then(Value::as_i64);
+            d.compounds = list(v.pointer("/optimalCompoundConditions/compounds"))
+                .iter()
+                .filter_map(|c| Some(Compound { name: c["type"].as_str()?.into(), optimal_c: num(c, "/optimalTemperature") }))
+                .collect();
+        }
+        Route::Contacts => {
+            d.contacts = list(body)
+                .iter()
+                .filter_map(|c| Some(Contact { driver: c["player"].as_str()?.into(), with: c["contactWith"].as_str()?.into(), at_s: num(c, "/et")? }))
+                .collect();
+            d.contacts.sort_by(|a, b| b.at_s.total_cmp(&a.at_s));
+            d.contacts.truncate(MAX_CONTACTS);
+        }
+        Route::History => {
+            if let Some(cars) = v.as_object() {
+                d.lap_history = Some(Arc::new(cars.values().flat_map(|laps| list(Some(laps))).filter_map(past_lap).collect()));
+            }
         }
         Route::RepairAndRefuel => {
             d.current_virtual_energy = num(v, "/fuelInfo/currentVirtualEnergy");
@@ -190,14 +273,51 @@ fn apply(d: &mut RestData, route: Route, body: Option<&Value>) {
             d.pit_stop_estimate = body.cloned();
         }
         Route::Usage => d.stint_usage = body.cloned(),
-        Route::TrackMap => d.track_map = body.map(racing_line),
+        Route::TrackMap => {
+            d.track_map = body.map(|v| map_line(v, 0));
+            d.pit_lane = map_line(v, 1);
+        }
     }
 }
 
-/// Type 0 is the racing line; the others are the pit lane, the garages and the grid.
-fn racing_line(v: &Value) -> Vec<[f64; 2]> {
-    let points = v.as_array().map(Vec::as_slice).unwrap_or_default();
-    points.iter().filter(|p| p["type"] == 0).filter_map(|p| Some([num(p, "/x")?, num(p, "/z")?])).collect()
+fn list(v: Option<&Value>) -> &[Value] {
+    v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
+/// The settings that can be changed. The game's `maxValue` is one past the last choice.
+fn setup(v: &Value) -> Vec<SetupValue> {
+    let Some(settings) = v.as_object() else { return Vec::new() };
+    settings
+        .iter()
+        .filter(|(key, s)| s["available"] == true && !key.starts_with("VM_PITSTOP"))
+        .filter_map(|(key, s)| {
+            let (min, max) = (num(s, "/minValue")?, num(s, "/maxValue")? - 1.0);
+            let text = s["stringValue"].as_str().filter(|t| *t != "N/A")?;
+            (max > min).then_some(SetupValue { key: key.clone(), value: num(s, "/value")?, min, max, text: text.into() })
+        })
+        .collect()
+}
+
+/// A car that has done no lap has one line, with 0 laps.
+fn past_lap(l: &Value) -> Option<PastLap> {
+    let text = |k: &str| l[k].as_str().unwrap_or_default().to_owned();
+    let time = |k: &str| l[k].as_f64().unwrap_or(-1.0);
+    Some(PastLap {
+        vehicle_id: i32::try_from(l["slotID"].as_i64()?).ok()?,
+        vehicle: text("vehicleName"),
+        driver: text("driverName"),
+        class: text("carClass"),
+        total_laps: u32::try_from(l["totalLaps"].as_u64()?).ok().filter(|n| *n > 0)?,
+        lap_time: time("lapTime"),
+        sector1: time("sectorTime1"),
+        sector2: time("sectorTime2"),
+        pit: l["pitting"] == true,
+    })
+}
+
+/// Type 0 is the racing line, 1 the pit lane; the others are the garages and the grid.
+fn map_line(v: &Value, kind: i64) -> Vec<[f64; 2]> {
+    list(Some(v)).iter().filter(|p| p["type"] == kind).filter_map(|p| Some([num(p, "/x")?, num(p, "/z")?])).collect()
 }
 
 fn pit_stop_times(t: &Value) -> PitStopTimes {
@@ -262,6 +382,9 @@ fn forecast(v: &Value) -> Forecast {
                     sky: n.pointer("/WNV_SKY/currentValue").and_then(Value::as_i64),
                     temp_c: num(n, "/WNV_TEMPERATURE/currentValue"),
                     rain_chance: num(n, "/WNV_RAIN_CHANCE/currentValue"),
+                    humidity: num(n, "/WNV_HUMIDITY/currentValue"),
+                    wind_kmh: num(n, "/WNV_WINDSPEED/currentValue").map(|ms| ms * 3.6),
+                    wind_direction: num(n, "/WNV_WINDDIRECTION/currentValue").map(|d| d as u8),
                 })
             })
             .collect()

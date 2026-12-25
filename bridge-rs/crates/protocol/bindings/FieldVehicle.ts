@@ -8,4 +8,8 @@ stint_laps: number | null, finish_status: number, fuel_fraction: number | null, 
 /**
  * Sector times of the last lap, split (not cumulative).
  */
-last_sectors_s: [number | null, number | null, number | null], };
+last_sectors_s: [number | null, number | null, number | null], 
+/**
+ * The game shows this car the blue flag.
+ */
+blue_flag: boolean, };

@@ -181,7 +181,7 @@ fn site_events() -> Vec<SiteEvent> {
             field: None,
             env: None,
             field_history: FieldHistory {
-                laps: vec![FieldLap { vehicle_id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "LMP2".into(), lap: 3, lap_time: Some(101.0), pit: true }],
+                laps: vec![FieldLap { vehicle_id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "LMP2".into(), lap: 3, lap_time: Some(101.0), pit: true, sectors_s: [None; 3] }],
                 stops: vec![FieldStop { vehicle_id: 9, vehicle: "Rival #9".into(), lap: 3, pit_in_s: None, pit_out_s: None }],
             },
         }),
@@ -197,7 +197,7 @@ fn site_events() -> Vec<SiteEvent> {
         SiteEvent::Strategy(strategy.clone()),
         SiteEvent::StrategyConflict { current: strategy },
         SiteEvent::Chat(chat),
-        SiteEvent::FieldLap(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "a".into(), class: "GT3".into(), lap: 1, lap_time: None, pit: false }),
+        SiteEvent::FieldLap(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "a".into(), class: "GT3".into(), lap: 1, lap_time: None, pit: false, sectors_s: [None; 3] }),
         SiteEvent::FieldStop(FieldStop { vehicle_id: 1, vehicle: "A".into(), lap: 1, pit_in_s: Some(1.0), pit_out_s: Some(2.0) }),
         SiteEvent::Error { message: "boom".into() },
     ]

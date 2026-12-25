@@ -103,7 +103,54 @@ async fn track_map_keeps_the_racing_line_and_waits_for_the_circuit() {
     let mut p = RestPoller::new(&server.uri());
     let t0 = Instant::now();
     assert_eq!(p.poll(t0).await.track_map, None);
-    assert_eq!(p.poll(t0 + Duration::from_secs(6)).await.track_map, Some(vec![[-2.5, -73.4], [-3.1, -78.7]]));
+    let d = p.poll(t0 + Duration::from_secs(6)).await;
+    assert_eq!(d.track_map, Some(vec![[-2.5, -73.4], [-3.1, -78.7]]));
+    assert_eq!(d.pit_lane, [[9.0, 9.0]]);
+}
+
+/// Shapes copied from the game's answers (Monza, GT3, 2026-12-25).
+#[tokio::test]
+async fn reads_setup_tyres_contacts_and_past_laps() {
+    let server = MockServer::start().await;
+    let setting = |v: f64, max: f64, text: &str| serde_json::json!({"value": v, "minValue": 0, "maxValue": max, "stringValue": text, "available": true});
+    serve(&server, "/rest/garage/getPlayerGarageData", serde_json::json!({
+        "VM_REAR_WING": setting(1.0, 7.0, "6.0 deg"),
+        "WM_CAMBER-W_FL": setting(30.0, 33.0, "-2.0 deg"),
+        "VM_GEAR_1": setting(0.0, 1.0, "Fixed"),
+        "VM_PITSTOP_1": setting(60.0, 121.0, "N/A"),
+        "VM_FUEL_CAPACITY": setting(0.0, 1.0, "86.0l (0.0 tours)"),
+        "symmetric": true
+    })).await;
+    serve(&server, "/rest/garage/UIScreen/TireManagement", serde_json::json!({
+        "expectedUsage": {"fuelConsumption": 3.236, "virtualEnergyFractionPerLap": 0.0384},
+        "optimalCompoundConditions": {"compounds": [{"optimalTemperature": 92, "type": "Medium"}, {"optimalTemperature": 50, "type": "Wet"}]},
+        "tireInventory": {"maxAvailableTires": 56, "newTires": 52}
+    })).await;
+    serve(&server, "/rest/watch/getIncidentsList/1", serde_json::json!([{"contactWith": "Immovable", "et": 35.9, "player": "Max"}])).await;
+    serve(&server, "/rest/watch/standings/history", serde_json::json!({"0": [
+        {"carClass": "GT3", "driverName": "Max", "lapTime": -1, "pitting": true, "sectorTime1": -1, "sectorTime2": -1, "slotID": 0, "totalLaps": 0, "vehicleName": "FBT #59"},
+        {"carClass": "GT3", "driverName": "Max", "lapTime": 104.78, "pitting": false, "sectorTime1": 27.0, "sectorTime2": 66.84, "slotID": 0, "totalLaps": 2, "vehicleName": "FBT #59"}]})).await;
+    let mut p = RestPoller::new(&server.uri());
+    let d = p.poll(Instant::now()).await;
+    let keys: Vec<_> = d.setup.iter().map(|s| (s.key.as_str(), s.value, s.min, s.max, s.text.as_str())).collect();
+    assert_eq!(keys, [("VM_REAR_WING", 1.0, 0.0, 6.0, "6.0 deg"), ("WM_CAMBER-W_FL", 30.0, 0.0, 32.0, "-2.0 deg")]);
+    assert_eq!((d.expected_fuel_consumption, d.expected_virtual_energy_consumption), (Some(3.236), Some(3.84)));
+    assert_eq!(d.tyres_new, Some(52));
+    assert_eq!(d.compounds.iter().map(|c| (c.name.as_str(), c.optimal_c)).collect::<Vec<_>>(), [("Medium", Some(92.0)), ("Wet", Some(50.0))]);
+    assert_eq!((d.contacts[0].driver.as_str(), d.contacts[0].with.as_str(), d.contacts[0].at_s), ("Max", "Immovable", 35.9));
+    let laps = d.lap_history.as_ref().unwrap();
+    assert_eq!(laps.len(), 1, "the line of a car that has done no lap is not a lap");
+    assert_eq!((laps[0].total_laps, laps[0].lap_time, laps[0].sector2, laps[0].vehicle.as_str()), (2, 104.78, 66.84, "FBT #59"));
+}
+
+#[tokio::test]
+async fn forecast_reads_humidity_and_wind() {
+    let server = MockServer::start().await;
+    let v = |x: f64| serde_json::json!({"currentValue": x});
+    serve(&server, "/rest/sessions/weather", serde_json::json!({"RACE": {"START": {"WNV_HUMIDITY": v(60.0), "WNV_WINDSPEED": v(4.0), "WNV_WINDDIRECTION": v(3.0)}}})).await;
+    let mut p = RestPoller::new(&server.uri());
+    let n = p.poll(Instant::now()).await.forecast.clone().unwrap().race[0].clone();
+    assert_eq!((n.humidity, n.wind_kmh, n.wind_direction), (Some(60.0), Some(14.4), Some(3)));
 }
 
 #[tokio::test]

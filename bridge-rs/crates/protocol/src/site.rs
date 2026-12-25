@@ -44,6 +44,8 @@ pub enum SiteEvent {
     Chat(ChatLine),
     FieldLap(FieldLap),
     FieldStop(FieldStop),
+    /// Laps to add to the history, from before the bridge was there.
+    FieldHistory(FieldHistory),
     Error { message: String },
 }
 
@@ -160,6 +162,9 @@ pub struct FieldLap {
     pub lap_time: Option<f64>,
     /// The car was seen in the pits during this lap.
     pub pit: bool,
+    /// Split sector times; `None` for laps recorded before they were kept.
+    #[serde(default)]
+    pub sectors_s: [Option<f64>; 3],
 }
 
 /// A pit stop of any car; times in session seconds, `None` when the stop was only counted (not seen).
