@@ -146,7 +146,7 @@ const withSetups = (a: Run['setup'], b: Run['setup'], over: Partial<Run> = {}) =
 
 test('comparison_shows_setup_changes', async () => {
   setup({ data: withSetups(wing(1, '6.0 deg'), wing(2, '7.0 deg')) })
-  const changes = await screen.findByRole('table', { name: 'Réglages changés' })
+  const changes = await screen.findByRole('rowgroup', { name: 'Réglages changés' })
   expect(within(changes).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['Aileron arrière6.0 deg7.0 deg'])
 })
 
@@ -161,7 +161,7 @@ test('comparison_says_when_the_setup_is_the_same_or_unknown', async () => {
   setup({ data: withSetups(wing(1, '6.0 deg'), wing(2, '7.0 deg'), { vehicle: 'Autre #7' }) })
   await verdict()
   expect(screen.queryByText(/Même setup|Le setup d/)).toBeNull()
-  expect(screen.queryByRole('table', { name: 'Réglages changés' })).toBeNull()
+  expect(screen.queryByRole('rowgroup', { name: 'Réglages changés' })).toBeNull()
 })
 
 test('checked_runs_feed_the_strategy', async () => {
