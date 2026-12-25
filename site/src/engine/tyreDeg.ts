@@ -12,7 +12,8 @@ export interface TyreStint {
   slope: number | null // seconds lost per lap of tyre age
 }
 
-const SLOW_LAP_FACTOR = 1.07
+/** Slower than this times the median: held up by traffic or a yellow flag. */
+export const SLOW_LAP_FACTOR = 1.07
 const MIN_SLOPE_POINTS = 4
 
 function median(values: number[]): number {
@@ -21,7 +22,9 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
 }
 
-function linearSlope(points: { age: number; lapTime: number }[]): number {
+/** Seconds lost per lap over these laps; null with too few of them. */
+export function lapSlope(points: { age: number; lapTime: number }[]): number | null {
+  if (points.length < MIN_SLOPE_POINTS) return null
   const n = points.length
   const meanX = points.reduce((s, p) => s + p.age, 0) / n
   const meanY = points.reduce((s, p) => s + p.lapTime, 0) / n
@@ -36,8 +39,7 @@ function stintSlope(laps: TyreStint['laps'], hasNextStint: boolean): number | nu
   if (usable.length === 0) return null
   // Drop traffic / yellow laps relative to the median pace.
   const limit = median(usable.map((l) => l.lapTime)) * SLOW_LAP_FACTOR
-  const clean = usable.filter((l) => l.lapTime <= limit)
-  return clean.length < MIN_SLOPE_POINTS ? null : linearSlope(clean)
+  return lapSlope(usable.filter((l) => l.lapTime <= limit))
 }
 
 export function splitTyreStints(laps: LapRecord[], currentCompound: string | null): TyreStint[] {
