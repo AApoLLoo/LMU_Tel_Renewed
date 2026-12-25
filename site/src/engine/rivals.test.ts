@@ -2,7 +2,7 @@ import type { FieldHistory, FieldLap, FieldStop } from '../protocol'
 import { classStintLaps, nextStop, rivalStints, threatOf } from './rivals'
 
 const lap = (id: number, n: number, t: number | null = 100, pit = false, cls = 'LMP2'): FieldLap =>
-  ({ vehicle_id: id, vehicle: `Car ${id}`, driver: `D${id}`, class: cls, lap: n, lap_time: t, pit })
+  ({ vehicle_id: id, vehicle: `Car ${id}`, driver: `D${id}`, class: cls, lap: n, lap_time: t, pit, sectors_s: [null, null, null] })
 const stop = (id: number, n: number, inS: number | null = 1000, outS: number | null = 1060): FieldStop =>
   ({ vehicle_id: id, vehicle: `Car ${id}`, lap: n, pit_in_s: inS, pit_out_s: outS })
 

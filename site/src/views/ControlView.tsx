@@ -4,7 +4,7 @@ import { calculateCautionPit } from '../engine/cautionPit'
 import { cautionInputs, pitTimeSeconds, rainInputs } from '../engine/inputs'
 import { calculateRainCall } from '../engine/rainCall'
 import { trackLimits } from '../engine/trackLimits'
-import { celsius, duration, fraction, seconds, WAITING } from '../format'
+import { celsius, duration, fraction, kmh, percent, seconds, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
 import type { ForecastNode, SessionKind } from '../protocol'
 import { parsePlan } from '../strategy/plan'
@@ -25,6 +25,10 @@ const YELLOW: Record<number, string> = {
 // shortcut: rF2's 11 sky types, assumed for LMU's forecast `sky`; check against a real forecast, unknown values show their number
 const SKY = ['Dégagé', 'Peu nuageux', 'Partiellement nuageux', 'Très nuageux', 'Couvert', 'Nuageux, bruine', 'Nuageux, pluie fine', 'Couvert, pluie fine', 'Couvert, pluie', 'Couvert, forte pluie', 'Orage']
 
+/** The game's eighths of a turn, from the north. */
+const WIND = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest']
+const CONTACTS_SHOWN = 12
+
 const forecastOf = (kind: SessionKind, f: { practice: ForecastNode[]; qualify: ForecastNode[]; race: ForecastNode[] }) =>
   kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
 
@@ -40,16 +44,20 @@ export default function ControlView() {
   const rainCall = rain ? calculateRainCall(rain) : undefined
   const nodes = session && state.env?.forecast ? forecastOf(session.kind, state.env.forecast) : []
   const yellow = session ? YELLOW[session.yellow_flag_state] : undefined
+  const blue = state.field?.vehicles.filter((v) => v.blue_flag && !v.is_player).map((v) => v.driver) ?? []
+  const contacts = state.env?.contacts ?? []
   const tl = trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty)
 
   return (
     <div className="enter grid items-start gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">
-        <Card title="Drapeaux" variant={yellow ? 'alert' : 'default'}>
+        <Card title="Drapeaux" variant={yellow || me?.blue_flag ? 'alert' : 'default'}>
           {session ? (
             <>
               <div className="text-2xl font-bold italic text-fg-1">{PHASE[session.game_phase] ?? `Phase ${session.game_phase}`}</div>
               {yellow && <div className="mt-1 text-lg font-bold text-flag">{yellow}</div>}
+              {me?.blue_flag && <div className="mt-1 text-lg font-bold text-rain">Drapeau bleu pour notre voiture</div>}
+              {blue.length > 0 && <p className="mt-1 text-sm text-fg-2">Drapeau bleu : {blue.join(', ')}</p>}
               <div className="mt-3 flex gap-2">
                 {session.sector_flags.map((f, i) => (
                   <span key={i} className={`flex-1 rounded px-2 py-1 text-center text-sm font-bold ${f > 0 ? 'bg-flag text-ink-bg' : 'bg-ink-raised text-fg-2'}`}>
@@ -75,6 +83,15 @@ export default function ControlView() {
             <Stat label="Durée selon LMU" value={seconds(pitTimeSeconds(state.env))} />
           </Card>
         </div>
+        <Card title="Contacts" data-testid="contacts">
+          {contacts.length ? (
+            <ul className="grid gap-1 text-sm">
+              {contacts.slice(0, CONTACTS_SHOWN).map((c, i) => (
+                <li key={i} className="flex gap-3"><span className="w-20 shrink-0 font-mono text-fg-3">{duration(c.at_s)}</span><span>{c.driver} et {c.with === 'Immovable' ? 'un mur' : c.with}</span></li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-fg-2">Aucun contact signalé par le jeu.</p>}
+        </Card>
       </div>
 
       <div className="flex flex-col gap-4">
@@ -87,6 +104,8 @@ export default function ControlView() {
               <Stat label="Nuages" value={fraction(session.cloud_coverage)} />
               <Stat label="Air" value={celsius(session.ambient_c)} />
               <Stat label="Piste" value={celsius(session.track_c)} />
+              <Stat label="Vent" value={session.wind ? kmh(Math.hypot(session.wind.x, session.wind.z) * 3.6) : WAITING} />
+              <Stat label="Adhérence" value={session.grip_level == null ? WAITING : `niveau ${session.grip_level}`} />
               <Stat label="Mouillé min / max" value={session.wetness_min === null ? WAITING : `${fraction(session.wetness_min)} / ${fraction(session.wetness_max)}`} />
             </div>
           ) : (
@@ -106,6 +125,7 @@ export default function ControlView() {
                     <span className="text-rain">{n.rain_chance === null ? WAITING : `${Math.round(n.rain_chance)} %`}</span>
                     <span className="text-fg-1">{celsius(n.temp_c)}</span>
                   </div>
+                  <div className="text-xs text-fg-3">humidité {percent(n.humidity)} · vent {kmh(n.wind_kmh)}{n.wind_direction != null && WIND[n.wind_direction] ? `, ${WIND[n.wind_direction]}` : ''}</div>
                 </li>
               ))}
             </ul>

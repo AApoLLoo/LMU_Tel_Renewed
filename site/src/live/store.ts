@@ -1,7 +1,7 @@
 // The live race state of one team, fed by server events. Each slice is replaced, never mutated,
 // so a selector reading an untouched slice sees the same object and its component skips a render.
 import type {
-  FieldHistory,
+  FieldHistory, FieldLap,
   Averages, Car, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
 } from '../protocol'
 
@@ -22,7 +22,7 @@ export interface LiveState {
   env: Env | null
   /** Every car's laps and stops this session, kept by the server. */
   fieldHistory: FieldHistory
-  /** When the last car, field or env arrived: tells live data from a stale screen. */
+  /** When the last car or field arrived: tells live data from a stale screen. */
   lastDataAt: number | null
   notice: { text: string; at: number } | null
 }
@@ -80,7 +80,7 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     }
     case 'env': {
       const { t: _t, ...env } = e
-      return { ...s, env, lastDataAt: now }
+      return { ...s, env }
     }
     case 'lap': {
       const { t: _t, ...lap } = e
@@ -99,13 +99,21 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
       return { ...s, activeDriver: e.name }
     case 'session': {
       const { t: _t, ...session } = e
-      return { ...s, session }
+      // The previous session's laps are not this one's, and their numbers would hide the new ones.
+      return { ...s, session, laps: [], fieldHistory: { laps: [], stops: [] } }
     }
     case 'field_lap': {
       const { t: _t, ...l } = e
       const h = s.fieldHistory
       if (h.laps.some((x) => x.vehicle_id === l.vehicle_id && x.vehicle === l.vehicle && x.lap === l.lap)) return s
       return { ...s, fieldHistory: { ...h, laps: [...h.laps, l] } }
+    }
+    case 'field_history': {
+      const h = s.fieldHistory
+      const key = (l: FieldLap) => `${l.vehicle_id}:${l.lap}:${l.vehicle}`
+      const known = new Set(h.laps.map(key))
+      const laps = [...h.laps, ...e.laps.filter((l) => !known.has(key(l)))].sort((a, b) => a.lap - b.lap || a.vehicle_id - b.vehicle_id)
+      return { ...s, fieldHistory: { ...h, laps } }
     }
     case 'field_stop': {
       const { t: _t, ...st } = e

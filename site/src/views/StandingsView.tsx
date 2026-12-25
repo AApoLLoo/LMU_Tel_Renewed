@@ -1,4 +1,5 @@
-// Live timing: the whole field, redrawn on field packets (2 Hz) only.
+// Live timing: the whole field, redrawn on field packets (2 Hz) only. A car opens the list of its laps.
+import { useCallback, useState } from 'react'
 import { carClass, raceClasses, type CarClass } from '../classes'
 import { useDashboard } from '../dashboard/context'
 import { fraction, gapText, lapTime, sectorTime, WAITING } from '../format'
@@ -6,6 +7,7 @@ import { useLive } from '../live/useLive'
 import { usePrefs } from '../prefs'
 import type { FieldVehicle } from '../protocol'
 import { Card } from '../ui/Card'
+import { Modal } from '../ui/Modal'
 import { useLastChange, useSlidingRows } from '../ui/motion'
 import { PlaceChange } from '../ui/PlaceChange'
 
@@ -19,7 +21,37 @@ function ClassTag({ k }: { k: CarClass }) {
   )
 }
 
-function Row({ v, bestOverall, classBest }: { v: FieldVehicle; bestOverall: number | null; classBest: number[] }) {
+function CarLaps({ v, onClose }: { v: FieldVehicle; onClose: () => void }) {
+  const history = useLive(useDashboard().store, (s) => s.fieldHistory)
+  const laps = history.laps.filter((l) => l.vehicle_id === v.id && l.vehicle === v.vehicle).sort((a, b) => b.lap - a.lap)
+  const best = Math.min(...laps.map((l) => l.lap_time ?? Infinity))
+  return (
+    <Modal title={`Tours de ${v.driver}`} onClose={onClose}>
+      {laps.length ? (
+        <div className="max-h-[65vh] overflow-auto">
+          <table className="w-full border-collapse font-mono text-sm tabular-nums">
+            <thead className="border-b border-line text-xs text-fg-2">
+              <tr>{['Tour', 'Temps', 'S1', 'S2', 'S3', ''].map((h) => <th key={h} className="px-2 py-1 text-right">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {laps.map((l) => (
+                <tr key={l.lap} className="border-b border-line text-right">
+                  <td className="px-2 py-1 text-fg-2">{l.lap}</td>
+                  <td className={`px-2 py-1 ${l.lap_time === best ? 'text-best' : ''}`}>{lapTime(l.lap_time)}</td>
+                  {(l.sectors_s ?? [null, null, null]).map((t, i) => <td key={i} className="px-2 py-1">{sectorTime(t)}</td>)}
+                  <td className="px-2 py-1 font-sans text-xs text-fg-3">{l.pit && 'stand'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="text-sm text-fg-2">Aucun tour connu pour cette voiture.</p>}
+      <button type="button" className="mt-4 min-h-9 rounded-md bg-ink-raised px-3 text-sm hover:bg-ink-hover" onClick={onClose}>Fermer</button>
+    </Modal>
+  )
+}
+
+function Row({ v, bestOverall, classBest, onOpen }: { v: FieldVehicle; bestOverall: number | null; classBest: number[]; onOpen: (id: number) => void }) {
   const k = carClass(v.class)
   const best = v.best_lap_s !== null && v.best_lap_s === bestOverall
   const place = useLastChange(v.position)
@@ -34,10 +66,11 @@ function Row({ v, bestOverall, classBest }: { v: FieldVehicle; bestOverall: numb
       <td className="px-2 py-1.5 text-right text-fg-2">{v.class_position ?? WAITING}</td>
       <td className="px-2 py-1.5"><ClassTag k={k} /></td>
       <td className="max-w-48 truncate px-2 py-1.5 font-sans">
-        {v.driver}
+        <button type="button" title="Voir ses tours" className="hover:underline" onClick={() => onOpen(v.id)}>{v.driver}</button>
         {v.vehicle !== v.driver && <span className="ml-2 text-xs text-fg-3">{v.vehicle}</span>}
         {v.in_garage ? <span className="ml-2 rounded bg-ink-raised px-1 text-xs font-bold">Garage</span>
           : v.in_pits && <span className="ml-2 rounded bg-flag px-1 text-xs font-bold text-black">Stand</span>}
+        {v.blue_flag && <span className="ml-2 rounded bg-[#2563eb] px-1 text-xs font-bold text-white" title="Drapeau bleu">Bleu</span>}
         {FINISH[v.finish_status] && <span className="ml-2 text-xs text-fg-3">{FINISH[v.finish_status]}</span>}
       </td>
       <td className="px-2 py-1.5 text-right">{v.laps ?? WAITING}</td>
@@ -61,8 +94,11 @@ export default function StandingsView() {
   const field = useLive(store, (s) => s.field)
   const [prefs, setPrefs] = usePrefs()
   const rows = useSlidingRows<HTMLTableSectionElement>()
+  const [open, setOpen] = useState<number | null>(null)
+  const close = useCallback(() => setOpen(null), [])
   if (!field) return <Card title="Classement"><p className="text-sm text-fg-2">en attente du classement : il arrive avec les données du bridge.</p></Card>
 
+  const opened = field.vehicles.find((v) => v.id === open)
   const classes = raceClasses(field.vehicles)
   const filter = prefs.classFilter.filter((c) => classes.some((k) => k.id === c))
   const shown = field.vehicles
@@ -109,10 +145,11 @@ export default function StandingsView() {
               <th className="px-2 py-1 text-right">Carb.</th>
             </tr>
           </thead>
-          <tbody ref={rows}>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} classBest={classBest.get(carClass(v.class).id)!} />)}</tbody>
+          <tbody ref={rows}>{shown.map((v) => <Row key={v.id} v={v} bestOverall={bestOverall} classBest={classBest.get(carClass(v.class).id)!} onOpen={setOpen} />)}</tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-fg-3">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement.</p>
+      <p className="mt-2 text-xs text-fg-3">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement · un clic sur un pilote montre tous ses tours.</p>
+      {opened && <CarLaps v={opened} onClose={close} />}
     </Card>
   )
 }

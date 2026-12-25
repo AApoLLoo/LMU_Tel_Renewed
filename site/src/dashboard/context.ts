@@ -3,7 +3,7 @@ import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
 import type { LapUpload, TeamRole } from '../protocol'
 import type { RacePlan } from '../strategy/plan'
-import type { TrackPoint } from '../views/map/track'
+import type { Circuit } from '../views/map/track'
 
 export interface TraceSession { id: string; kind: string; track: string; started_at_ms: number; laps: number }
 
@@ -22,8 +22,8 @@ export interface DashboardValue {
   members: string[]
   /** Stable: the connection's or the demo's. */
   editStrategy: (baseVersion: number, plan: RacePlan) => void
-  /** The circuit outline for a session (a recorded lap, or the demo's); null when there is none yet. */
-  loadTrack?: (sessionId: string) => Promise<TrackPoint[] | null>
+  /** The circuit of a session (the game's, a recorded lap, or the demo's); null when there is none yet. */
+  loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
 }
 

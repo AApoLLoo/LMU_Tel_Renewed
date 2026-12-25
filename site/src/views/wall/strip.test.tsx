@@ -49,7 +49,7 @@ test('strip_uses_laps_without_end_time', () => {
 
 test('rain_window_drawn_from_forecast', () => {
   const snap = demoSnapshot(4500)
-  const race = [{ start_fraction: 0, sky: 1, temp_c: 22, rain_chance: 5 }, { start_fraction: 0.5, sky: 4, temp_c: 18, rain_chance: 80 }]
+  const race = [{ start_fraction: 0, sky: 1, temp_c: 22, rain_chance: 5, humidity: null, wind_kmh: null, wind_direction: null }, { start_fraction: 0.5, sky: 4, temp_c: 18, rain_chance: 80, humidity: null, wind_kmh: null, wind_direction: null }]
   setup({ env: { ...snap.env!, forecast: { practice: [], qualify: [], race } } })
   expect(screen.getAllByTestId('rain').length).toBe(1)
 })

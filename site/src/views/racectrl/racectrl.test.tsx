@@ -12,7 +12,7 @@ function setup(over: Partial<Snapshot> = {}) {
   render(<DashboardContext.Provider value={value}><RaceControlView /></DashboardContext.Provider>)
 }
 
-const node = (start_fraction: number, rain_chance: number): ForecastNode => ({ start_fraction, sky: 1, temp_c: 20, rain_chance })
+const node = (start_fraction: number, rain_chance: number): ForecastNode => ({ start_fraction, sky: 1, temp_c: 20, rain_chance, humidity: 60, wind_kmh: 14.4, wind_direction: 4 })
 const withSession = (patch: Partial<Field['session']>): Field => {
   const f = demoSnapshot(4500).field!
   return { ...f, session: { ...f.session, ...patch } }
@@ -46,6 +46,26 @@ test('forecast_follows_practice_session', () => {
   const forecast = screen.getByTestId('forecast')
   expect(within(forecast).getByText('33 %')).toBeTruthy()
   expect(within(forecast).queryByText('81 %')).toBeNull()
+})
+
+test('grip_wind_humidity_and_contacts_shown', () => {
+  const env: Env = {
+    ...demoSnapshot(4500).env!,
+    forecast: { practice: [], qualify: [], race: [node(0, 5)] },
+    contacts: [{ driver: 'GT #46', with: 'Immovable', at_s: 95 }, { driver: 'GT #46', with: 'Proto #22', at_s: 60 }],
+  }
+  setup({ env, field: withSession({ grip_level: 3, wind: { x: 3, y: 0, z: 4 } }) })
+  expect(screen.getByText('niveau 3')).toBeTruthy()
+  expect(screen.getByText('18 km/h')).toBeTruthy()
+  expect(within(screen.getByTestId('forecast')).getByText(/humidité 60 % · vent 14 km\/h, sud/)).toBeTruthy()
+  const contacts = within(screen.getByTestId('contacts')).getAllByRole('listitem')
+  expect(contacts.map((c) => c.textContent)).toEqual([expect.stringMatching(/1 min 35.*GT #46.*un mur/), expect.stringMatching(/GT #46.*Proto #22/)])
+})
+
+test('blue_flag_for_us_is_an_alert', () => {
+  const field = demoSnapshot(4500).field!
+  setup({ field: { ...field, vehicles: field.vehicles.map((v) => ({ ...v, blue_flag: v.is_player })) } })
+  expect(screen.getByText('Drapeau bleu pour notre voiture')).toBeTruthy()
 })
 
 test('caution_card_from_flag_state', () => {

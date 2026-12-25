@@ -38,6 +38,28 @@ test('class_label_shown', () => {
   expect(within(rowOf('GT #46')).getByText('GT3')).toBeTruthy()
 })
 
+test('a_car_opens_all_its_laps', () => {
+  const { store } = setup()
+  fireEvent.click(within(rowOf('GT #46')).getByRole('button', { name: /GT #46/ }))
+  const dialog = screen.getByRole('dialog', { name: /GT #46/ })
+  const id = store.getState().field!.vehicles.find((v) => v.driver === 'GT #46')!.id
+  const laps = store.getState().fieldHistory.laps.filter((l) => l.vehicle_id === id)
+  const rows = within(dialog).getAllByRole('row').slice(1)
+  expect(rows).toHaveLength(laps.length)
+  // The latest first, with its three sectors.
+  expect(within(rows[0]!).getAllByRole('cell')[0]!.textContent).toBe(String(laps.at(-1)!.lap))
+  expect(within(rows[0]!).queryAllByText('—')).toHaveLength(0)
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('blue_flag_shown_on_the_car', () => {
+  const field = demoSnapshot(4500).field!
+  setup({ ...field, vehicles: field.vehicles.map((v) => ({ ...v, blue_flag: v.driver === 'GT #46' })) })
+  expect(within(rowOf('GT #46')).getByText('Bleu')).toBeTruthy()
+  expect(screen.getAllByText('Bleu')).toHaveLength(1)
+})
+
 test('fuel_only_for_player', () => {
   const field = demoSnapshot(4500).field!
   field.vehicles = field.vehicles.map((v) => ({ ...v, fuel_fraction: v.is_player ? 0.5 : 0.3 }))

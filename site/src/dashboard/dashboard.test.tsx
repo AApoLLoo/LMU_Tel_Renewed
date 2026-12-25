@@ -53,6 +53,6 @@ test('dashboard_waiting_states', async () => {
 test('tabs_in_order', async () => {
   renderShell()
   await screen.findByRole('tablist')
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Direct', 'Stratégie', 'Télémétrie', 'Classement', 'Analyse', 'Direction de course', 'Résumé'])
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Direct', 'Stratégie', 'Télémétrie', 'Classement', 'Analyse', 'Direction de course', 'Setup', 'Résumé'])
   expect(screen.queryByTestId('driver-column')).toBeNull()
 })

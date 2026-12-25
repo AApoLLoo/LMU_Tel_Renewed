@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react'
-import type { Car, Env, Field, LapRecord, SiteEvent, Snapshot } from '../protocol'
+import type { Car, Env, Field, FieldLap, LapRecord, SiteEvent, Snapshot } from '../protocol'
 import { createLiveStore } from './store'
 import { useLive } from './useLive'
 
@@ -100,13 +100,25 @@ test('last_data_at_on_live_data_only', () => {
   expect(store.getState().lastDataAt).toBe(8)
   store.apply(field as unknown as SiteEvent, 9)
   expect(store.getState().lastDataAt).toBe(9)
+  // The garage's data comes without anyone driving: it does not make the car live.
   store.apply(env as unknown as SiteEvent, 12)
-  expect(store.getState().lastDataAt).toBe(12)
+  expect(store.getState().lastDataAt).toBe(9)
+})
+
+test('past_laps_join_the_history_and_a_new_session_clears_it', () => {
+  const store = createLiveStore()
+  const fl = (vehicle_id: number, lap: number): FieldLap => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false, sectors_s: [30, 30, 40] })
+  store.apply({ ...(snapshot() as Snapshot & { t: 'snapshot' }), laps: [lap(1)], field_history: { laps: [fl(1, 3)], stops: [] } }, 0)
+  store.apply({ t: 'field_history', laps: [fl(1, 1), fl(2, 1), fl(1, 3)], stops: [] }, 1)
+  expect(store.getState().fieldHistory.laps.map((l) => `${l.vehicle_id}:${l.lap}`)).toEqual(['1:1', '2:1', '1:3'])
+  store.apply({ t: 'session', session_id: 's2', kind: 'race', track: 'Spa', started_at_ms: 2 }, 2)
+  expect(store.getState().laps).toEqual([])
+  expect(store.getState().fieldHistory).toEqual({ laps: [], stops: [] })
 })
 
 test('snapshot_replaces_field_history_and_events_append_once', () => {
   const store = createLiveStore()
-  const fl = (vehicle_id: number, lap: number) => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false })
+  const fl = (vehicle_id: number, lap: number) => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false, sectors_s: [null, null, null] as [null, null, null] })
   store.apply({ ...(snapshot() as Snapshot & { t: 'snapshot' }), field_history: { laps: [fl(1, 1)], stops: [] } }, 0)
   expect(store.getState().fieldHistory.laps).toHaveLength(1)
   store.apply({ t: 'field_lap', ...fl(1, 2) }, 1)

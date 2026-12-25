@@ -3,7 +3,7 @@ import { calculateRainCall } from './rainCall'
 
 // Evenly spread nodes, rain chance 0–1 as the old tests wrote it (LMU sends 0–100).
 const forecastOf = (rains: number[]): ForecastNode[] =>
-  rains.map((rain, k) => ({ start_fraction: k / rains.length, sky: null, temp_c: 20, rain_chance: rain * 100 }))
+  rains.map((rain, k) => ({ start_fraction: k / rains.length, sky: null, temp_c: 20, rain_chance: rain * 100, humidity: null, wind_kmh: null, wind_direction: null }))
 const dryForecast = forecastOf([0, 0, 0, 0, 0])
 
 const base = {
@@ -55,9 +55,9 @@ describe('calculateRainCall', () => {
   it('rain_uses_start_fraction', () => {
     // Uneven nodes: the rainy one starts at 80 % of 5 h = 4 h.
     const forecast: ForecastNode[] = [
-      { start_fraction: 0, sky: null, temp_c: 20, rain_chance: 0 },
-      { start_fraction: 0.1, sky: null, temp_c: 20, rain_chance: 10 },
-      { start_fraction: 0.8, sky: null, temp_c: 18, rain_chance: 90 },
+      { start_fraction: 0, sky: null, temp_c: 20, rain_chance: 0, humidity: null, wind_kmh: null, wind_direction: null },
+      { start_fraction: 0.1, sky: null, temp_c: 20, rain_chance: 10, humidity: null, wind_kmh: null, wind_direction: null },
+      { start_fraction: 0.8, sky: null, temp_c: 18, rain_chance: 90, humidity: null, wind_kmh: null, wind_direction: null },
     ]
     expect(calculateRainCall({ ...base, forecast, elapsed: 3600 })).toMatchObject({ action: 'RAIN_SOON', etaSeconds: 3 * 3600, rainChance: 0.9 })
     // At 4 h 30 the rainy node is the current one, not a coming one.

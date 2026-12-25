@@ -31,6 +31,9 @@ export interface LapSummary {
   has_samples: boolean
 }
 
+type OutlinePoint = { x: number; z: number; d: number }
+export interface TrackAnswer { points: OutlinePoint[]; pit: [number, number][]; sectors_m: [number, number] | null }
+
 export interface ApiOptions {
   base: string
   token: string | null
@@ -77,8 +80,8 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     sessions: (teamId: string) => call<{ id: string; kind: string; track: string; started_at_ms: number; laps: number }[]>('GET', `${team(teamId)}/sessions`),
     sessionLaps: (sessionId: string) => call<LapSummary[]>('GET', `${session(sessionId)}/laps`),
     lap: (sessionId: string, lap: number) => call<LapUpload>('GET', `${session(sessionId)}/laps/${lap}`),
-    /** The circuit's outline kept by the server for this session's track; empty when none is known yet. */
-    track: (sessionId: string) => call<{ x: number; z: number; d: number }[]>('GET', `${session(sessionId)}/track`),
+    /** The circuit kept by the server for this session's track, without points when none is known yet; older servers send the outline alone. */
+    track: (sessionId: string) => call<TrackAnswer | OutlinePoint[]>('GET', `${session(sessionId)}/track`),
   }
 }
 

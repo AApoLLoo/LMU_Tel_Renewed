@@ -6,6 +6,13 @@ export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number
 
 /** A position on the track with its distance along the lap, in metres. */
 export interface TrackPoint extends Point { d: number }
+export interface Circuit {
+  points: TrackPoint[]
+  /** The pit lane, in driving order; empty when unknown. */
+  pit: Point[]
+  /** Where sectors 2 and 3 start, in metres of the lap. */
+  sectors: [number, number] | null
+}
 /** The circuit as it is known so far: one position per `STEP` metres of the lap, keyed by that slice. */
 export type Outline = Map<number, Point>
 
@@ -39,6 +46,13 @@ export function outlineRuns(o: Outline, trackLengthM: number | null): { runs: Po
   const closed = wraps && runs.length === 1
   if (wraps && runs.length > 1) runs[0] = [...runs.pop()!, ...runs[0]!]
   return { runs: runs.map((r) => r.map((k) => o.get(k)!)), closed }
+}
+
+/** The three sectors of a whole lap, each one ending where the next one starts. */
+export function sectorRuns(o: Outline, [s2, s3]: [number, number]): Point[][] {
+  const keys = [...o.keys()].sort((a, b) => a - b)
+  const from = [0, s2, s3].map((d) => keys.findIndex((k) => k >= Math.floor(d / STEP)))
+  return from.map((at, i) => [...keys.slice(at, i < 2 ? from[i + 1]! + 1 : undefined), ...(i < 2 ? [] : keys.slice(0, 1))].map((k) => o.get(k)!))
 }
 
 export function bounds(points: Point[]): Bounds {
@@ -81,12 +95,13 @@ export function lengths(path: Point[]): number[] {
 
 /** The circuit kept by the server for this track, else the positions of the session's last clean recorded lap
  * (or any lap with positions), or null when there is none. */
-export async function loadSessionTrack(client: Api, sessionId: string): Promise<TrackPoint[] | null> {
+export async function loadSessionTrack(client: Api, sessionId: string): Promise<Circuit | null> {
   const kept = await client.track(sessionId).catch(() => []) // a server without the route yet: fall back to the laps
-  if (kept.length >= 3) return kept
+  const { points, pit, sectors_m } = Array.isArray(kept) ? { points: kept, pit: [], sectors_m: null } : kept
+  if (points.length >= 3) return { points, pit: pit.map(([x, z]) => ({ x, z })), sectors: sectors_m }
   const laps = [...(await client.sessionLaps(sessionId))].reverse().filter((l) => l.has_samples)
   const last = laps.find((l) => !l.invalidated && l.lap_time) ?? laps[0]
   if (!last) return null
   const lap = await client.lap(sessionId, last.lap)
-  return lap.samples.length >= 3 ? lap.samples.map((s) => ({ x: s.x, z: s.z, d: s.distance_m })) : null
+  return lap.samples.length >= 3 ? { points: lap.samples.map((s) => ({ x: s.x, z: s.z, d: s.distance_m })), pit: [], sectors: null } : null
 }

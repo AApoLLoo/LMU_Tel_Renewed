@@ -8,6 +8,7 @@ import type {
 import type { Lineup, Member } from '../api/client'
 import type { TraceSource } from '../dashboard/context'
 import type { LiveStore } from './store'
+import type { Circuit } from '../views/map/track'
 import type { RacePlan } from '../strategy/plan'
 
 export const DEMO_TEAM: Lineup = { id: 'demo-hypercar', myRole: 'leader' }
@@ -234,6 +235,7 @@ function fieldAt(t: number): Field {
       stint_laps: laps % stint,
       finish_status: t >= RACE_SECONDS ? 1 : 0,
       fuel_fraction: null,
+      blue_flag: false,
       ...trackXZ(frac),
     }
   })
@@ -262,6 +264,7 @@ function fieldAt(t: number): Field {
       wetness_min: 0,
       wetness_max: Math.min(1, rain * 1.4),
       wind: { x: 3.2, y: 0, z: 0 },
+      grip_level: 3,
     },
     vehicles,
   }
@@ -326,12 +329,22 @@ function carAt(t: number): Car {
   }
 }
 
+const setting = (key: string, value: number, max: number, text: string) => ({ key, value, min: 0, max, text })
+const DEMO_SETUP = [
+  setting('VM_REAR_WING', 1, 6, '6.0 deg'), setting('VM_BRAKE_BALANCE', 26, 56, '50.5:49.5'), setting('VM_BRAKE_DUCTS', 0, 10, 'Open'),
+  setting('VM_TRACTIONCONTROLMAP', 7, 11, '7'), setting('VM_ANTILOCKBRAKESYSTEMMAP', 9, 9, '9'), setting('VM_FRONT_ANTISWAY', 6, 18, 'P6'), setting('VM_REAR_ANTISWAY', 2, 18, 'P2'),
+  ...['FL', 'FR', 'RL', 'RR'].flatMap((w, i) => [
+    setting(`WM_PRESSURE-W_${w}`, 0, 74, '136 kPa'), setting(`WM_CAMBER-W_${w}`, i < 2 ? 30 : 22, i < 2 ? 32 : 28, i < 2 ? '-2.0 deg' : '-1.6 deg'),
+    setting(`WM_RIDEHEIGHT-W_${w}`, i < 2 ? 6 : 18, i < 2 ? 35 : 50, i < 2 ? '5.6 cm' : '6.8 cm'),
+  ]),
+]
+
 function envAt(t: number): Env {
   // LMU forecast nodes, evenly spread over the race.
   const nodeLen = RACE_SECONDS / FORECAST_NODES
   const race: ForecastNode[] = Array.from({ length: FORECAST_NODES }, (_, k) => {
     const rainy = k * nodeLen < RAIN_END && (k + 1) * nodeLen > RAIN_START
-    return { start_fraction: k / FORECAST_NODES, sky: rainy ? 4 : 1, temp_c: rainy ? 18 : 22, rain_chance: rainy ? 80 : 5 }
+    return { start_fraction: k / FORECAST_NODES, sky: rainy ? 4 : 1, temp_c: rainy ? 18 : 22, rain_chance: rainy ? 80 : 5, humidity: rainy ? 85 : 60, wind_kmh: 14.4, wind_direction: 4 }
   })
   return {
     time_scale: 1,
@@ -352,6 +365,10 @@ function envAt(t: number): Env {
       four_tyres_s: 12, two_tyres_s: 4.5, tyres_concurrent: false, driver_change_s: 25, driver_concurrent: true,
     },
     tyres_available: 56,
+    tyres_new: 40,
+    compounds: [{ name: 'Medium', optimal_c: 90 }, { name: 'Wet', optimal_c: 50 }],
+    setup: DEMO_SETUP,
+    contacts: [{ driver: 'GT #46', with: 'Immovable', at_s: 1260 }],
   }
 }
 
@@ -364,7 +381,7 @@ function fieldHistoryAt(t: number): FieldHistory {
     const stint = stintOf(i)
     for (let n = 1; n <= done; n++) {
       const at = timeAtDist(i, n * TRACK_LENGTH)
-      laps.push({ vehicle_id: i, vehicle: driver, driver, class: cls, lap: n, lap_time: lapTimeOf(i, n, at), pit: n % stint === 0 })
+      laps.push({ vehicle_id: i, vehicle: driver, driver, class: cls, lap: n, lap_time: lapTimeOf(i, n, at), pit: n % stint === 0, sectors_s: splitLap(lapTimeOf(i, n, at)) })
       // The car is in the pits from 95 % of the lap before; the stop is known once it leaves, at the line.
       if (n % stint === 0) stops.push({ vehicle_id: i, vehicle: driver, lap: n, pit_in_s: timeAtDist(i, (n - 0.05) * TRACK_LENGTH), pit_out_s: at })
     }
@@ -442,6 +459,17 @@ export function startDemo(store: LiveStore, speed = 5, startS = START_S): { stop
 /** The demo circuit's positions along one lap, as the map would get from a recorded lap. */
 export function demoTrack(): { x: number; z: number; d: number }[] {
   return Array.from({ length: OUTLINE }, (_, i) => ({ ...trackXZ(i / OUTLINE), d: (i / OUTLINE) * TRACK_LENGTH }))
+}
+
+export function demoCircuit(): Circuit {
+  // Beside the finish line, towards the middle of the circuit.
+  const points = demoTrack()
+  const [cx, cz] = [points.reduce((s, p) => s + p.x, 0) / points.length, points.reduce((s, p) => s + p.z, 0) / points.length]
+  const pit = Array.from({ length: 15 }, (_, i) => trackXZ((0.95 + i * 0.005) % 1)).map((p) => {
+    const inward = 60 / Math.hypot(cx - p.x, cz - p.z)
+    return { x: p.x + (cx - p.x) * inward, z: p.z + (cz - p.z) * inward }
+  })
+  return { points, pit, sectors: [TRACK_LENGTH / 3, (2 * TRACK_LENGTH) / 3] }
 }
 
 // Recorded lap traces for the Traces tab: six corners, each driver with his own habits, and a touch of lap-to-lap noise.

@@ -5,7 +5,7 @@ import { useDashboard } from '../../dashboard/context'
 import { CAUTION_PHASE } from '../../live/history'
 import { useLive } from '../../live/useLive'
 import type { Field, FieldVehicle } from '../../protocol'
-import { bounds, lengths, outlineAdd, outlineRuns, project, shareAlong, type Outline, type Point, type TrackPoint } from './track'
+import { bounds, lengths, outlineAdd, outlineRuns, project, sectorRuns, shareAlong, type Circuit, type Outline, type Point, type TrackPoint } from './track'
 
 const SIZE = 1000
 const PLAYER_COLOR = '#ffffff'
@@ -15,6 +15,12 @@ const MARGIN = 50
 const TRAIL = 0.022
 /** The bridge sends the circuit shortly after the session starts: asked again until it is there. */
 const TRACK_RETRY_MS = 5000
+/** The sectors come once a car has crossed their lines. */
+const SECTORS_RETRY_MS = 30_000
+const YELLOW = '#fbbf24'
+const SECTOR_COLORS = ['#4a6fb5', '#35958f', '#8f6cc2']
+type Extras = Pick<Circuit, 'pit' | 'sectors'>
+const NO_EXTRAS: Extras = { pit: [], sectors: null }
 
 const position = (v: FieldVehicle): Point | null => (v.x !== null && v.z !== null ? { x: v.x, z: v.z } : null)
 /** Cars on the racing line: not in the pit lane or the garage, with a position and a distance along the lap. */
@@ -28,6 +34,7 @@ export function TrackMap() {
   const field = useLive(store, (s) => s.field)
   const sessionId = useLive(store, (s) => s.session?.session_id ?? null)
   const [known, setKnown] = useState<{ session: string | null; outline: Outline }>({ session: null, outline: new Map() })
+  const [extras, setExtras] = useState<Extras & { session: string | null }>({ session: null, ...NO_EXTRAS })
   const [selected, setSelected] = useState<Set<number>>(new Set())
 
   // A new session starts a new circuit.
@@ -43,10 +50,13 @@ export function TrackMap() {
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
-      const points = await loadTrack(sessionId).catch(() => null) // the cars on track still draw it
+      const circuit = await loadTrack(sessionId).catch(() => null) // the cars on track still draw it
       if (!current) return
-      if (points) add(sessionId, points)
-      else timer = setTimeout(load, TRACK_RETRY_MS)
+      if (circuit) {
+        add(sessionId, circuit.points)
+        setExtras({ session: sessionId, pit: circuit.pit, sectors: circuit.sectors })
+      }
+      if (!circuit?.sectors) timer = setTimeout(load, circuit ? SECTORS_RETRY_MS : TRACK_RETRY_MS)
     }
     void load()
     return () => {
@@ -68,6 +78,7 @@ export function TrackMap() {
   }, [store])
 
   const outline = known.session === sessionId ? known.outline : new Map<number, Point>()
+  const { pit, sectors } = extras.session === sessionId ? extras : NO_EXTRAS
   const trackLength = field?.session.track_length_m ?? null
   const vehicles = field?.vehicles ?? []
   const { runs, closed } = outlineRuns(outline, trackLength)
@@ -75,11 +86,16 @@ export function TrackMap() {
   const cum = closed ? lengths(path) : []
   const share = trackLength ? Math.min(100, Math.round((outline.size * 1000) / trackLength)) : null
   const cars = vehicles.map((v) => ({ v, at: position(v) })).filter((c): c is { v: FieldVehicle; at: Point } => c.at !== null)
-  const all = [...path, ...cars.map((c) => c.at)]
+  const all = [...path, ...pit, ...cars.map((c) => c.at)]
   if (!all.length) return <Waiting />
   const b = bounds(all)
   const toSvg = (p: Point) => project(p, b, SIZE)
-  const d = runs.map((r) => r.map((p, i) => { const q = toSvg(p); return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}` }).join(' ')).join(' ') + (closed ? ' Z' : '')
+  const line = (points: Point[]) => points.map((p, i) => { const q = toSvg(p); return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}` }).join(' ')
+  const d = runs.map(line).join(' ') + (closed ? ' Z' : '')
+  const caution = field?.session.game_phase === CAUTION_PHASE
+  const middle = toSvg({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 })
+  // Before any car runs, the lap length is unknown: the outline the server sends is whole.
+  const parts = sectors && path.length ? sectorRuns(outline, sectors).filter((r) => r.length > 1) : []
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   // Our car last, so it is drawn on top.
   const classes = raceClasses(vehicles.filter((v) => !v.is_player))
@@ -93,8 +109,26 @@ export function TrackMap() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {field && !closed && <p className="text-sm text-fg-2">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
       <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="min-h-0 w-full flex-1 basis-80" role="group" aria-label="Carte du circuit">
-        <path key={`edge${closed}`} d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke={field?.session.game_phase === CAUTION_PHASE ? '#fbbf24' : '#33466a'} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
+        {pit.length > 1 && <path data-testid="pit-lane" d={line(pit)} fill="none" stroke="#7c8aa5" strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" />}
+        <path key={`edge${closed}`} d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke={caution ? YELLOW : '#33466a'} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
+        {parts.map((r, i) => (
+          <path key={i} data-testid={`sector-${i + 1}`} d={line(r)} fill="none" stroke={caution || (field?.session.sector_flags[i] ?? 0) > 0 ? YELLOW : SECTOR_COLORS[i]} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" />
+        ))}
         <path key={`road${closed}`} data-testid="track" d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke="#141d30" strokeWidth={17} strokeLinejoin="round" strokeLinecap="round" />
+        {parts.map((r, i) => {
+          // A bar across the road where the sector starts, its name outside the circuit, half way through.
+          const [a, z] = [toSvg(r[0]!), toSvg(r[1]!)]
+          const len = Math.hypot(z.x - a.x, z.y - a.y) || 1
+          const [nx, ny] = [(-(z.y - a.y) / len) * 20, ((z.x - a.x) / len) * 20]
+          const half = toSvg(r[Math.floor(r.length / 2)]!)
+          const away = Math.hypot(half.x - middle.x, half.y - middle.y) || 1
+          return (
+            <g key={i}>
+              <line x1={a.x - nx} y1={a.y - ny} x2={a.x + nx} y2={a.y + ny} stroke="#f8fafc" strokeWidth={i === 0 ? 7 : 4} />
+              <text x={half.x + ((half.x - middle.x) / away) * 34} y={half.y + ((half.y - middle.y) / away) * 34 + 8} textAnchor="middle" fontSize={24} fontWeight={600} fill={SECTOR_COLORS[i]} stroke="#0a101d" strokeWidth={6} paintOrder="stroke">S{i + 1}</text>
+            </g>
+          )
+        })}
         {closed && trackLength && ordered.map(({ v, at }) => {
           if (v.in_pits || v.in_garage || v.lap_distance_m === null) return null
           const lap = shareAlong(path, cum, at, v.lap_distance_m / trackLength)
@@ -132,6 +166,7 @@ export function TrackMap() {
           <span key={c.id} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: c.color }} />{c.label}</span>
         ))}
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border-2 border-fg-3" />Aux stands</span>
+        {pit.length > 1 && <span className="flex items-center gap-1.5"><span className="h-1 w-4 rounded-full bg-[#7c8aa5]" />Voie des stands</span>}
         <span>Un clic sur une voiture affiche son nom</span>
       </div>
     </div>

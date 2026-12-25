@@ -19,6 +19,7 @@ const VIEWS: Record<TabId, ReturnType<typeof lazy>> = {
   analysis: lazy(() => import('../views/AnalysisView')),
   traces: lazy(() => import('../views/TracesView')),
   control: lazy(() => import('../views/ControlView')),
+  setup: lazy(() => import('../views/SetupView')),
   recap: lazy(() => import('../views/RecapView')),
 }
 
@@ -29,6 +30,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'standings', label: 'Classement' },
   { id: 'analysis', label: 'Analyse' },
   { id: 'control', label: 'Direction de course' },
+  { id: 'setup', label: 'Setup' },
   { id: 'recap', label: 'Résumé' },
 ]
 

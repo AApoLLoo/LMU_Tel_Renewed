@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import type { DashboardValue } from '../dashboard/context'
-import { DEMO_FINISH_S, DEMO_MEMBERS, DEMO_TEAM, demoTrack, demoTraces, startDemo } from '../live/demo'
+import { DEMO_FINISH_S, DEMO_MEMBERS, DEMO_TEAM, demoCircuit, demoTraces, startDemo } from '../live/demo'
 import { createLiveStore } from '../live/store'
 import type { RacePlan } from '../strategy/plan'
 
@@ -29,7 +29,7 @@ function DemoRace({ finish }: { finish: boolean }) {
       team: { id: DEMO_TEAM.id, role: 'leader' },
       members: DEMO_MEMBERS.map((m) => m.username),
       editStrategy,
-      loadTrack: () => Promise.resolve(demoTrack()),
+      loadTrack: () => Promise.resolve(demoCircuit()),
       traces: demoTraces(store),
     }),
     [store, editStrategy],
