@@ -41,7 +41,7 @@ Ce qui rendrait la solution ratée, même si elle fonctionne :
 - **Les nœuds sont chez des particuliers, derrière une box.** Aucun ne peut recevoir de connexion directe. Chaque nœud ouvre donc un tunnel sortant gratuit vers Cloudflare.
 - Le domaine `racetelemetrybyfbt.com` est géré chez Cloudflare (à vérifier). Les tunnels nommés sont gratuits.
 - Le site reste une page statique sur Cloudflare Pages, gratuite.
-- Le bridge (Tauri, Rust) est déjà installé chez chaque membre. Le serveur est déjà une bibliothèque Rust (`fbt-server`) que l'appli peut embarquer.
+- Le bridge (Tauri, Rust) est déjà installé chez chaque membre. Le serveur est déjà une bibliothèque Rust (`nmfs-server`) que l'appli peut embarquer.
 
 ## Approches envisagées
 
@@ -95,7 +95,7 @@ Les identifiants (comme le numéro d'un message de chat) sont attribués par la 
 
 | Dossier | Contenu |
 |---|---|
-| **Base** | `fbt.db` (SQLite) ; le journal du vote et ses instantanés |
+| **Base** | `nmfs.db` (SQLite) ; le journal du vote et ses instantanés |
 | **Tours** | une trace par fichier : `<séance>/<tour>.json.gz` |
 
 L'instantané qu'un nœud envoie à un nouveau nœud contient la base et les traces. **(Choix de Claude)** Les traces sont envoyées fichier par fichier, pour ne pas devoir tout tenir en mémoire.

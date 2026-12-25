@@ -10,7 +10,7 @@ pub use code::{Invite, Kind};
 use crate::log::{Level, LogSink};
 use axum::Router;
 use axum::http::HeaderValue;
-use fbt_server::guest::Door;
+use nmfs_server::guest::Door;
 use iroh::endpoint::{Connection, VarInt, default_relay_mode, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
 use proxy::Mine;

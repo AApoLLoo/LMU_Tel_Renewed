@@ -12,7 +12,7 @@ function setup(t: number, change: (s: ReturnType<typeof demoSnapshot>) => Return
     store.apply({ t: 'snapshot', ...change(demoSnapshot(t)) }, 0)
     store.setStatus('live')
   })
-  render(<MemoryRouter><DashboardShell value={{ store, team: { id: 'fbt', role: 'member' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy: () => {} }} /></MemoryRouter>)
+  render(<MemoryRouter><DashboardShell value={{ store, team: { id: 'nmfs', role: 'member' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy: () => {} }} /></MemoryRouter>)
 }
 
 test('the_flag_leads_to_the_final_summary', async () => {

@@ -1,8 +1,8 @@
-/** The team's mark, its bars rising in turn while something loads. */
+/** The logo, breathing while something loads. */
 export function Loading({ className = '' }: { className?: string }) {
   return (
-    <div role="status" className={`fbt-loading flex items-center gap-3 text-sm text-fg-2 ${className}`}>
-      <span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>
+    <div role="status" className={`loading flex items-center gap-3 text-sm text-fg-2 ${className}`}>
+      <img src="/logo.png" alt="" width={24} height={24} className="size-6" />
       Chargement…
     </div>
   )

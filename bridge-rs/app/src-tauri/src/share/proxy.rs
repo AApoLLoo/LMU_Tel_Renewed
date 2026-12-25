@@ -7,7 +7,7 @@ use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
-use fbt_server::guest::ORIGIN;
+use nmfs_server::guest::ORIGIN;
 use iroh::endpoint::Connection;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -86,8 +86,8 @@ pub fn race(way: watch::Receiver<Way>, site_dir: &Path, origin: &str) -> Router 
         inside(&mut req, &mine);
         by(way, req).await
     });
-    let app = Router::new().route("/api/{*rest}", pass.clone()).route("/ws/{*rest}", pass).fallback_service(fbt_server::site_files::files(site_dir, origin));
-    fbt_server::site_files::only_at(origin, app)
+    let app = Router::new().route("/api/{*rest}", pass.clone()).route("/ws/{*rest}", pass).fallback_service(nmfs_server::site_files::files(site_dir, origin));
+    nmfs_server::site_files::only_at(origin, app)
 }
 
 /// What is under way at a host is cut when it is no longer the host: the page asks again.
@@ -172,6 +172,6 @@ pub fn router(link: Link, mine: Mine, page: HeaderValue, site_dir: &Path, origin
         .route("/api/{*rest}", any(other))
         .route("/ws/site", get(other))
         .with_state(ctx)
-        .fallback_service(fbt_server::site_files::files(site_dir, origin));
-    fbt_server::site_files::only_at(origin, app)
+        .fallback_service(nmfs_server::site_files::files(site_dir, origin));
+    nmfs_server::site_files::only_at(origin, app)
 }

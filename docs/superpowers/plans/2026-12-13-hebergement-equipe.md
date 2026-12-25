@@ -7,7 +7,7 @@
 **But :** remplacer le serveur loué par une grappe de PC de l'équipe (au moins 3 nœuds). Ces nœuds élisent un hôte à la majorité, gardent chacun une copie complète, et basculent seuls si l'hôte tombe.
 
 **Architecture :**
-- Le serveur `fbt-server` passe sur SQLite, avec deux dossiers : la base et les tours.
+- Le serveur `nmfs-server` passe sur SQLite, avec deux dossiers : la base et les tours.
 - Toute écriture devient une `Command`, que l'algorithme Raft (`openraft`) réplique à la majorité avant de l'appliquer sur chaque nœud.
 - Les nœuds communiquent par des tunnels Cloudflare sortants. Les non-hôtes relaient les requêtes à l'hôte.
 - L'appli du bridge embarque le nœud, et un écran « Hébergement » le pilote.
@@ -48,7 +48,7 @@ Ces cinq risques ne sont couverts naturellement par aucun test de tâche. Chacun
 - Test : `bridge-rs/server/tests/cli.rs`
 
 **Interfaces :**
-- Produit `fbt-server export <fichier>`. Le fichier est en JSON Lines, une ligne par enregistrement : `{"table": "...", "row": {...}}`.
+- Produit `nmfs-server export <fichier>`. Le fichier est en JSON Lines, une ligne par enregistrement : `{"table": "...", "row": {...}}`.
   - Les tables sont exportées dans cet ordre : users, teams, team_members, sessions, laps, lap_traces, strategies, chat_messages, track_outlines.
   - Les traces sortent avec `samples_gz` en base64.
 - La tâche 11 consomme ce format.
@@ -58,9 +58,9 @@ Ces cinq risques ne sont couverts naturellement par aucun test de tâche. Chacun
   - lance l'export ;
   - vérifie l'ordre des tables et une ligne de chaque ;
   - vérifie que `samples_gz` décodé est identique à l'envoi.
-- [ ] **Étape 2 :** `cargo test -p fbt-server --test cli export` → ÉCHEC, car la commande n'existe pas.
+- [ ] **Étape 2 :** `cargo test -p nmfs-server --test cli export` → ÉCHEC, car la commande n'existe pas.
 - [ ] **Étape 3 : implémenter `export(db: &PgPool, out: &Path) -> anyhow::Result<u64>`**, qui renvoie le nombre de lignes. Lire table par table et écrire au fil de l'eau, sans tout charger en mémoire.
-- [ ] **Étape 4 :** le même test → RÉUSSITE. Puis `cargo test -p fbt-server` → tout passe.
+- [ ] **Étape 4 :** le même test → RÉUSSITE. Puis `cargo test -p nmfs-server` → tout passe.
 - [ ] **Étape 5 :** commit « Server: export of every table to JSON Lines, to leave the rented server ».
 
 ### Tâche 2 : le serveur sur SQLite, avec deux dossiers
@@ -75,22 +75,22 @@ Ces cinq risques ne sont couverts naturellement par aucun test de tâche. Chacun
 - Tests : `server/tests/common/mod.rs`, qui crée des dossiers temporaires au lieu d'un Postgres embarqué, et tous les tests existants.
 
 **Interfaces :**
-- Configuration : `FBT_DB_DIR` et `FBT_TRACES_DIR` remplacent `DATABASE_URL`. `Config { db_dir: PathBuf, traces_dir: PathBuf, .. }`.
+- Configuration : `NMFS_DB_DIR` et `NMFS_TRACES_DIR` remplacent `DATABASE_URL`. `Config { db_dir: PathBuf, traces_dir: PathBuf, .. }`.
 - `traces::write(dir: &Path, session: &str, lap: i32, gz: &[u8]) -> io::Result<()>` écrit dans un fichier temporaire, puis le renomme.
 - `traces::read(dir, session, lap) -> io::Result<Option<Vec<u8>>>`.
 - `traces::remove_before(dir, cutoff_ms) -> io::Result<u64>`.
 - La colonne `lap_traces.has_samples` (booléen) remplace le test `samples_gz IS NOT NULL`.
 
-- [ ] **Étape 1 : réécrire le test de `health`.** La liste des tables est inchangée, plus le fichier `fbt.db` présent dans `FBT_DB_DIR`. Ajouter les tests :
+- [ ] **Étape 1 : réécrire le test de `health`.** La liste des tables est inchangée, plus le fichier `nmfs.db` présent dans `NMFS_DB_DIR`. Ajouter les tests :
   - `trace_files_written_under_traces_dir` : après l'envoi d'un tour, `<traces>/<séance>/<tour>.json.gz` existe ;
   - `retention_removes_trace_files_keeps_summary`.
-- [ ] **Étape 2 :** `cargo test -p fbt-server` → ÉCHEC (compilation).
+- [ ] **Étape 2 :** `cargo test -p nmfs-server` → ÉCHEC (compilation).
 - [ ] **Étape 3 : porter les requêtes.**
   - `now()` devient une heure en ms passée en paramètre.
   - `to_timestamp` et `extract(epoch)` disparaissent.
   - `FOR UPDATE` est retiré : SQLite sérialise les écritures.
   - `lower()` et `ON CONFLICT ... DO UPDATE ... WHERE` restent.
-- [ ] **Étape 4 :** `cargo test -p fbt-server` → tous les tests existants et les nouveaux passent.
+- [ ] **Étape 4 :** `cargo test -p nmfs-server` → tous les tests existants et les nouveaux passent.
 - [ ] **Étape 5 :** commit « Server: SQLite in a chosen folder, lap traces as files in another ».
 
 ### Tâche 3 : toute écriture devient une commande
@@ -136,9 +136,9 @@ pub struct LocalStore { db: SqlitePool, traces: PathBuf } // applique directemen
   - `same_commands_give_identical_dumps` : 30 commandes variées appliquées à deux bases neuves donnent deux `dump` identiques.
   - `edit_strategy_conflict_decided_in_apply`.
   - `store_trace_keeps_fastest_outline` : reprend le test du tracé de `laps.rs`.
-- [ ] **Étape 2 :** `cargo test -p fbt-server --test store` → ÉCHEC.
+- [ ] **Étape 2 :** `cargo test -p nmfs-server --test store` → ÉCHEC.
 - [ ] **Étape 3 : implémenter `apply`, `dump` et `LocalStore`.** Remplacer chaque écriture directe par `state.store.write(cmd)`. Le hachage argon2 et la compression gzip ont lieu **avant** la commande.
-- [ ] **Étape 4 :** `cargo test -p fbt-server` → tout passe, y compris les tests HTTP et WS existants.
+- [ ] **Étape 4 :** `cargo test -p nmfs-server` → tout passe, y compris les tests HTTP et WS existants.
 - [ ] **Étape 5 :** commit « Server: every write is a command applied the same way on any node ».
 
 ### Tâche 4 : le vote à la majorité (Raft) entre nœuds
@@ -166,9 +166,9 @@ pub struct LocalStore { db: SqlitePool, traces: PathBuf } // applique directemen
   - `minority_cannot_write` : avec 2 nœuds sur 3 arrêtés, l'écriture renvoie `NoQuorum` en moins de 5 s ;
   - `bad_cluster_key_401` ;
   - `dumps_identical_after_failovers` (point à surveiller 3) : 3 bascules successives, avec des écritures entre chacune, puis `dump` égal sur les 3 nœuds.
-- [ ] **Étape 2 :** `cargo test -p fbt-server --test cluster` → ÉCHEC.
+- [ ] **Étape 2 :** `cargo test -p nmfs-server --test cluster` → ÉCHEC.
 - [ ] **Étape 3 : implémenter les adaptateurs openraft.** Un journal persistant, avec `fsync` avant de répondre au vote. Un état appliqué, avec `apply` de la tâche 3. Un réseau HTTP.
-- [ ] **Étape 4 :** les tests de `cluster` passent 5 fois de suite. Lancer `cargo test -p fbt-server --test cluster -- --test-threads=1` en boucle, pour repérer les tests instables.
+- [ ] **Étape 4 :** les tests de `cluster` passent 5 fois de suite. Lancer `cargo test -p nmfs-server --test cluster -- --test-threads=1` en boucle, pour repérer les tests instables.
 - [ ] **Étape 5 :** commit « Server: nodes elect a host by majority and replicate every command ».
 
 ### Tâche 5 : tout passe par l'hôte (relais et disponibilité)
@@ -191,7 +191,7 @@ pub struct LocalStore { db: SqlitePool, traces: PathBuf } // applique directemen
   - `partitioned_leader_cannot_ack` (point à surveiller 1) : on coupe le réseau de l'hôte vers les autres nœuds, on lui envoie une trace directement, et on vérifie qu'il ne renvoie jamais 201 et qu'il finit par répondre 503.
 - [ ] **Étape 2 :** ÉCHEC.
 - [ ] **Étape 3 : implémenter.**
-- [ ] **Étape 4 :** `cargo test -p fbt-server` → tout passe.
+- [ ] **Étape 4 :** `cargo test -p nmfs-server` → tout passe.
 - [ ] **Étape 5 :** commit « Server: any node serves the team by relaying to the elected host ».
 
 ### Tâche 6 : accusé de réception des tours en direct
@@ -289,7 +289,7 @@ pub struct LocalStore { db: SqlitePool, traces: PathBuf } // applique directemen
 ### Tâche 10 : l'écran « Hébergement » dans le bridge
 
 **Fichiers :**
-- Modifier `bridge-rs/app/src-tauri/Cargo.toml` : ajouter `fbt-server` et `tauri-plugin-dialog`.
+- Modifier `bridge-rs/app/src-tauri/Cargo.toml` : ajouter `nmfs-server` et `tauri-plugin-dialog`.
 - Créer `app/src-tauri/src/hosting.rs`.
 - Modifier `commands.rs` et `config.rs` : `HostingConfig { enabled, node_id, db_dir, traces_dir, join_code }`, persistée.
 - Créer `app/ui/src/screens/Hosting.tsx`, et l'ajouter à la navigation.
@@ -323,7 +323,7 @@ L'écran suit le croquis de la spec. Le bouton « Changer… » ouvre le sélect
 ### Tâche 11 : importer les données du serveur loué
 
 **Fichiers :**
-- Modifier `server/src/cli.rs` (`fbt-server import <fichier>`) et `hosting.rs` (option « Créer la grappe à partir d'un export »).
+- Modifier `server/src/cli.rs` (`nmfs-server import <fichier>`) et `hosting.rs` (option « Créer la grappe à partir d'un export »).
 - Test : `server/tests/cli.rs`.
 
 **Interfaces :**

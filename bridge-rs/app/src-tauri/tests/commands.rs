@@ -1,6 +1,6 @@
-use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
-use fbt_bridge_lib::commands::{Core, export_ui_bindings};
-use fbt_bridge_lib::config::{Config, DEFAULT_SITE_URL, Mode};
+use nmfs_bridge_lib::auth_store::{MemoryStore, TokenStore};
+use nmfs_bridge_lib::commands::{Core, export_ui_bindings};
+use nmfs_bridge_lib::config::{Config, DEFAULT_SITE_URL, Mode};
 use std::sync::Arc;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -64,7 +64,7 @@ async fn teams_then_choose_gives_engine_params() {
     Mock::given(method("GET"))
         .and(path("/api/my-lineups"))
         .and(header("authorization", "Bearer jwt"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "fbt", "myRole": "pilote"}])))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id": "nmfs", "myRole": "pilote"}])))
         .mount(&server)
         .await;
     let (mut core, tokens, dir) = core_with(&server).await;
@@ -74,15 +74,15 @@ async fn teams_then_choose_gives_engine_params() {
     assert_eq!(teams[0].my_role, "pilote");
     assert!(core.engine_params().is_none(), "no team yet");
 
-    core.choose_team("fbt".into(), "FBT 24h".into()).unwrap();
+    core.choose_team("nmfs".into(), "NMFS 24h".into()).unwrap();
     let boot = core.boot_state();
-    assert_eq!(boot.team, Some(("fbt".into(), "FBT 24h".into())));
+    assert_eq!(boot.team, Some(("nmfs".into(), "NMFS 24h".into())));
     let p = core.engine_params().unwrap();
     assert_eq!(p.token, "jwt");
     assert!(p.laps_dir.starts_with(dir.path()));
 
     let (reloaded, _) = Config::load(dir.path());
-    assert_eq!(reloaded.team_id.as_deref(), Some("fbt"));
+    assert_eq!(reloaded.team_id.as_deref(), Some("nmfs"));
 
     core.logout();
     assert!(core.engine_params().is_none());
@@ -108,14 +108,14 @@ fn site_opens_on_the_team_with_the_same_token() {
     Config { mode: Mode::Online, ..Config::default() }.save(dir.path()).unwrap();
     let tokens = Arc::new(MemoryStore::default());
     let (mut core, _) = Core::load(dir.path().to_path_buf(), tokens.clone(), Arc::new(MemoryStore::default()));
-    core.choose_team("fbt".into(), "FBT".into()).unwrap();
+    core.choose_team("nmfs".into(), "NMFS".into()).unwrap();
     let start = |c: &Core| {
         let (url, token) = c.site_session().unwrap();
         (url.path().to_string(), token)
     };
     assert_eq!(start(&core), ("/".into(), None));
     tokens.set("jwt").unwrap();
-    assert_eq!(start(&core), ("/equipe/fbt".into(), Some("jwt".into())));
+    assert_eq!(start(&core), ("/equipe/nmfs".into(), Some("jwt".into())));
 }
 
 /// config.json can be edited by hand: a bad address must not stop the app.
@@ -142,7 +142,7 @@ fn ui_bindings_are_up_to_date() {
         let entry = entry.unwrap();
         let fresh = std::fs::read_to_string(entry.path()).unwrap().replace("\r\n", "\n");
         let old = std::fs::read_to_string(ui_bindings_dir().join(entry.file_name())).unwrap_or_default().replace("\r\n", "\n");
-        assert_eq!(old, fresh, "{:?} is stale: run `cargo test -p fbt-bridge --test commands -- --ignored export_bindings`", entry.file_name());
+        assert_eq!(old, fresh, "{:?} is stale: run `cargo test -p nmfs-bridge --test commands -- --ignored export_bindings`", entry.file_name());
     }
 }
 
@@ -152,8 +152,8 @@ fn ui_bindings_dir() -> std::path::PathBuf {
 
 #[test]
 fn update_blocked_while_driving() {
-    use fbt_bridge_lib::commands::can_install_update;
-    use fbt_bridge_lib::engine::UiState;
+    use nmfs_bridge_lib::commands::can_install_update;
+    use nmfs_bridge_lib::engine::UiState;
     use protocol::DriverState;
     let with = |state| {
         let mut s = UiState::default();

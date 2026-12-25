@@ -18,7 +18,7 @@ function renderShell() {
   const store = createLiveStore()
   const value: DashboardValue = {
     store,
-    team: { id: 'fbt', role: 'member' },
+    team: { id: 'nmfs', role: 'member' },
     members: ['max', 'lea'],
     editStrategy: () => {},
   }
@@ -64,7 +64,7 @@ test('a_friend_s_session_is_only_read', async () => {
   store.apply({ t: 'snapshot', ...snap, strategy: { version: 2, plan: {}, edited_by: null } }, 0)
   const editStrategy = vi.fn()
   const value: DashboardValue = { store, team: { id: 'seul', role: 'member' }, members: DEMO_MEMBERS.map((m) => m.username), editStrategy }
-  localStorage.setItem('fbt.prefs', JSON.stringify({ tab: 'stints' }))
+  localStorage.setItem('nmfs.prefs', JSON.stringify({ tab: 'stints' }))
   // At home, the plan of the running stint is written down.
   const mine = render(<MemoryRouter><DashboardShell value={value} /></MemoryRouter>)
   await screen.findByRole('tab', { name: 'Stratégie', selected: true })

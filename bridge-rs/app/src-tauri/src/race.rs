@@ -249,7 +249,7 @@ mod tests {
     use protocol::{DriverState, Field, FieldVehicle};
 
     fn tracker() -> RaceTracker {
-        RaceTracker::new("fbt-24h".into())
+        RaceTracker::new("nmfs-24h".into())
     }
 
     #[test]
@@ -258,7 +258,7 @@ mod tests {
         b.session(10, false).lap(1).set_info(|i| i.mCurrentET = 120.0);
         let ev = tracker().update(&b.snapshot(), 1_765_400_000);
         let s = ev.session_started.unwrap();
-        assert_eq!(s.session_id, "fbt-24h_RACE_1765400000");
+        assert_eq!(s.session_id, "nmfs-24h_RACE_1765400000");
         assert_eq!(s.elapsed_s, Some(120.0));
         assert!(ev.lap_completed.is_none());
     }
@@ -521,7 +521,7 @@ mod tests {
         let mut b = SnapBuilder::new();
         b.session(1, false).lap(0).fuel(86.0).set_info(|i| i.mAvgPathWetness = 0.02);
         b.set_scoring(0, |v| {
-            v.mVehicleName.iter_mut().zip(name("FBT #59")).for_each(|(a, c)| *a = c);
+            v.mVehicleName.iter_mut().zip(name("NMFS #59")).for_each(|(a, c)| *a = c);
             v.mVehicleClass.iter_mut().zip(name("GT3")).for_each(|(a, c)| *a = c);
         });
         b.set_telem(0, |v| {
@@ -540,7 +540,7 @@ mod tests {
             Some(RunStarted {
                 session_id: id,
                 first_lap: 0,
-                vehicle: "FBT #59".into(),
+                vehicle: "NMFS #59".into(),
                 class: "GT3".into(),
                 compound: Some("Medium".into()),
                 fuel_l: Some(85.9),

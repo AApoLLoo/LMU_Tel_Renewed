@@ -1,5 +1,5 @@
-use fbt_bridge_lib::link::{LinkStatus, spawn_link, ws_url};
-use fbt_bridge_lib::log::LogSink;
+use nmfs_bridge_lib::link::{LinkStatus, spawn_link, ws_url};
+use nmfs_bridge_lib::log::LogSink;
 use futures_util::{SinkExt, StreamExt};
 use protocol::*;
 use std::time::Duration;
@@ -29,7 +29,7 @@ async fn fake_server() -> (String, mpsc::UnboundedReceiver<Ws>) {
 }
 
 fn hello() -> Hello {
-    Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "test".into(), team_id: "fbt".into(), token: "jwt".into() }
+    Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "test".into(), team_id: "nmfs".into(), token: "jwt".into() }
 }
 
 async fn next_msg(ws: &mut Ws) -> BridgeMessage {
@@ -112,9 +112,9 @@ async fn presence_only_when_not_active() {
 async fn runs_are_sent_again_with_the_laps() {
     let (url, mut conns) = fake_server().await;
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
-    let started = BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_TEST_1".into(), kind: SessionKind::Test, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None });
-    let run = |first_lap, fuel| BridgeMessage::RunStarted(RunStarted { session_id: "fbt_TEST_1".into(), first_lap, fuel_l: Some(fuel), ..RunStarted::default() });
-    let lap = BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_TEST_1".into(), lap: 1, lap_time: Some(138.4), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None });
+    let started = BridgeMessage::SessionStarted(SessionStarted { session_id: "nmfs_TEST_1".into(), kind: SessionKind::Test, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None });
+    let run = |first_lap, fuel| BridgeMessage::RunStarted(RunStarted { session_id: "nmfs_TEST_1".into(), first_lap, fuel_l: Some(fuel), ..RunStarted::default() });
+    let lap = BridgeMessage::LapCompleted(LapCompleted { session_id: "nmfs_TEST_1".into(), lap: 1, lap_time: Some(138.4), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None });
     let mut ws = conns.recv().await.unwrap();
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
     for m in [started, presence(), run(0, 50.0), lap.clone(), run(2, 40.0), run(2, 20.0)] {
@@ -190,7 +190,7 @@ async fn session_start_sent_on_every_connection_with_fresh_elapsed_time() {
     let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
     let url = format!("ws://127.0.0.1:{port}/ws/bridge");
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
-    let started = SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: Some(100.0) };
+    let started = SessionStarted { session_id: "nmfs_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: Some(100.0) };
     let sent_at = std::time::Instant::now();
     // Emitted before the first connection: survives the stale-message purge.
     link.tx.try_send(BridgeMessage::SessionStarted(started.clone())).unwrap();
@@ -220,8 +220,8 @@ async fn laps_completed_while_offline_sent_after_first_presence() {
     let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
     let url = format!("ws://127.0.0.1:{port}/ws/bridge");
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
-    let started = SessionStarted { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None };
-    let lap = LapCompleted { session_id: "fbt_RACE_1".into(), lap: 3, lap_time: Some(211.4), fuel_used: Some(3.1), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None };
+    let started = SessionStarted { session_id: "nmfs_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None };
+    let lap = LapCompleted { session_id: "nmfs_RACE_1".into(), lap: 3, lap_time: Some(211.4), fuel_used: Some(3.1), ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None };
     link.tx.try_send(BridgeMessage::SessionStarted(started)).unwrap();
     link.tx.try_send(BridgeMessage::LapCompleted(lap.clone())).unwrap();
     link.tx.try_send(car()).unwrap();
@@ -242,10 +242,10 @@ async fn a_lap_during_the_takeover_is_kept() {
     let (url, mut conns) = fake_server().await;
     let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
     let started = |id: &str| BridgeMessage::SessionStarted(SessionStarted { session_id: id.into(), kind: SessionKind::Race, track: "Le Mans".into(), driver_name: "Max".into(), elapsed_s: None });
-    let lap = |n| BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_RACE_1".into(), lap: n, lap_time: Some(211.4), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None });
+    let lap = |n| BridgeMessage::LapCompleted(LapCompleted { session_id: "nmfs_RACE_1".into(), lap: n, lap_time: Some(211.4), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None });
     let mut ws = conns.recv().await.unwrap();
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
-    for m in [started("fbt_RACE_1"), presence(), lap(1), lap(2)] {
+    for m in [started("nmfs_RACE_1"), presence(), lap(1), lap(2)] {
         link.tx.try_send(m.clone()).unwrap();
         assert_eq!(next_msg(&mut ws).await, m);
     }
@@ -258,7 +258,7 @@ async fn a_lap_during_the_takeover_is_kept() {
         assert_eq!(next_msg(&mut ws).await, m);
     }
     // Once is enough on a connection, and another session's laps are not this one's.
-    for m in [presence(), started("fbt_RACE_2"), presence()] {
+    for m in [presence(), started("nmfs_RACE_2"), presence()] {
         link.tx.try_send(m.clone()).unwrap();
         assert_eq!(next_msg(&mut ws).await, m);
     }

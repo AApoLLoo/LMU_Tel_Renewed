@@ -84,10 +84,10 @@ impl Config {
         };
         let hello_timeout = std::time::Duration::from_millis(hello_timeout);
         Ok(Config {
-            db_path: required("FBT_DB")?.into(),
+            db_path: required("NMFS_DB")?.into(),
             jwt_secret,
             site_origin: required("SITE_ORIGIN")?.trim_end_matches('/').to_string(),
-            site_dir: get("FBT_SITE_DIR").map(PathBuf::from),
+            site_dir: get("NMFS_SITE_DIR").map(PathBuf::from),
             listen_addr,
             proxy_mode,
             cloudflare_ranges,
@@ -103,7 +103,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn vars(extra: &[(&str, &str)]) -> HashMap<String, String> {
-        let mut m: HashMap<String, String> = [("FBT_DB", "/var/lib/fbt/fbt.db"), ("JWT_SECRET", "0123456789abcdef0123456789abcdef"), ("SITE_ORIGIN", "https://site.fr")]
+        let mut m: HashMap<String, String> = [("NMFS_DB", "/var/lib/nmfs/nmfs.db"), ("JWT_SECRET", "0123456789abcdef0123456789abcdef"), ("SITE_ORIGIN", "https://site.fr")]
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
@@ -124,8 +124,8 @@ mod tests {
 
     #[test]
     fn missing_database_is_error() {
-        let e = load(&[("FBT_DB", "")]).unwrap_err();
-        assert!(e.to_string().contains("FBT_DB"), "{e}");
+        let e = load(&[("NMFS_DB", "")]).unwrap_err();
+        assert!(e.to_string().contains("NMFS_DB"), "{e}");
     }
 
     #[test]

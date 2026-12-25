@@ -1676,71 +1676,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
-name = "fbt-bridge"
-version = "0.1.0"
-dependencies = [
- "axum",
- "data-encoding",
- "fbt-server",
- "futures-util",
- "getrandom 0.4.4",
- "http-body-util",
- "hyper",
- "hyper-util",
- "iroh",
- "keyring",
- "lmu-reader",
- "protocol",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite 0.28.0",
- "tower",
- "tracing",
- "tracing-subscriber",
- "ts-rs",
- "winreg",
- "wiremock",
-]
-
-[[package]]
-name = "fbt-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "argon2",
- "axum",
- "clap",
- "flate2",
- "futures-util",
- "getrandom 0.4.4",
- "ipnet",
- "jsonwebtoken",
- "openraft",
- "postcard",
- "protocol",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite 0.28.0",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3824,6 +3759,72 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+]
+
+[[package]]
+name = "nmfs-bridge"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "data-encoding",
+ "futures-util",
+ "getrandom 0.4.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iroh",
+ "keyring",
+ "lmu-reader",
+ "nmfs-server",
+ "protocol",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite 0.28.0",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "ts-rs",
+ "winreg",
+ "wiremock",
+]
+
+[[package]]
+name = "nmfs-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "axum",
+ "clap",
+ "flate2",
+ "futures-util",
+ "getrandom 0.4.4",
+ "ipnet",
+ "jsonwebtoken",
+ "openraft",
+ "postcard",
+ "protocol",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite 0.28.0",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

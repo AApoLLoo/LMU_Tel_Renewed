@@ -6,13 +6,13 @@ import App from "./App";
 
 const online: BootState = {
   logged_in: true,
-  team: ["fbt", "FBT 24h"],
-  config: { mode: "online", team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
+  team: ["nmfs", "NMFS 24h"],
+  config: { mode: "online", team_id: "nmfs", team_label: "NMFS 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
   solo: { kind: "off" },
   version: "0.1.0",
 };
 const solo: BootState = { ...online, team: ["seul", "Seul"], config: { ...online.config, mode: "solo" }, solo: { kind: "ready" } };
-const failed: BootState = { ...solo, logged_in: false, team: null, solo: { kind: "failed", message: "Impossible d'ouvrir tes données sur ce PC : fbt.db" } };
+const failed: BootState = { ...solo, logged_in: false, team: null, solo: { kind: "failed", message: "Impossible d'ouvrir tes données sur ce PC : nmfs.db" } };
 
 let boot: BootState;
 beforeEach(() => {
@@ -37,7 +37,7 @@ it("opens_and_folds_the_column", async () => {
   await screen.findByRole("button", { name: "Bridge" });
   await click("Bridge");
   expect(lastPanel()).toEqual({ open: true });
-  expect(screen.getByText(/FBT 24h/)).toBeTruthy();
+  expect(screen.getByText(/NMFS 24h/)).toBeTruthy();
   await click("Replier");
   expect(lastPanel()).toEqual({ open: false });
 });
@@ -139,7 +139,7 @@ it("goes back to the login screen when the session expires", async () => {
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });
   await click("Bridge");
-  expect(await screen.findByText(/FBT 24h/)).toBeTruthy();
+  expect(await screen.findByText(/NMFS 24h/)).toBeTruthy();
   boot = { ...online, logged_in: false };
   await act(async () => emit("auth-expired", null));
   expect(await screen.findByRole("button", { name: "Se connecter" })).toBeTruthy();

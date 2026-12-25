@@ -1,14 +1,14 @@
 [package]
-name = "fbt-server"
+name = "nmfs-server"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [lib]
-name = "fbt_server"
+name = "nmfs_server"
 
 [[bin]]
-name = "fbt-server"
+name = "nmfs-server"
 path = "src/main.rs"
 
 [dependencies]

@@ -481,7 +481,7 @@ mod tests {
     impl StoreBuilder<Types, Journal, Machine, TempDir> for Build {
         async fn build(&self) -> Result<(TempDir, Journal, Machine), StorageError<Types>> {
             let dir = tempfile::tempdir().unwrap();
-            let db = crate::db::connect(&dir.path().join("fbt.db")).await.unwrap();
+            let db = crate::db::connect(&dir.path().join("nmfs.db")).await.unwrap();
             let journal = Journal::open(&dir.path().join("journal.db")).await.unwrap();
             Ok((dir, journal, Machine::new(db)))
         }

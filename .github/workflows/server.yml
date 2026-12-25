@@ -22,7 +22,7 @@ defaults:
   run:
     working-directory: bridge-rs
 
-# Only fbt-server and protocol are built: lmu-reader and the app need the LMU header, absent here.
+# Only nmfs-server and protocol are built: lmu-reader and the app need the LMU header, absent here.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -32,7 +32,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bridge-rs
-      - run: cargo test -p fbt-server -p protocol
+      - run: cargo test -p nmfs-server -p protocol
 
   build:
     runs-on: ubuntu-latest
@@ -46,10 +46,10 @@ jobs:
         with:
           workspaces: bridge-rs
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build -p fbt-server --release --target x86_64-unknown-linux-musl
+      - run: cargo build -p nmfs-server --release --target x86_64-unknown-linux-musl
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
       - uses: actions/upload-artifact@v4
         with:
-          name: fbt-server
-          path: bridge-rs/target/x86_64-unknown-linux-musl/release/fbt-server
+          name: nmfs-server
+          path: bridge-rs/target/x86_64-unknown-linux-musl/release/nmfs-server

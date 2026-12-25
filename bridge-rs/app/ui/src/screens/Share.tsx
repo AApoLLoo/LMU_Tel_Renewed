@@ -168,7 +168,7 @@ export default function Share({ info, name: known, onChanged }: Props) {
 function Check({ label, help, on, onToggle }: { label: string; help: string; on: boolean; onToggle: () => void }) {
   return (
     <label className="flex min-h-[52px] cursor-pointer items-center gap-3 px-4">
-      <input type="checkbox" className="h-4 w-4 accent-fbt" checked={on} onChange={onToggle} />
+      <input type="checkbox" className="h-4 w-4 accent-us" checked={on} onChange={onToggle} />
       <span className="min-w-0">
         <span className="block truncate">{label}</span>
         <span className="block text-xs text-fg-3">{help}</span>

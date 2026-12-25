@@ -19,7 +19,7 @@
 
 - Fenêtre 1280 × 800, minimum 900 × 600. Bandeau 48 px, colonne 420 px.
 - Défauts : `server_url` = `http://127.0.0.1:8080`, `site_url` = `http://127.0.0.1:4173`.
-- `productName` « FBT Bridge » et identifiant `com.fbt.bridge` inchangés. Le code de `site/` ne change pas.
+- `productName` « NMFS » et identifiant `com.nmfs.bridge` inchangés. Le code de `site/` ne change pas.
 - Seule la page `bridge` a des droits Tauri.
 - `add_child` se bloque dans une commande synchrone ou un gestionnaire d'événement sous Windows : ne l'appeler que depuis `setup`, une commande `async` ou une tâche.
 - Textes en français. Commits sur la branche `appli-bureau`, avec des chemins explicites (l'arbre contient des changements sans rapport). Messages « Bridge: … », terminés par `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
@@ -71,15 +71,15 @@ fn layout_bar_and_column() {
 #[test]
 fn site_start_encodes_team() {
     let s = Url::parse("http://127.0.0.1:4173").unwrap();
-    assert_eq!(site_start(&s, true, Some("FBT 24h/é")).as_str(), "http://127.0.0.1:4173/equipe/FBT%2024h%2F%C3%A9");
+    assert_eq!(site_start(&s, true, Some("NMFS 24h/é")).as_str(), "http://127.0.0.1:4173/equipe/NMFS%2024h%2F%C3%A9");
     assert_eq!(site_start(&s, true, None).path(), "/equipes");
-    assert_eq!(site_start(&s, false, Some("fbt")).path(), "/");
+    assert_eq!(site_start(&s, false, Some("nmfs")).path(), "/");
 }
 #[test]
 fn other_origins_are_not_the_site() {
     let s = Url::parse("http://127.0.0.1:4173").unwrap();
     let is = |u: &str| same_site(&s, &Url::parse(u).unwrap());
-    assert!(is("http://127.0.0.1:4173/equipe/fbt"));
+    assert!(is("http://127.0.0.1:4173/equipe/nmfs"));
     assert!(!is("http://127.0.0.1:41730/") && !is("http://127.0.0.1.evil.fr:4173/") && !is("https://127.0.0.1:4173/"));
 }
 #[test]
@@ -87,12 +87,12 @@ fn session_script_quotes_the_token() {
     let s = Url::parse("http://127.0.0.1:4173").unwrap();
     let js = session_script(&s, Some("a\"b"));
     assert!(js.contains(r#"location.origin==="http://127.0.0.1:4173""#));
-    assert!(js.contains(r#"localStorage.setItem("fbt.token","a\"b")"#));
+    assert!(js.contains(r#"localStorage.setItem("nmfs.token","a\"b")"#));
 }
 #[test]
 fn session_script_without_token_clears_it() {
     let s = Url::parse("http://127.0.0.1:4173").unwrap();
-    assert!(session_script(&s, None).contains(r#"localStorage.removeItem("fbt.token")"#));
+    assert!(session_script(&s, None).contains(r#"localStorage.removeItem("nmfs.token")"#));
 }
 ```
 `tests/commands.rs` : adapter les appels existants à `set_options`, puis ajouter à `set_options_rejects_bad_url` :
@@ -103,9 +103,9 @@ assert_eq!(core.boot_state().config.site_url, "http://127.0.0.1:4173");
 ```
 `config.rs` : `missing_file_gives_defaults` vérifie aussi `site_url`. Nouveau test `old_config_keeps_its_server` : un fichier `{"server_url":"https://a"}` donne `server_url == "https://a"` et `site_url == DEFAULT_SITE_URL`.
 
-- [ ] **Étape 2 :** `cargo test -p fbt-bridge` → échec de compilation (`shell` inconnu).
-- [ ] **Étape 3 : implémenter.** `session_script` n'agit qu'une fois par page créée, avec un drapeau `sessionStorage` « fbt.session », pour ne pas annuler une connexion faite sur le site. Les chaînes passent par `serde_json::to_string`. L'erreur d'adresse nomme le champ : « Adresse du serveur invalide (attendu : https://…) » ou « Adresse du site invalide (attendu : https://…) ». `Core::site_session` relit `site_url` et retombe sur `DEFAULT_SITE_URL` si le fichier contient une adresse illisible.
-- [ ] **Étape 4 :** `cargo test -p fbt-bridge --test commands -- --ignored export_bindings`, puis `cargo test -p fbt-bridge` → tout passe.
+- [ ] **Étape 2 :** `cargo test -p nmfs-bridge` → échec de compilation (`shell` inconnu).
+- [ ] **Étape 3 : implémenter.** `session_script` n'agit qu'une fois par page créée, avec un drapeau `sessionStorage` « nmfs.session », pour ne pas annuler une connexion faite sur le site. Les chaînes passent par `serde_json::to_string`. L'erreur d'adresse nomme le champ : « Adresse du serveur invalide (attendu : https://…) » ou « Adresse du site invalide (attendu : https://…) ». `Core::site_session` relit `site_url` et retombe sur `DEFAULT_SITE_URL` si le fichier contient une adresse illisible.
+- [ ] **Étape 4 :** `cargo test -p nmfs-bridge --test commands -- --ignored export_bindings`, puis `cargo test -p nmfs-bridge` → tout passe.
 - [ ] **Étape 5 :** commit « Bridge: site address setting, and the layout and session logic for the desktop window ».
 
 ### Tâche 2 : la fenêtre à deux pages
@@ -127,7 +127,7 @@ pub fn open_site(app: &AppHandle, core: &Core)                 // ferme la page 
 - [ ] **Étape 1 :** `build_window`, et `show_main` avec `get_window("main")`. L'événement `Resized` rappelle `apply_layout`.
 - [ ] **Étape 2 :** `open_site`. `on_navigation` n'accepte que `same_site`. L'appeler au démarrage, puis après `login`, `logout`, `choose_team`, et aux deux endroits qui émettent `auth-expired`. Dans `set_options`, l'appeler seulement si `site_url` a changé.
 - [ ] **Étape 3 :** déclarer `set_panel` et `reload_site` dans `generate_handler!`.
-- [ ] **Étape 4 :** `cargo test -p fbt-bridge` passe et `cargo build -p fbt-bridge` compile sans avertissement.
+- [ ] **Étape 4 :** `cargo test -p nmfs-bridge` passe et `cargo build -p nmfs-bridge` compile sans avertissement.
 - [ ] **Étape 5 :** commit « Bridge: one window holds the bridge and the site, signed in once ».
 
 ### Tâche 3 : le bandeau et la colonne
@@ -159,7 +159,7 @@ Bar({ state, update, onInstall, onOpen }: { state: UiState; update: { version: s
 
 **Fichiers :** `bridge-rs/README.md` (section « Tout en local » et liste des outils)
 
-- [ ] **Étape 1 :** documenter les commandes : base locale, `fbt-server` avec `SITE_ORIGIN=http://127.0.0.1:4173`, `npm run build` puis `npx vite preview --host 127.0.0.1 --port 4173` dans `site/`, et l'appli.
+- [ ] **Étape 1 :** documenter les commandes : base locale, `nmfs-server` avec `SITE_ORIGIN=http://127.0.0.1:4173`, `npm run build` puis `npx vite preview --host 127.0.0.1 --port 4173` dans `site/`, et l'appli.
 - [ ] **Étape 2 :** lancer le tout, puis vérifier avec une capture d'écran à chaque point :
   - une seule connexion dans le bridge ouvre `/equipe/<id>` déjà connecté, avec le direct ;
   - redimensionner, replier, ouvrir ;

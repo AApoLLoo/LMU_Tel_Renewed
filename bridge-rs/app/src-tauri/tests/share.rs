@@ -1,10 +1,10 @@
 //! Friends' PCs linked two by two, without a rendezvous: here every address is this PC's.
 
 use axum::Router;
-use fbt_bridge_lib::log::LogSink;
-use fbt_bridge_lib::share::{Invite, Kind, LinkState, Share, ShareConfig, ShareState};
-use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
-use fbt_server::guest::Since;
+use nmfs_bridge_lib::log::LogSink;
+use nmfs_bridge_lib::share::{Invite, Kind, LinkState, Share, ShareConfig, ShareState};
+use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
+use nmfs_server::guest::Since;
 use protocol::{LapSample, LapUpload};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -22,7 +22,7 @@ struct Pc {
 async fn solo(dir: &Path) -> Embedded {
     std::fs::create_dir_all(dir.join("site")).unwrap();
     std::fs::write(dir.join("site/index.html"), "<p>le site</p>").unwrap();
-    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
+    start(EmbeddedConfig { db_path: dir.join("nmfs.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
 }
 
 /// `name`'s app, with one lap recorded in `LAST` on both PCs: same session name, other data.

@@ -1,7 +1,7 @@
 import { SITE_PROTOCOL_VERSION, type SiteEvent, type SiteRequest } from './protocol'
 
 test('site_event_types_compile', () => {
-  const hello: SiteRequest = { t: 'hello', protocol_version: SITE_PROTOCOL_VERSION, token: 'x', team_id: 'fbt' }
+  const hello: SiteRequest = { t: 'hello', protocol_version: SITE_PROTOCOL_VERSION, token: 'x', team_id: 'nmfs' }
   const events: SiteEvent[] = [
     { t: 'welcome', role: 'leader' },
     { t: 'active_driver', name: null },

@@ -159,7 +159,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     fn lap(n: u32) -> LapUpload {
-        LapUpload { session_id: "fbt_RACE_1".into(), lap: n, driver_name: "Max".into(), lap_time: None, invalidated: false, avg_speed_kmh: 0.0, samples: vec![] }
+        LapUpload { session_id: "nmfs_RACE_1".into(), lap: n, driver_name: "Max".into(), lap_time: None, invalidated: false, avg_speed_kmh: 0.0, samples: vec![] }
     }
 
     #[test]
@@ -199,7 +199,7 @@ mod tests {
     fn one_failed_write_does_not_stop_the_next() {
         let dir = tempfile::tempdir().unwrap();
         let mut q = LapQueue::open(dir.path().to_path_buf(), 1 << 30);
-        std::fs::create_dir(dir.path().join("fbt_RACE_1_00001.tmp")).unwrap();
+        std::fs::create_dir(dir.path().join("nmfs_RACE_1_00001.tmp")).unwrap();
         assert!(q.push(&lap(1)).is_err());
         q.push(&lap(2)).unwrap();
         assert_eq!(q.pending().len(), 1);

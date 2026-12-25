@@ -1,6 +1,6 @@
-use fbt_bridge_lib::config::Config;
-use fbt_bridge_lib::engine::{Engine, EngineParams, GameStatus, SourceFactory, UiState};
-use fbt_bridge_lib::log::LogSink;
+use nmfs_bridge_lib::config::Config;
+use nmfs_bridge_lib::engine::{Engine, EngineParams, GameStatus, SourceFactory, UiState};
+use nmfs_bridge_lib::log::LogSink;
 use futures_util::StreamExt;
 use lmu_reader::testing::SnapBuilder;
 use lmu_reader::{FrameStatus, GameSource, ReaderError, ReplaySource, Snapshot};
@@ -29,7 +29,7 @@ fn race_frames() -> Vec<Snapshot> {
 
 fn params(server: String, laps_dir: std::path::PathBuf) -> EngineParams {
     EngineParams {
-        config: Config { team_id: Some("fbt".into()), record_laps: true, server_url: server, ..Config::default() },
+        config: Config { team_id: Some("nmfs".into()), record_laps: true, server_url: server, ..Config::default() },
         token: "jwt".into(),
         username: "Max".into(),
         laps_dir,
@@ -104,7 +104,7 @@ async fn sends_the_circuit_from_the_garage() {
     let map: Vec<_> = (0..400).map(side).map(|(x, z)| serde_json::json!({"type": 0, "x": x, "y": 0, "z": z})).chain([serde_json::json!({"type": 1, "x": 3, "y": 0, "z": 4})]).collect();
     Mock::given(method("GET")).and(path("/rest/watch/trackmap")).respond_with(ResponseTemplate::new(200).set_body_json(map)).mount(&http).await;
     Mock::given(method("POST"))
-        .and(path("/api/teams/fbt/track"))
+        .and(path("/api/teams/nmfs/track"))
         .and(header("authorization", "Bearer jwt"))
         .respond_with(ResponseTemplate::new(200))
         .expect(2)
@@ -134,7 +134,7 @@ async fn sends_the_circuit_from_the_garage() {
     tokio::time::sleep(Duration::from_millis(4200)).await;
     engine.stop();
     let sent: Vec<protocol::TrackUpload> =
-        http.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/api/teams/fbt/track").map(|r| r.body_json().unwrap()).collect();
+        http.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/api/teams/nmfs/track").map(|r| r.body_json().unwrap()).collect();
     assert_eq!(sent.iter().map(|t| t.sectors_m).collect::<Vec<_>>(), [None, Some([115.0, 125.0])]);
     let body = &sent[0];
     assert_eq!(body.pit, [[3.0, 4.0]]);
@@ -149,7 +149,7 @@ async fn sends_past_laps_and_garage_data() {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
     let game = MockServer::start().await;
-    let lap = |driver: &str, total: u32, time: f64| serde_json::json!({"carClass": "GT3", "driverName": driver, "lapTime": time, "pitting": false, "sectorTime1": 27.0, "sectorTime2": 66.0, "slotID": 0, "totalLaps": total, "vehicleName": "FBT #59"});
+    let lap = |driver: &str, total: u32, time: f64| serde_json::json!({"carClass": "GT3", "driverName": driver, "lapTime": time, "pitting": false, "sectorTime1": 27.0, "sectorTime2": 66.0, "slotID": 0, "totalLaps": total, "vehicleName": "NMFS #59"});
     let history = serde_json::json!({"0": [lap("Lea", 2, 104.0), lap("Max V", 3, 103.0), lap("Max V", 4, -1.0), lap("Max V", 5, 102.0)]});
     Mock::given(method("GET")).and(path("/rest/watch/standings/history")).respond_with(ResponseTemplate::new(200).set_body_json(history)).mount(&game).await;
     // The server says who drives: past laps are only taken from that driver.
@@ -236,8 +236,8 @@ async fn game_lost_then_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_knows_who_drives_before_the_car_moves() {
     let dir = tempfile::tempdir().unwrap();
-    let server = fbt_server::embedded::start(fbt_server::embedded::EmbeddedConfig {
-        db_path: dir.path().join("fbt.db"),
+    let server = nmfs_server::embedded::start(nmfs_server::embedded::EmbeddedConfig {
+        db_path: dir.path().join("nmfs.db"),
         site_dir: dir.path().into(),
         port: 0,
         username: "pilote".into(),
@@ -327,12 +327,12 @@ async fn ui_state_throttled() {
     assert!(s.fuel_l.is_some());
 }
 
-/// Replays a capture made in the real game (`cargo run -p lmu-reader --example capture -- captures/reel.fbtcap 120`).
-/// Run by hand: `cargo test -p fbt-bridge --test engine_replay -- --ignored replay_real_capture`.
+/// Replays a capture made in the real game (`cargo run -p lmu-reader --example capture -- captures/reel.nmfscap 120`).
+/// Run by hand: `cargo test -p nmfs-bridge --test engine_replay -- --ignored replay_real_capture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn replay_real_capture() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../captures/reel.fbtcap");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../captures/reel.nmfscap");
     if !path.exists() {
         eprintln!("{} absent: nothing to replay", path.display());
         return;

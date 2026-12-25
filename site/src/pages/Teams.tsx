@@ -69,7 +69,7 @@ export function Teams() {
     <div className="min-h-screen">
       <div className="enter mx-auto flex max-w-4xl flex-col gap-4 px-6 py-10">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="flex items-center gap-3 text-2xl font-semibold italic"><span className="fbt-mark" aria-hidden><i className="bg-[#2563eb]" /><i className="bg-fg-1" /><i className="bg-[#dc2626]" /></span>Mes équipes</h1>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold italic"><img src="/logo.png" alt="" width={32} height={32} className="size-8 shrink-0" />Mes équipes</h1>
           <div className="flex items-center gap-3 text-sm text-fg-2">
             <span>{user?.username}</span>
             <Button variant="ghost" onClick={logout}>Se déconnecter</Button>

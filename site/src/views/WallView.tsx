@@ -84,7 +84,7 @@ export default function WallView() {
     return (
       <>
         <Card title="Direct"><p className="text-fg-2">En attente des données du bridge : le plan se calcule dès qu'une voiture roule. Tu peux déjà préparer la course dans Stratégie.</p></Card>
-        {inSession && <section className="fbt-panel flex min-h-[28rem] flex-1 p-5"><TrackMap /></section>}
+        {inSession && <section className="nmfs-panel flex min-h-[28rem] flex-1 p-5"><TrackMap /></section>}
       </>
     )
   }
@@ -98,7 +98,7 @@ export default function WallView() {
         : <Calls items={calls} />}
       <div className={`enter flex flex-col gap-4 transition-opacity duration-300 ${wall.stale ? 'opacity-45' : ''}`}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
-          <section className="fbt-panel flex flex-col gap-5 p-5 xl:flex-row">
+          <section className="nmfs-panel flex flex-col gap-5 p-5 xl:flex-row">
             <div className="flex flex-col gap-4 xl:w-56 xl:shrink-0">
               <RaceBlock wall={wall} />
               <GapsCard wall={wall} />

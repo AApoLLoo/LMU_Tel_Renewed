@@ -1,4 +1,4 @@
-//! FBT team server: receives the bridges, owns each team's race state, serves the site.
+//! NMFS team server: receives the bridges, owns each team's race state, serves the site.
 
 pub mod client_ip;
 pub mod auth;

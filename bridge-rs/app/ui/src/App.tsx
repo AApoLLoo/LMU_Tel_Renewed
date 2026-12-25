@@ -138,7 +138,7 @@ export default function App() {
             {mode === "online" && boot.config.username && <span className="truncate text-fg-3">{boot.config.username}</span>}
           </>
         ) : (
-          <h1 className="text-[15px] font-semibold italic">FBT Bridge</h1>
+          <h1 className="text-[15px] font-semibold italic">NMFS</h1>
         )}
         <div className="ml-auto flex items-center gap-1">
           {update && (

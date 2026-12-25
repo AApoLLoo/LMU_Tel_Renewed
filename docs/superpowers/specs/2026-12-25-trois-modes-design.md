@@ -85,7 +85,7 @@ L'appli dépend d'un serveur en marche permanente, alors qu'elle sert surtout po
 
 ### Un seul programme
 
-L'appli embarque la bibliothèque `fbt-server`, passée à SQLite. Le mode *Serveur en ligne* utilise le même code, lancé seul sur une machine.
+L'appli embarque la bibliothèque `nmfs-server`, passée à SQLite. Le mode *Serveur en ligne* utilise le même code, lancé seul sur une machine.
 
 **Le serveur sert aussi le site (choix de Claude).** Aujourd'hui, l'adresse du serveur est figée dans le site à sa construction (`VITE_SERVER_URL`). Servi par le serveur lui-même, le site appelle l'adresse d'où il vient, et les trois modes marchent avec le même site. `VITE_SERVER_URL` reste possible pour un site hébergé à part.
 

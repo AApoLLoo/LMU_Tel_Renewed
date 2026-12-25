@@ -59,7 +59,7 @@ Replié : un bandeau de 48 px               Ouvert : une colonne de 420 px
 ### La connexion unique
 
 - Le bridge garde le jeton dans le Gestionnaire d'identification Windows, comme aujourd'hui. Le site utilise les mêmes comptes et le même type de jeton.
-- À la création de la page du site, l'appli dépose ce jeton là où le site le cherche déjà (`localStorage`, clé `fbt.token`), avant que le site démarre. Le code du site ne change pas.
+- À la création de la page du site, l'appli dépose ce jeton là où le site le cherche déjà (`localStorage`, clé `nmfs.token`), avant que le site démarre. Le code du site ne change pas.
 - Connexion, déconnexion, session expirée ou changement d'équipe : la page du site est recréée, avec le bon jeton ou sans jeton.
 - Le jeton n'est déposé que si la page vient de l'adresse du site.
 - Limite acceptée : se déconnecter depuis le site ne déconnecte pas le bridge, et le site se reconnecte au prochain rechargement. La vraie déconnexion est celle du bridge.
@@ -83,7 +83,7 @@ Replié : un bandeau de 48 px               Ouvert : une colonne de 420 px
 - `lib.rs` retrouve la fenêtre avec `get_webview_window("main")`, qui ne marche plus avec deux pages : passer à `get_window`.
 - `bridge-rs/app/ui` : bandeau, bouton pour replier, réglage du site, textes, types générés et tests.
 - `bridge-rs/README.md` : lancer l'ensemble en local.
-- Le nom « FBT Bridge » et l'identifiant `com.fbt.bridge` restent, pour ne pas casser les mises à jour.
+- Le nom « NMFS » et l'identifiant `com.nmfs.bridge` restent, pour ne pas casser les mises à jour.
 
 ## Vérification
 

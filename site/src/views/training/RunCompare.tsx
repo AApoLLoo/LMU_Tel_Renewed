@@ -67,7 +67,7 @@ export function RunCompare({ a, b }: { a: Row; b: Row }) {
   }
 
   return (
-    <section className="fbt-panel flex flex-col gap-4 p-5">
+    <section className="nmfs-panel flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p data-testid="verdict" className="max-w-prose">
           <span className={`text-lg font-semibold ${c.verdict === 'inconclusive' ? 'text-fg-1' : 'text-pos'}`}>{verdict(c, a, b)}</span>

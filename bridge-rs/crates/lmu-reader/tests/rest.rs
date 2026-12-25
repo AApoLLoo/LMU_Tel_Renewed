@@ -128,8 +128,8 @@ async fn reads_setup_tyres_contacts_and_past_laps() {
     })).await;
     serve(&server, "/rest/watch/getIncidentsList/1", serde_json::json!([{"contactWith": "Immovable", "et": 35.9, "player": "Max"}])).await;
     serve(&server, "/rest/watch/standings/history", serde_json::json!({"0": [
-        {"carClass": "GT3", "driverName": "Max", "lapTime": -1, "pitting": true, "sectorTime1": -1, "sectorTime2": -1, "slotID": 0, "totalLaps": 0, "vehicleName": "FBT #59"},
-        {"carClass": "GT3", "driverName": "Max", "lapTime": 104.78, "pitting": false, "sectorTime1": 27.0, "sectorTime2": 66.84, "slotID": 0, "totalLaps": 2, "vehicleName": "FBT #59"}]})).await;
+        {"carClass": "GT3", "driverName": "Max", "lapTime": -1, "pitting": true, "sectorTime1": -1, "sectorTime2": -1, "slotID": 0, "totalLaps": 0, "vehicleName": "NMFS #59"},
+        {"carClass": "GT3", "driverName": "Max", "lapTime": 104.78, "pitting": false, "sectorTime1": 27.0, "sectorTime2": 66.84, "slotID": 0, "totalLaps": 2, "vehicleName": "NMFS #59"}]})).await;
     let mut p = RestPoller::new(&server.uri());
     let d = p.poll(Instant::now()).await;
     let keys: Vec<_> = d.setup.iter().map(|s| (s.key.as_str(), s.value, s.min, s.max, s.text.as_str())).collect();
@@ -140,7 +140,7 @@ async fn reads_setup_tyres_contacts_and_past_laps() {
     assert_eq!((d.contacts[0].driver.as_str(), d.contacts[0].with.as_str(), d.contacts[0].at_s), ("Max", "Immovable", 35.9));
     let laps = d.lap_history.as_ref().unwrap();
     assert_eq!(laps.len(), 1, "the line of a car that has done no lap is not a lap");
-    assert_eq!((laps[0].total_laps, laps[0].lap_time, laps[0].sector2, laps[0].vehicle.as_str()), (2, 104.78, 66.84, "FBT #59"));
+    assert_eq!((laps[0].total_laps, laps[0].lap_time, laps[0].sector2, laps[0].vehicle.as_str()), (2, 104.78, 66.84, "NMFS #59"));
 }
 
 #[tokio::test]

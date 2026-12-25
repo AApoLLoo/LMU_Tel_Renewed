@@ -1,6 +1,6 @@
-use fbt_bridge_lib::api::ServerApi;
-use fbt_bridge_lib::lap_queue::{LapQueue, run_uploader};
-use fbt_bridge_lib::log::{Level, LogSink};
+use nmfs_bridge_lib::api::ServerApi;
+use nmfs_bridge_lib::lap_queue::{LapQueue, run_uploader};
+use nmfs_bridge_lib::log::{Level, LogSink};
 use protocol::LapUpload;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

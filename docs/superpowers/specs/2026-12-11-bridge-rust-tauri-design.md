@@ -1,4 +1,4 @@
-# Bridge FBT en Rust + Tauri : conception
+# Bridge NMFS en Rust + Tauri : conception
 
 Date : 11/12/2026. Statut : en attente de validation.
 
@@ -150,13 +150,13 @@ Démarrage → jeton valide ? ── non → écran Connexion
 
 **Enregistrement des tours pour l'analyse** (option activable, comme aujourd'hui) :
 - Échantillonnage comme `TelemetryRecorder` (`lap_tracking.py`) : un point tous les 2 m, tous les 0,5 m quand le volant est tourné, rien sous 5 km/h ni aux stands, mêmes canaux.
-- À la fin du tour, le fichier du tour est écrit dans `%APPDATA%\FBT Bridge\laps\` avant tout envoi, puis envoyé en `POST` HTTP avec le jeton. Le serveur traite `(session, n° de tour)` comme clé unique : un renvoi ne crée pas de doublon.
+- À la fin du tour, le fichier du tour est écrit dans `%APPDATA%\NMFS\laps\` avant tout envoi, puis envoyé en `POST` HTTP avec le jeton. Le serveur traite `(session, n° de tour)` comme clé unique : un renvoi ne crée pas de doublon.
 - Fichier supprimé quand le serveur confirme. Sinon, nouvel essai avec la même attente croissante. Plafond de la file : 500 Mo ou 7 jours ; au-delà, les plus anciens tours sont supprimés et un message l'indique dans les logs.
 
 **Compte et stockage**
 - Connexion avec `POST /api/auth/login` (pseudo + mot de passe). Seul le **jeton** est conservé, dans le Gestionnaire d'identification Windows (`keyring`). Le mot de passe n'est jamais écrit sur le disque.
 - Jeton expiré ou refusé : retour à l'écran Connexion.
-- Réglages (équipe choisie, enregistrement des tours on/off, mode debug, URL du serveur) dans `%APPDATA%\FBT Bridge\config.json`.
+- Réglages (équipe choisie, enregistrement des tours on/off, mode debug, URL du serveur) dans `%APPDATA%\NMFS\config.json`.
 
 **Mise à jour** : plugin updater de Tauri, mises à jour signées avec une clé dédiée, publiées sur les Releases GitHub du repo. Vérification au démarrage, installation sur confirmation de l'utilisateur, jamais pendant que le pilote roule.
 
@@ -173,7 +173,7 @@ Style repris du site : thème sombre, typo italique « racing », bandeau tricol
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ⚡ FBT BRIDGE        Équipe : FBT-24H   ⚙  ⎋ │
+│ ⚡ NMFS BRIDGE        Équipe : NMFS-24H   ⚙  ⎋ │
 ├──────────────────────────────────────────────┤
 │ ● Jeu      En course · Le Mans · Course      │
 │ ● Serveur  Connecté · dernier paquet 0,2 s   │

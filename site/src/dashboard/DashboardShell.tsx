@@ -73,7 +73,7 @@ function FinishBar({ onOpen }: { onOpen: () => void }) {
   const over = useLive(useDashboard().store, (s) => s.field?.session.kind === 'race' && isOver(s.field))
   if (!over) return null
   return (
-    <div className="rise mx-4 mt-4 flex items-center justify-between gap-4 overflow-hidden fbt-panel pr-4">
+    <div className="rise mx-4 mt-4 flex items-center justify-between gap-4 overflow-hidden nmfs-panel pr-4">
       <i aria-hidden className="chequer h-14 w-24 shrink-0" />
       <p className="flex-1 font-semibold italic">La course est terminée</p>
       <Button variant="primary" onClick={onOpen}>Voir le résumé</Button>

@@ -12,7 +12,7 @@ export interface Prefs {
   channels: string[]
 }
 
-const KEY = 'fbt.prefs'
+const KEY = 'nmfs.prefs'
 const TABS: TabId[] = ['wall', 'training', 'stints', 'traces', 'standings', 'analysis', 'control', 'setup', 'recap']
 /** Tab ids saved by earlier versions; the map is now part of the wall. */
 const OLD_TABS: Record<string, TabId> = { strategy: 'wall', live: 'standings', telemetry: 'analysis', race: 'control', map: 'wall' }

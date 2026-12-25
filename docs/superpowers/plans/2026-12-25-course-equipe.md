@@ -14,7 +14,7 @@
 
 - Celles du plan « mode Seul ». Le code d'équipe, les clés et les jetons n'apparaissent dans aucun journal ni dans `config.json`.
 - Liaison directe ou rien, comme le Partage.
-- Les espaces ne se mélangent pas : base `equipe\fbt.db`, tours en attente `laps\equipe-<hôte>`.
+- Les espaces ne se mélangent pas : base `equipe\nmfs.db`, tours en attente `laps\equipe-<hôte>`.
 - Un seul hôte. S'il tombe, les membres attendent son retour et se reconnectent seuls, sans perdre les tours en attente.
 
 ## Points à surveiller

@@ -1,5 +1,5 @@
 //! Records LMU frames and raw REST responses for tests.
-//! Usage: cargo run -p lmu-reader --example capture -- <file.fbtcap> <seconds> [hz=10]
+//! Usage: cargo run -p lmu-reader --example capture -- <file.nmfscap> <seconds> [hz=10]
 
 use lmu_reader::replay::CaptureWriter;
 use lmu_reader::{FrameStatus, GameSource, ShmNames, ShmSource, Snapshot, rest};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let (Some(file), Some(secs)) = (args.get(1), args.get(2)) else {
-        eprintln!("usage: capture <file.fbtcap> <seconds> [hz=10]");
+        eprintln!("usage: capture <file.nmfscap> <seconds> [hz=10]");
         std::process::exit(2);
     };
     let path = PathBuf::from(file);

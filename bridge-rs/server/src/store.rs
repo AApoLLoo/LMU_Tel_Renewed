@@ -183,7 +183,7 @@ mod tests {
     #[tokio::test]
     async fn a_batch_is_written_whole_or_not_at_all() {
         let dir = tempfile::tempdir().unwrap();
-        let db = crate::db::connect(&dir.path().join("fbt.db")).await.unwrap();
+        let db = crate::db::connect(&dir.path().join("nmfs.db")).await.unwrap();
         let store = Store::local(db.clone());
         let team = |id: &str| Stmt::new("INSERT INTO teams (id, created_at) VALUES ($1, $2)").bind(id).bind(5i64);
         assert_eq!(store.write(vec![team("a"), team("b")]).await.unwrap(), [1, 1]);

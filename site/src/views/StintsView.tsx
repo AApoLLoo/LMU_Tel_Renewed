@@ -44,7 +44,7 @@ export default function StintsView() {
   const elsewhere = plan.measured && otherTrack(state, plan.measured)
   const scenarios = <>
     {plan.measured && !base.live && (
-      <div data-testid="measured" className="fbt-panel flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2 pl-5 pr-2">
+      <div data-testid="measured" className="nmfs-panel flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2 pl-5 pr-2">
         <p>
           Mesuré à l'entraînement : {plan.measured.track}, {plan.measured.laps} tours
           {elsewhere && <span className="block text-sm text-flag">Pas utilisé ici : la séance est sur {elsewhere}.</span>}

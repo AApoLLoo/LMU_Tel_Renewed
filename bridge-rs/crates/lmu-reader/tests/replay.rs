@@ -15,7 +15,7 @@ fn frames() -> Vec<Snapshot> {
 #[test]
 fn replay_returns_frames_in_order() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cap.fbtcap");
+    let path = dir.path().join("cap.nmfscap");
     ReplaySource::write_file(&path, &frames(), Duration::from_millis(1)).unwrap();
     let mut src = ReplaySource::from_file(&path).unwrap();
     let mut snap = Snapshot::new();
@@ -29,7 +29,7 @@ fn replay_returns_frames_in_order() {
 #[test]
 fn replay_rejects_bad_header() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("bad.fbtcap");
+    let path = dir.path().join("bad.nmfscap");
     std::fs::write(&path, b"NOTACAPTURE").unwrap();
     assert!(ReplaySource::from_file(&path).is_err());
 }

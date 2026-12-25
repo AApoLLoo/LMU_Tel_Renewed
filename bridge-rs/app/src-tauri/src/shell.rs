@@ -69,24 +69,24 @@ pub enum Space {
 pub fn session_script(site_url: &Url, token: Option<&str>, space: Space) -> String {
     let js = |s: &str| serde_json::Value::from(s).to_string();
     let set = match token {
-        Some(t) => format!(r#"localStorage.setItem("fbt.token",{})"#, js(t)),
-        None => r#"localStorage.removeItem("fbt.token")"#.into(),
+        Some(t) => format!(r#"localStorage.setItem("nmfs.token",{})"#, js(t)),
+        None => r#"localStorage.removeItem("nmfs.token")"#.into(),
     };
     let solo = match space {
-        Space::Online => r#"localStorage.removeItem("fbt.solo")"#,
-        Space::Mine => r#"localStorage.setItem("fbt.solo","1")"#,
-        Space::Friend => r#"localStorage.setItem("fbt.solo","ami")"#,
-        Space::Team => r#"localStorage.setItem("fbt.solo","equipe")"#,
+        Space::Online => r#"localStorage.removeItem("nmfs.solo")"#,
+        Space::Mine => r#"localStorage.setItem("nmfs.solo","1")"#,
+        Space::Friend => r#"localStorage.setItem("nmfs.solo","ami")"#,
+        Space::Team => r#"localStorage.setItem("nmfs.solo","equipe")"#,
     };
     let origin = js(&site_url.origin().ascii_serialization());
-    format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("fbt.session")){{sessionStorage.setItem("fbt.session","1");{set};{solo}}}"#)
+    format!(r#"if(location.origin==={origin}&&!sessionStorage.getItem("nmfs.session")){{sessionStorage.setItem("nmfs.session","1");{set};{solo}}}"#)
 }
 
 // ---- Tauri glue ----
 
 /// The window with the bridge's page; `open_site` adds the site.
 pub fn build_window(app: &tauri::App) -> tauri::Result<()> {
-    let window = WindowBuilder::new(app, "main").title("FBT Bridge").inner_size(1280., 800.).min_inner_size(900., 600.).build()?;
+    let window = WindowBuilder::new(app, "main").title("NMFS").inner_size(1280., 800.).min_inner_size(900., 600.).build()?;
     let bridge = WebviewBuilder::new("bridge", WebviewUrl::App("index.html".into()));
     window.add_child(bridge, LogicalPosition::new(0., 0.), LogicalSize::new(COLUMN_W, 800.))?;
     Ok(())
@@ -142,15 +142,15 @@ mod tests {
 
     #[test]
     fn site_start_encodes_team() {
-        assert_eq!(site_start(&site(), true, Some("FBT 24h/é")).as_str(), "http://127.0.0.1:4173/equipe/FBT%2024h%2F%C3%A9");
+        assert_eq!(site_start(&site(), true, Some("NMFS 24h/é")).as_str(), "http://127.0.0.1:4173/equipe/NMFS%2024h%2F%C3%A9");
         assert_eq!(site_start(&site(), true, None).path(), "/equipes");
-        assert_eq!(site_start(&site(), false, Some("fbt")).path(), "/");
+        assert_eq!(site_start(&site(), false, Some("nmfs")).path(), "/");
     }
 
     #[test]
     fn other_origins_are_not_the_site() {
         let is = |u: &str| same_site(&site(), &Url::parse(u).unwrap());
-        assert!(is("http://127.0.0.1:4173/equipe/fbt"));
+        assert!(is("http://127.0.0.1:4173/equipe/nmfs"));
         assert!(!is("http://127.0.0.1:41730/"));
         assert!(!is("http://127.0.0.1.evil.fr:4173/"));
         assert!(!is("https://127.0.0.1:4173/"));
@@ -160,16 +160,16 @@ mod tests {
     fn session_script_quotes_the_token() {
         let js = session_script(&site(), Some("a\"b"), Space::Mine);
         assert!(js.contains(r#"location.origin==="http://127.0.0.1:4173""#), "{js}");
-        assert!(js.contains(r#"localStorage.setItem("fbt.token","a\"b")"#), "{js}");
-        assert!(js.contains(r#"localStorage.setItem("fbt.solo","1")"#), "{js}");
+        assert!(js.contains(r#"localStorage.setItem("nmfs.token","a\"b")"#), "{js}");
+        assert!(js.contains(r#"localStorage.setItem("nmfs.solo","1")"#), "{js}");
         // Read only: the page must know.
-        assert!(session_script(&site(), Some("a"), Space::Friend).contains(r#"localStorage.setItem("fbt.solo","ami")"#));
+        assert!(session_script(&site(), Some("a"), Space::Friend).contains(r#"localStorage.setItem("nmfs.solo","ami")"#));
     }
 
     #[test]
     fn session_script_without_token_clears_it() {
         let js = session_script(&site(), None, Space::Online);
-        assert!(js.contains(r#"localStorage.removeItem("fbt.token")"#), "{js}");
-        assert!(js.contains(r#"localStorage.removeItem("fbt.solo")"#), "{js}");
+        assert!(js.contains(r#"localStorage.removeItem("nmfs.token")"#), "{js}");
+        assert!(js.contains(r#"localStorage.removeItem("nmfs.solo")"#), "{js}");
     }
 }

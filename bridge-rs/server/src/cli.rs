@@ -1,4 +1,4 @@
-//! Administration commands run on the server host (`fbt-server admin …`).
+//! Administration commands run on the server host (`nmfs-server admin …`).
 
 use sqlx::SqlitePool;
 

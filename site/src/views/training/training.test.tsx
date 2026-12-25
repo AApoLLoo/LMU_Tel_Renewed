@@ -17,7 +17,7 @@ const lap = (n: number, lap_time: number, over: Partial<LapRecord> = {}): LapRec
   sectors_s: [null, null, null], tyre_wear: [1 - n * 0.01, 1 - n * 0.01, 1 - n * 0.012, 1 - n * 0.012], stationary_s: null, ...over,
 })
 const run = (first_lap: number, over: Partial<Run> = {}): Run => ({
-  session_id: 's', first_lap, vehicle: 'FBT #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], left_s: null, name: '', note: '', test_id: null, ...over,
+  session_id: 's', first_lap, vehicle: 'NMFS #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], left_s: null, name: '', note: '', test_id: null, ...over,
 })
 /** Two runs of six laps on Spa: the first around 138.4, the second `faster` seconds quicker. */
 const twoRuns = (faster: number) => {
@@ -109,7 +109,7 @@ test('picking_other_runs_compares_them', async () => {
 })
 
 test('best_laps_open_in_telemetry', async () => {
-  localStorage.setItem('fbt.prefs', JSON.stringify({ tab: 'training' }))
+  localStorage.setItem('nmfs.prefs', JSON.stringify({ tab: 'training' }))
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
   const value: DashboardValue = {
@@ -173,7 +173,7 @@ test('checked_runs_feed_the_strategy', async () => {
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Comparer la série 1' }))
   fireEvent.click(await use())
   const plan = editStrategy.mock.calls[0]![1] as RacePlan
-  expect(plan.measured).toMatchObject({ track: 'Spa', vehicle: 'FBT #59', laps: 6, fuel_per_lap: 3.1, ve_per_lap: 0 })
+  expect(plan.measured).toMatchObject({ track: 'Spa', vehicle: 'NMFS #59', laps: 6, fuel_per_lap: 3.1, ve_per_lap: 0 })
   expect(plan.measured!.lap_time_s).toBeCloseTo(137.82, 2)
   expect(openTab).toHaveBeenCalledWith('stints')
   fireEvent.click(screen.getByRole('checkbox', { name: 'Comparer la série 2' }))
@@ -306,14 +306,14 @@ test('solo_opens_on_training', async () => {
     return name
   }
   expect(await shown()).toBe('Direct')
-  localStorage.setItem('fbt.solo', '1')
+  localStorage.setItem('nmfs.solo', '1')
   expect(await shown()).toBe('Entraînement')
   // A race with the team or a friend's session starts on the race.
   for (const space of ['equipe', 'ami']) {
-    localStorage.setItem('fbt.solo', space)
+    localStorage.setItem('nmfs.solo', space)
     expect(await shown()).toBe('Direct')
   }
-  localStorage.setItem('fbt.solo', '1')
-  localStorage.setItem('fbt.prefs', JSON.stringify({ tab: 'standings' }))
+  localStorage.setItem('nmfs.solo', '1')
+  localStorage.setItem('nmfs.prefs', JSON.stringify({ tab: 'standings' }))
   expect(await shown()).toBe('Classement')
 })

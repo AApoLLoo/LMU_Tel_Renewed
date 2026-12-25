@@ -55,7 +55,7 @@ function Slider({ label, value, text, min, max, step, onChange }: { label: strin
 }
 
 const Panel = ({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) => (
-  <section className="fbt-panel flex flex-col gap-4 p-5">
+  <section className="nmfs-panel flex flex-col gap-4 p-5">
     <div className="flex min-h-8 items-center justify-between gap-3"><h2 className="font-medium">{title}</h2>{aside}</div>
     {children}
   </section>

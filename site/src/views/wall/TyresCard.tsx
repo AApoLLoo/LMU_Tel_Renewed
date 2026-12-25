@@ -15,7 +15,7 @@ export function TyresCard({ wall }: { wall: WallData }) {
   const trends = wall.lap.tyres
   const wear = tyreWear(wearFromLaps(wall.state.laps))
   return (
-    <section data-testid="tyres" className="fbt-panel px-5 py-4">
+    <section data-testid="tyres" className="nmfs-panel px-5 py-4">
       <div className="flex justify-between text-xs text-fg-3">
         <span>Pneus, écart à la température idéale</span>
         <span>{wear?.lapsLeft == null ? WAITING : `${wear.lapsLeft} tours restants`}</span>

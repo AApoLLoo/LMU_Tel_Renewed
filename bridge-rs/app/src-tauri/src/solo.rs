@@ -1,6 +1,6 @@
 //! Alone: this PC runs its own server, with one local account the user never sees.
 
-use fbt_server::embedded::{self, Embedded, EmbeddedConfig};
+use nmfs_server::embedded::{self, Embedded, EmbeddedConfig};
 use std::path::Path;
 
 /// Kept from one launch to the next when free: the site's settings belong to its address.
@@ -9,10 +9,10 @@ const USERNAME: &str = "pilote";
 const TEAM_ID: &str = "seul";
 pub const TEAM_LABEL: &str = "Seul";
 
-/// `dir` is `%APPDATA%\FBT Bridge`.
+/// `dir` is `%APPDATA%\NMFS`.
 pub async fn start(dir: &Path, site_dir: &Path) -> Result<Embedded, String> {
     let config = EmbeddedConfig {
-        db_path: dir.join("solo").join("fbt.db"),
+        db_path: dir.join("solo").join("nmfs.db"),
         site_dir: site_dir.into(),
         port: PORT,
         username: USERNAME.into(),

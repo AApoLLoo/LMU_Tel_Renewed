@@ -6,11 +6,11 @@ use serde_json::json;
 async fn create_team_makes_leader_and_strategy() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
-    create_team(&app, &max, "fbt-24h", None).await;
+    create_team(&app, &max, "nmfs-24h", None).await;
     let (s, v) = call(&app, "GET", "/api/my-lineups", Some(&max), None).await;
     assert_eq!(s, 200);
-    assert_eq!(v, json!([{"id": "fbt-24h", "myRole": "leader"}]), "bridge expects these exact keys");
-    let (version,): (i64,) = sqlx::query_as("SELECT version FROM strategies WHERE team_id = 'fbt-24h'").fetch_one(&app.db).await.unwrap();
+    assert_eq!(v, json!([{"id": "nmfs-24h", "myRole": "leader"}]), "bridge expects these exact keys");
+    let (version,): (i64,) = sqlx::query_as("SELECT version FROM strategies WHERE team_id = 'nmfs-24h'").fetch_one(&app.db).await.unwrap();
     assert_eq!(version, 0);
 }
 
@@ -29,13 +29,13 @@ async fn recreate_existing_team_is_409_and_keeps_owner() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let eve = register(&app, "eve").await;
-    create_team(&app, &max, "fbt", None).await;
-    let (s, v) = call(&app, "POST", "/api/teams", Some(&eve), Some(json!({"id": "fbt"}))).await;
+    create_team(&app, &max, "nmfs", None).await;
+    let (s, v) = call(&app, "POST", "/api/teams", Some(&eve), Some(json!({"id": "nmfs"}))).await;
     assert_eq!(s, 409);
     assert_eq!(v["error"], "Ce nom d'équipe est déjà pris");
     let (_, mine) = call(&app, "GET", "/api/my-lineups", Some(&eve), None).await;
     assert_eq!(mine, json!([]));
-    let (_, members) = call(&app, "GET", "/api/teams/fbt/members", Some(&max), None).await;
+    let (_, members) = call(&app, "GET", "/api/teams/nmfs/members", Some(&max), None).await;
     assert_eq!(members, json!([{"username": "max", "role": "leader"}]));
 }
 
@@ -66,15 +66,15 @@ async fn member_cannot_manage() {
     let max = register(&app, "max").await;
     let lea = register(&app, "lea").await;
     register(&app, "bob").await;
-    create_team(&app, &max, "fbt", None).await;
-    join(&app, &lea, "fbt").await;
-    assert_eq!(call(&app, "PATCH", "/api/teams/fbt/members/max", Some(&lea), Some(json!({"role": "member"}))).await.0, 403);
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt/members/max", Some(&lea), None).await.0, 403);
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt", Some(&lea), None).await.0, 403);
+    create_team(&app, &max, "nmfs", None).await;
+    join(&app, &lea, "nmfs").await;
+    assert_eq!(call(&app, "PATCH", "/api/teams/nmfs/members/max", Some(&lea), Some(json!({"role": "member"}))).await.0, 403);
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs/members/max", Some(&lea), None).await.0, 403);
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs", Some(&lea), None).await.0, 403);
     // The leader can promote and remove.
-    assert_eq!(call(&app, "PATCH", "/api/teams/fbt/members/lea", Some(&max), Some(json!({"role": "leader"}))).await.0, 200);
-    assert_eq!(call(&app, "PATCH", "/api/teams/fbt/members/lea", Some(&max), Some(json!({"role": "chef"}))).await.0, 400);
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt/members/bob", Some(&max), None).await.0, 404, "bob is not a member");
+    assert_eq!(call(&app, "PATCH", "/api/teams/nmfs/members/lea", Some(&max), Some(json!({"role": "leader"}))).await.0, 200);
+    assert_eq!(call(&app, "PATCH", "/api/teams/nmfs/members/lea", Some(&max), Some(json!({"role": "chef"}))).await.0, 400);
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs/members/bob", Some(&max), None).await.0, 404, "bob is not a member");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -82,14 +82,14 @@ async fn last_leader_cannot_leave_or_be_demoted() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let lea = register(&app, "lea").await;
-    create_team(&app, &max, "fbt", None).await;
-    join(&app, &lea, "fbt").await;
-    let (s, v) = call(&app, "PATCH", "/api/teams/fbt/members/max", Some(&max), Some(json!({"role": "member"}))).await;
+    create_team(&app, &max, "nmfs", None).await;
+    join(&app, &lea, "nmfs").await;
+    let (s, v) = call(&app, "PATCH", "/api/teams/nmfs/members/max", Some(&max), Some(json!({"role": "member"}))).await;
     assert_eq!(s, 409);
     assert_eq!(v["error"], "Une équipe garde toujours au moins un chef");
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt/members/max", Some(&max), None).await.0, 409);
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs/members/max", Some(&max), None).await.0, 409);
     // A member may leave by themselves.
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt/members/lea", Some(&lea), None).await.0, 200);
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs/members/lea", Some(&lea), None).await.0, 200);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -97,9 +97,9 @@ async fn non_member_cannot_list_members() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let eve = register(&app, "eve").await;
-    create_team(&app, &max, "fbt", None).await;
-    assert_eq!(call(&app, "GET", "/api/teams/fbt/members", Some(&eve), None).await.0, 403);
-    assert_eq!(call(&app, "GET", "/api/teams/fbt/members", None, None).await.0, 401);
+    create_team(&app, &max, "nmfs", None).await;
+    assert_eq!(call(&app, "GET", "/api/teams/nmfs/members", Some(&eve), None).await.0, 403);
+    assert_eq!(call(&app, "GET", "/api/teams/nmfs/members", None, None).await.0, 401);
     let (_, teams) = call(&app, "GET", "/api/teams", Some(&eve), None).await;
     assert_eq!(teams, json!([]));
 }
@@ -109,12 +109,12 @@ async fn admin_can_delete_any_team() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let root = register(&app, "root").await;
-    create_team(&app, &max, "fbt", None).await;
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt", Some(&root), None).await.0, 403);
-    fbt_server::cli::grant(&app.db, "root").await.unwrap();
+    create_team(&app, &max, "nmfs", None).await;
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs", Some(&root), None).await.0, 403);
+    nmfs_server::cli::grant(&app.db, "root").await.unwrap();
     let (_, all) = call(&app, "GET", "/api/teams", Some(&root), None).await;
     assert_eq!(all.as_array().unwrap().len(), 1);
-    assert_eq!(call(&app, "DELETE", "/api/teams/fbt", Some(&root), None).await.0, 200);
+    assert_eq!(call(&app, "DELETE", "/api/teams/nmfs", Some(&root), None).await.0, 200);
     let (_, mine) = call(&app, "GET", "/api/my-lineups", Some(&max), None).await;
     assert_eq!(mine, json!([]));
 }
@@ -124,8 +124,8 @@ async fn team_password_attempts_are_limited() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let bob = register(&app, "bob").await;
-    create_team(&app, &max, "fbt", Some("secret12")).await;
-    let path = "/api/teams/fbt/join";
+    create_team(&app, &max, "nmfs", Some("secret12")).await;
+    let path = "/api/teams/nmfs/join";
     for _ in 0..10 {
         assert_eq!(call(&app, "POST", path, Some(&bob), Some(json!({"password": "guess"}))).await.0, 403);
     }
@@ -136,7 +136,7 @@ async fn team_password_attempts_are_limited() {
 async fn create_team_ignores_car_category() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
-    let (s, _) = call(&app, "POST", "/api/teams", Some(&max), Some(json!({"id": "fbt", "car_category": "GT3"}))).await;
+    let (s, _) = call(&app, "POST", "/api/teams", Some(&max), Some(json!({"id": "nmfs", "car_category": "GT3"}))).await;
     assert_eq!(s, 201);
 }
 

@@ -97,7 +97,7 @@ export default function RecapView() {
   const cls = car && carClass(car.class)
   return (
     <div className="enter flex flex-col gap-4">
-      <section className="fbt-panel relative overflow-hidden p-6">
+      <section className="nmfs-panel relative overflow-hidden p-6">
         {over && <i aria-hidden className="chequer absolute inset-x-0 top-0 h-3" />}
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
           <div>

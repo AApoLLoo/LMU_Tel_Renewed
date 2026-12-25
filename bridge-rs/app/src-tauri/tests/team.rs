@@ -1,10 +1,10 @@
 //! A team race between PCs, without a rendezvous: here every address is this PC's.
 
-use fbt_bridge_lib::config::Config;
-use fbt_bridge_lib::engine::{Engine, EngineParams};
-use fbt_bridge_lib::log::LogSink;
-use fbt_bridge_lib::share::{Invite, Kind, LinkState};
-use fbt_bridge_lib::team::{COPY_DIFFERS, Race, RaceConfig, Role, Takeover, TeamLink};
+use nmfs_bridge_lib::config::Config;
+use nmfs_bridge_lib::engine::{Engine, EngineParams};
+use nmfs_bridge_lib::log::LogSink;
+use nmfs_bridge_lib::share::{Invite, Kind, LinkState};
+use nmfs_bridge_lib::team::{COPY_DIFFERS, Race, RaceConfig, Role, Takeover, TeamLink};
 use futures_util::{SinkExt, StreamExt};
 use lmu_reader::testing::SnapBuilder;
 use lmu_reader::{ReaderError, ReplaySource, Snapshot};

@@ -3,8 +3,8 @@
 mod common;
 
 use common::{FakeBridge, FakeSite, temp_dir};
-use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
-use fbt_server::guest::{Door, ORIGIN, Since};
+use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
+use nmfs_server::guest::{Door, ORIGIN, Since};
 use protocol::*;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -16,7 +16,7 @@ const OLD: &str = "seul_RACE_1765400000";
 const LAST: &str = "seul_RACE_1765500000";
 
 async fn solo(dir: &Path) -> Embedded {
-    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
+    start(EmbeddedConfig { db_path: dir.join("nmfs.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
 }
 
 async fn serve(door: &Door) -> String {
@@ -116,7 +116,7 @@ async fn guest_cannot_write() {
     s.wait_for(|m| matches!(m, SiteEvent::Error { .. })).await;
     s.send(SiteRequest::ChatSend { text: "salut".into() }).await;
     s.wait_for(|m| matches!(m, SiteEvent::Error { .. })).await;
-    let db = fbt_server::db::connect(&dir.path().join("fbt.db")).await.unwrap();
+    let db = nmfs_server::db::connect(&dir.path().join("nmfs.db")).await.unwrap();
     let kept: (i64, i64) = sqlx::query_as("SELECT (SELECT version FROM strategies), (SELECT count(*) FROM chat_messages)").fetch_one(&db).await.unwrap();
     assert_eq!(kept, (0, 0));
     db.close().await;

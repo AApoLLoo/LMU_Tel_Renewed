@@ -12,7 +12,7 @@
 </svg>
 <style>
   .bw { --deep:#07080d; --bg:#0b0d14; --card:#11141c; --raised:#1a1e28; --line:rgba(238,240,245,.08);
-        --t1:#eef0f5; --t2:#a3a9b8; --t3:#7a8296; --fbt:#3b7bf6; --flag:#f2c94c; --neg:#e5484d; --pos:#4cc38a; --hy:#d9434b;
+        --t1:#eef0f5; --t2:#a3a9b8; --t3:#7a8296; --nmfs:#3b7bf6; --flag:#f2c94c; --neg:#e5484d; --pos:#4cc38a; --hy:#d9434b;
         width:420px; height:640px; flex:none; display:flex; flex-direction:column; background:var(--bg); color:var(--t1);
         font-family:"IBM Plex Sans","Segoe UI",sans-serif; font-size:13px; line-height:20px; border-radius:10px; overflow:hidden;
         border:1px solid rgba(238,240,245,.12); box-shadow:0 12px 32px rgba(0,0,0,.35); position:relative }
@@ -51,12 +51,12 @@
   .bw .btn.pri { background:#eef0f5; color:#0b0d14 }
   .bw .btn.sec { background:var(--raised); color:var(--t1); box-shadow:inset 0 0 0 1px var(--line) }
   .bw .in { height:40px; border-radius:8px; background:var(--card); border:1px solid rgba(238,240,245,.12); display:flex; align-items:center; padding:0 12px; color:var(--t1) }
-  .bw .in.f { border-color:var(--fbt); box-shadow:0 0 0 3px rgba(59,123,246,.2) }
+  .bw .in.f { border-color:var(--nmfs); box-shadow:0 0 0 3px rgba(59,123,246,.2) }
   .bw .row { display:flex; align-items:center; gap:12px; min-height:52px; padding:0 16px; border-top:1px solid var(--line) }
   .bw .row:first-child { border-top:0 }
   .bw .sw { width:36px; height:20px; border-radius:10px; background:var(--raised); border:1px solid var(--line); position:relative; flex:none; margin-left:auto }
   .bw .sw::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:var(--t3) }
-  .bw .sw.on { background:var(--fbt); border-color:var(--fbt) } .bw .sw.on::after { left:18px; background:#fff }
+  .bw .sw.on { background:var(--nmfs); border-color:var(--nmfs) } .bw .sw.on::after { left:18px; background:#fff }
   .bw .dot { width:8px; height:8px; border-radius:50%; flex:none }
 
   .gal { display:flex; flex-wrap:wrap; gap:32px 28px; align-items:flex-start }
@@ -66,17 +66,17 @@
 </style>
 
 <h2>Bridge : la petite fenêtre du pilote</h2>
-<p class="subtitle">Même famille que le muret (encre, IBM Plex, bleu FBT, tricolore en signature). La fenêtre fait 420 × 640, taille réelle. Le pilote la regarde surtout avant de rouler ou quand ça coince : elle doit dire en une phrase si ses données arrivent à l'équipe.</p>
+<p class="subtitle">Même famille que le muret (encre, IBM Plex, bleu NMFS, tricolore en signature). La fenêtre fait 420 × 640, taille réelle. Le pilote la regarde surtout avant de rouler ou quand ça coince : elle doit dire en une phrase si ses données arrivent à l'équipe.</p>
 
 <div class="gal">
 
 <!-- 1. all good -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="hd">
     <span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>
-    <span style="font-weight:600">FBT #24</span><span class="t3">· Lucas</span>
+    <span style="font-weight:600">NMFS #24</span><span class="t3">· Lucas</span>
     <span style="margin-left:auto;display:flex"><span class="ib"><svg class="i"><use href="#i-gear"/></svg></span><span class="ib"><svg class="i"><use href="#i-out"/></svg></span></span>
   </div>
   <div class="body">
@@ -86,9 +86,9 @@
       <div class="pipe">
         <div class="node"><b>LMU</b>Jeu</div>
         <div class="link ok"><span class="m" style="color:var(--pos)">en piste</span></div>
-        <div class="node"><b style="border-color:var(--fbt);color:var(--fbt)">PC</b>Bridge</div>
+        <div class="node"><b style="border-color:var(--nmfs);color:var(--nmfs)">PC</b>Bridge</div>
         <div class="link ok"><span class="m" style="color:var(--pos)">0.3 s</span></div>
-        <div class="node"><b>FBT</b>Serveur</div>
+        <div class="node"><b>NMFS</b>Serveur</div>
       </div>
     </div>
     <div class="cd">
@@ -114,10 +114,10 @@
 <!-- 2. server lost -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="hd">
     <span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>
-    <span style="font-weight:600">FBT #24</span><span class="t3">· Lucas</span>
+    <span style="font-weight:600">NMFS #24</span><span class="t3">· Lucas</span>
     <span style="margin-left:auto;display:flex"><span class="ib"><svg class="i"><use href="#i-gear"/></svg></span><span class="ib"><svg class="i"><use href="#i-out"/></svg></span></span>
   </div>
   <div class="body">
@@ -127,9 +127,9 @@
       <div class="pipe">
         <div class="node"><b>LMU</b>Jeu</div>
         <div class="link ok"><span class="m" style="color:var(--pos)">en piste</span></div>
-        <div class="node"><b style="border-color:var(--fbt);color:var(--fbt)">PC</b>Bridge</div>
+        <div class="node"><b style="border-color:var(--nmfs);color:var(--nmfs)">PC</b>Bridge</div>
         <div class="link bad"><span class="m" style="color:var(--neg)">coupé</span></div>
-        <div class="node" style="opacity:.5"><b>FBT</b>Serveur</div>
+        <div class="node" style="opacity:.5"><b>NMFS</b>Serveur</div>
       </div>
     </div>
     <div class="cd" style="display:flex;align-items:center;gap:12px">
@@ -153,22 +153,22 @@
 <!-- 3. someone else drives -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="hd">
     <span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>
-    <span style="font-weight:600">FBT #24</span><span class="t3">· Théo</span>
+    <span style="font-weight:600">NMFS #24</span><span class="t3">· Théo</span>
     <span style="margin-left:auto;display:flex"><span class="ib"><svg class="i"><use href="#i-gear"/></svg></span><span class="ib"><svg class="i"><use href="#i-out"/></svg></span></span>
   </div>
   <div class="body">
     <div class="hero" style="background:var(--card);border:1px solid var(--line)">
-      <div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:var(--fbt)"></span><span class="say">Lucas roule, tu es en attente</span></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:var(--nmfs)"></span><span class="say">Lucas roule, tu es en attente</span></div>
       <div class="t2" style="margin-top:4px">Ton bridge est prêt. Il enverra tes données dès que tu prends le volant.</div>
       <div class="pipe">
         <div class="node"><b>LMU</b>Jeu</div>
         <div class="link idle"><span class="m t3">spectateur</span></div>
-        <div class="node"><b style="border-color:var(--fbt);color:var(--fbt)">PC</b>Bridge</div>
+        <div class="node"><b style="border-color:var(--nmfs);color:var(--nmfs)">PC</b>Bridge</div>
         <div class="link ok"><span class="m" style="color:var(--pos)">présence</span></div>
-        <div class="node"><b>FBT</b>Serveur</div>
+        <div class="node"><b>NMFS</b>Serveur</div>
       </div>
     </div>
     <div class="cd">
@@ -188,15 +188,15 @@
 <!-- 4. login -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="body" style="padding:40px 32px;gap:24px">
     <div>
       <span class="tri" style="margin-bottom:16px"><i style="background:#2563eb;height:20px;width:4px"></i><i style="background:#f1f1f1;height:20px;width:4px"></i><i style="background:#dc2626;height:20px;width:4px"></i></span>
-      <div style="font-size:24px;line-height:32px;font-weight:500;margin-top:16px">FBT Bridge</div>
+      <div style="font-size:24px;line-height:32px;font-weight:500;margin-top:16px">NMFS</div>
       <div class="t2">Envoie ta voiture au muret de ton équipe pendant que tu roules.</div>
     </div>
     <div style="display:flex;flex-direction:column;gap:16px">
-      <label><div class="lab" style="margin-bottom:6px">Pseudo</div><div class="in f">lucas.fbt<span style="width:1px;height:16px;background:var(--t1);margin-left:1px"></span></div></label>
+      <label><div class="lab" style="margin-bottom:6px">Pseudo</div><div class="in f">lucas.nmfs<span style="width:1px;height:16px;background:var(--t1);margin-left:1px"></span></div></label>
       <label><div class="lab" style="margin-bottom:6px">Mot de passe</div><div class="in m" style="letter-spacing:2px">••••••••••</div></label>
       <div style="padding:8px 12px;border-radius:8px;background:rgba(229,72,77,.12);border:1px solid rgba(229,72,77,.3);font-size:12px">Pseudo ou mot de passe incorrect.</div>
       <span class="btn pri" style="height:40px">Se connecter</span>
@@ -210,13 +210,13 @@
 <!-- 5. team picker -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="hd"><span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span><span style="font-weight:600">Choisis ton équipe</span></div>
   <div class="body">
     <div class="t2">Le bridge enverra tes données à l'équipe choisie. Tu pourras changer dans les réglages.</div>
     <div class="cd" style="padding:0">
-      <div class="row"><div><div style="font-weight:500">FBT #24</div><div class="lab">pilote</div></div><svg class="i t3" style="margin-left:auto"><use href="#i-chev"/></svg></div>
-      <div class="row" style="background:var(--raised)"><div><div style="font-weight:500">FBT #50 GT3</div><div class="lab">ingénieur</div></div><svg class="i t2" style="margin-left:auto"><use href="#i-chev"/></svg></div>
+      <div class="row"><div><div style="font-weight:500">NMFS #24</div><div class="lab">pilote</div></div><svg class="i t3" style="margin-left:auto"><use href="#i-chev"/></svg></div>
+      <div class="row" style="background:var(--raised)"><div><div style="font-weight:500">NMFS #50 GT3</div><div class="lab">ingénieur</div></div><svg class="i t2" style="margin-left:auto"><use href="#i-chev"/></svg></div>
       <div class="row"><div><div style="font-weight:500">Endurance du jeudi</div><div class="lab">pilote</div></div><svg class="i t3" style="margin-left:auto"><use href="#i-chev"/></svg></div>
     </div>
     <div class="lab" style="margin-top:auto">Pour rejoindre une équipe, demande une invitation sur racetelemetrybyfbt.com</div>
@@ -228,7 +228,7 @@
 <!-- 6. settings -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="hd"><span class="ib" style="margin-left:-8px"><svg class="i"><use href="#i-back"/></svg></span><span style="font-weight:600">Réglages</span></div>
   <div class="body">
     <div>
@@ -241,7 +241,7 @@
     <div>
       <div class="lab" style="margin:0 0 8px 4px">Équipe</div>
       <div class="cd" style="padding:0">
-        <div class="row"><div><div>FBT #24</div><div class="lab">pilote</div></div><span class="t2" style="margin-left:auto">Changer</span><svg class="i t3"><use href="#i-chev"/></svg></div>
+        <div class="row"><div><div>NMFS #24</div><div class="lab">pilote</div></div><span class="t2" style="margin-left:auto">Changer</span><svg class="i t3"><use href="#i-chev"/></svg></div>
       </div>
     </div>
     <div class="lab" style="margin-left:4px;display:flex;align-items:center;gap:4px"><svg class="i" style="width:14px;height:14px;transform:rotate(90deg)"><use href="#i-chev"/></svg>Avancé · adresse du serveur</div>
@@ -257,10 +257,10 @@
 <!-- 7. log -->
 <figure>
 <div class="bw">
-  <div class="os">FBT Bridge<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
+  <div class="os">NMFS<span class="c"><i>–</i><i>□</i><i>✕</i></span></div>
   <div class="hd">
     <span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>
-    <span style="font-weight:600">FBT #24</span><span class="t3">· Lucas</span>
+    <span style="font-weight:600">NMFS #24</span><span class="t3">· Lucas</span>
     <span style="margin-left:auto;display:flex"><span class="ib"><svg class="i"><use href="#i-gear"/></svg></span><span class="ib"><svg class="i"><use href="#i-out"/></svg></span></span>
   </div>
   <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)">

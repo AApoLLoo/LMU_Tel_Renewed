@@ -17,7 +17,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn unique_names() -> ShmNames {
     static N: AtomicU32 = AtomicU32::new(0);
-    let tag = format!("fbt_test_{}_{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst));
+    let tag = format!("nmfs_test_{}_{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst));
     ShmNames {
         data: format!("{tag}_data"),
         hold_event: format!("{tag}_hold"),

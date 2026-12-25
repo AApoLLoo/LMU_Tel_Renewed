@@ -33,7 +33,7 @@
 
 **Files:** already modified: `bridge-rs/server/src/hub/state.rs`, `bridge-rs/app/src-tauri/src/link.rs`, `bridge-rs/app/src-tauri/tests/link.rs`
 
-- [ ] **Step 1:** `cd bridge-rs && cargo test -p fbt-server -p fbt-bridge` → all pass.
+- [ ] **Step 1:** `cd bridge-rs && cargo test -p nmfs-server -p nmfs-bridge` → all pass.
 - [ ] **Step 2: Commit** (only these three files; never `lmu-server/`, never the `.gitignore` deletion)
 
 ```bash
@@ -51,21 +51,21 @@ git commit -m "Server keeps a session announced before the driver is active; bri
 **Interfaces:**
 - Produces: `GET /api/my-lineups` and `GET /api/teams` items are exactly `{"id": string, "myRole": string | null}`.
 
-- [ ] **Step 1: Update tests.** In `create_team_makes_leader_and_strategy` expect `json!([{"id": "fbt-24h", "myRole": "leader"}])`. In `recreate_existing_team_is_409_and_keeps_owner` drop the `car_category` SQL check. Add:
+- [ ] **Step 1: Update tests.** In `create_team_makes_leader_and_strategy` expect `json!([{"id": "nmfs-24h", "myRole": "leader"}])`. In `recreate_existing_team_is_409_and_keeps_owner` drop the `car_category` SQL check. Add:
 
 ```rust
 #[tokio::test(flavor = "multi_thread")]
 async fn create_team_ignores_car_category() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
-    let (s, _) = call(&app, "POST", "/api/teams", Some(&max), Some(json!({"id": "fbt", "car_category": "GT3"}))).await;
+    let (s, _) = call(&app, "POST", "/api/teams", Some(&max), Some(json!({"id": "nmfs", "car_category": "GT3"}))).await;
     assert_eq!(s, 201);
 }
 ```
 
-- [ ] **Step 2:** `cargo test -p fbt-server --test teams` → FAIL (`carCategory` still returned).
+- [ ] **Step 2:** `cargo test -p nmfs-server --test teams` → FAIL (`carCategory` still returned).
 - [ ] **Step 3: Implement.** Migration: `ALTER TABLE teams DROP COLUMN car_category;`. Remove the field from `NewTeam` (serde ignores unknown keys), from the `INSERT`, and from both `SELECT`s; `lineups(rows: Vec<(String, Option<String>)>)` emits `{"id", "myRole"}`.
-- [ ] **Step 4:** `cargo test -p fbt-server` → all pass.
+- [ ] **Step 4:** `cargo test -p nmfs-server` → all pass.
 - [ ] **Step 5: Commit** `Server: teams have no car category`.
 
 ### Task 2: Bridge — team list without category
@@ -73,17 +73,17 @@ async fn create_team_ignores_car_category() {
 **Files:**
 - Modify: `bridge-rs/app/src-tauri/src/api.rs` (`Lineup`, its test at ~line 120)
 - Modify: `bridge-rs/app/ui/src/screens/TeamPicker.tsx:42`
-- Regenerated: `bridge-rs/app/ui/src/bindings/Lineup.ts` (by `cargo test -p fbt-bridge --test commands`)
+- Regenerated: `bridge-rs/app/ui/src/bindings/Lineup.ts` (by `cargo test -p nmfs-bridge --test commands`)
 - Test: any UI test fixture with `carCategory` (`App.test.tsx`, screen tests)
 
 **Interfaces:**
 - Consumes: Task 1 response shape.
 - Produces: `Lineup { id: String, my_role: String }`, TS `{ id: string, myRole: string }`.
 
-- [ ] **Step 1:** In the `api.rs` test, serve `[{"id": "fbt-24h", "myRole": "LEADER"}]` and expect `Lineup { id: "fbt-24h".into(), my_role: "LEADER".into() }`.
-- [ ] **Step 2:** `cargo test -p fbt-bridge --lib api` → FAIL to compile.
-- [ ] **Step 3:** Remove `car_category`; TeamPicker line shows `{t.myRole || "membre"}` only; run `cargo test -p fbt-bridge --test commands` to rewrite `Lineup.ts`; drop `carCategory` from UI fixtures.
-- [ ] **Step 4:** `cargo test -p fbt-bridge` and `cd app && npm test` → pass.
+- [ ] **Step 1:** In the `api.rs` test, serve `[{"id": "nmfs-24h", "myRole": "LEADER"}]` and expect `Lineup { id: "nmfs-24h".into(), my_role: "LEADER".into() }`.
+- [ ] **Step 2:** `cargo test -p nmfs-bridge --lib api` → FAIL to compile.
+- [ ] **Step 3:** Remove `car_category`; TeamPicker line shows `{t.myRole || "membre"}` only; run `cargo test -p nmfs-bridge --test commands` to rewrite `Lineup.ts`; drop `carCategory` from UI fixtures.
+- [ ] **Step 4:** `cargo test -p nmfs-bridge` and `cd app && npm test` → pass.
 - [ ] **Step 5: Commit** `Bridge: team list without car category`.
 
 ### Task 3: Site — team without category, class from the game
@@ -168,5 +168,5 @@ test('game_field_is_locked_and_tagged', () => {
 
 ### Task 5: Check in the running stack
 
-- [ ] **Step 1:** Restart local server (`DATABASE_URL=postgres://postgres@127.0.0.1:5433/fbt`, migration 0002 applies), site (`npm run dev`), bridge (`npm run tauri dev`).
+- [ ] **Step 1:** Restart local server (`DATABASE_URL=postgres://postgres@127.0.0.1:5433/nmfs`, migration 0002 applies), site (`npm run dev`), bridge (`npm run tauri dev`).
 - [ ] **Step 2:** On http://localhost:5173: create a team (no category field), open the demo (`/demo`): settings window shows « jeu » on tank, fuel, pit time and duration (the demo sends no energy estimate: energy stays manual); drive times editable.

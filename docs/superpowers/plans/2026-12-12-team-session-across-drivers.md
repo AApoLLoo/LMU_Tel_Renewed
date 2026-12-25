@@ -32,7 +32,7 @@
 
 - [ ] Test in `race.rs` `first_frame_starts_session`: with `b.set_info(|i| i.mCurrentET = 120.0)`, `s.elapsed_s == Some(120.0)`. Run → fails to compile.
 - [ ] Add the field; bridge fills it with `finite(info.mCurrentET)` when ≥ 0; regenerate bindings; fix literals with `elapsed_s: None`.
-- [ ] `cargo test -p protocol -p fbt-bridge -p fbt-server` → pass. Commit `Protocol: session start carries the game session's elapsed time`.
+- [ ] `cargo test -p protocol -p nmfs-bridge -p nmfs-server` → pass. Commit `Protocol: session start carries the game session's elapsed time`.
 
 ### Task 2: Server keeps one session across drivers
 
@@ -42,4 +42,4 @@
 
 - [ ] Tests: `driver_swap_keeps_the_session` (max S1 elapsed 100 s at 1 000 000 ms; lap 1; lea announces S2 elapsed 400 s at 1 300 000 ms; lea in car → no `Change::Session`; lea's lap 2 with id S2 → `Change::Lap` whose `session_id` is S1; max back → no `Change::Session`, 2 laps), `restart_on_same_track_is_a_new_session` (max S1 then S3 elapsed 5 s at 2 000 000 ms → `Change::Session(S3)`, laps cleared), `restored_session_continues_on_same_kind_and_track`. Run → fail.
 - [ ] Implement per spec; `team.rs` passes `now_ms()`.
-- [ ] `cargo test -p fbt-server` → pass. Commit `Server: one session per team across driver swaps`.
+- [ ] `cargo test -p nmfs-server` → pass. Commit `Server: one session per team across driver swaps`.

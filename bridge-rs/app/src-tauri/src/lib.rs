@@ -1,4 +1,4 @@
-//! FBT Bridge application: reads LMU, talks to the team server, drives the UI.
+//! NMFS application: reads LMU, talks to the team server, drives the UI.
 
 pub mod api;
 pub mod auth_store;
@@ -9,6 +9,7 @@ pub mod engine;
 pub mod lap_queue;
 pub mod link;
 pub mod log;
+pub mod old_name;
 pub mod race;
 pub mod rates;
 pub mod recorder;
@@ -28,8 +29,41 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
-fn data_dir() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("FBT Bridge")
+const ACCOUNT_KEY: &str = "nmfs-bridge";
+const TEAM_KEY: &str = "nmfs-bridge-equipe";
+
+/// The data folder, once what the app kept under its old name is taken over.
+fn data_dir() -> Result<PathBuf, String> {
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    // The folder first: while the old app runs, it keeps its keys too.
+    let take_over = || {
+        let dir = old_name::folder(&appdata)?;
+        for (old, new) in [("fbt-bridge", ACCOUNT_KEY), ("fbt-bridge-equipe", TEAM_KEY)] {
+            old_name::key(&KeyringStore::new(old), &KeyringStore::new(new))?;
+        }
+        Ok::<_, String>(dir)
+    };
+    // The old app may be closing.
+    for _ in 0..10 {
+        if let Ok(dir) = take_over() {
+            return Ok(dir);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    take_over()
+}
+
+/// Before there is a window to say it in.
+fn say(text: &str) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(window: *const std::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    const ERROR: u32 = 0x10;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("NMFS"));
+    // SAFETY: both texts end with a zero and outlive the call.
+    unsafe { MessageBoxW(std::ptr::null(), text.as_ptr(), title.as_ptr(), ERROR) };
 }
 
 fn show_main(app: &AppHandle) {
@@ -41,7 +75,11 @@ fn show_main(app: &AppHandle) {
 }
 
 pub fn run() {
-    let (core, config_error) = Core::load(data_dir(), Arc::new(KeyringStore::new("fbt-bridge")), Arc::new(KeyringStore::new("fbt-bridge-equipe")));
+    let dir = match data_dir() {
+        Ok(dir) => dir,
+        Err(e) => return say(&format!("NMFS n'a pas pu reprendre les données de FBT Bridge, et ne démarre pas pour ne rien perdre.\n\nQuitte FBT Bridge (clic droit sur son icône près de l'heure, puis Quitter), puis relance NMFS.\n\n{e}")),
+    };
+    let (core, config_error) = Core::load(dir, Arc::new(KeyringStore::new(ACCOUNT_KEY)), Arc::new(KeyringStore::new(TEAM_KEY)));
     tauri::Builder::default()
         // Must be first: a second launch only brings the running one forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
@@ -81,7 +119,7 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().expect("icon").clone())
-                .tooltip("FBT Bridge")
+                .tooltip("NMFS")
                 .menu(&Menu::with_items(app, &[&open, &quit])?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
@@ -133,5 +171,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running FBT Bridge");
+        .expect("error while running NMFS");
 }

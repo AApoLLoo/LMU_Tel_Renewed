@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un serveur `fbt-server` (Rust) qui reçoit les bridges, tient l'état de course de chaque équipe, le diffuse au site, et sert comptes, équipes, stratégie, chat et analyse.
+**Goal:** Un serveur `nmfs-server` (Rust) qui reçoit les bridges, tient l'état de course de chaque équipe, le diffuse au site, et sert comptes, équipes, stratégie, chat et analyse.
 
 **Architecture:** Nouveau crate `bridge-rs/server` dans le workspace existant. axum pour HTTP et les deux WebSockets ; une tâche tokio par équipe active possède l'état de course (logique pure dans `hub/state.rs`, testée sans réseau) ; PostgreSQL via sqlx avec migrations embarquées. Le crate `protocol` gagne un module `site`.
 
@@ -29,7 +29,7 @@
 1. **Même compte, deux connexions bridge** (reconnexion qui chevauche l'ancienne) : fermer l'ancienne ne doit ni retirer la présence ni changer le pilote actif. Test en Task 7 (`reconnect_overlap_keeps_active_driver`).
 2. **Bridge actif coupé net** (pas de fermeture propre) : après 15 s le pilote actif est recalculé et les sites et bridges sont prévenus. Test en Task 6 (`presence_expires_and_active_driver_changes`).
 3. **`lap_completed` d'une ancienne session** arrivé après un nouveau `session_started` : ignoré, jamais compté dans la nouvelle session. Test en Task 5 (`lap_of_other_session_is_ignored`).
-4. **Identifiant d'équipe contenant `_`** dans `POST /api/laps` : `fbt_24h_RACE_1765400000` → équipe `fbt_24h`. Test en Task 9 (`team_id_with_underscore_is_parsed`).
+4. **Identifiant d'équipe contenant `_`** dans `POST /api/laps` : `nmfs_24h_RACE_1765400000` → équipe `nmfs_24h`. Test en Task 9 (`team_id_with_underscore_is_parsed`).
 5. **Écran du site qui ne lit plus** : la mémoire du serveur reste bornée, il est déconnecté, les autres écrans continuent. Test en Task 8 (`slow_site_is_dropped_others_continue`).
 
 ---
@@ -66,7 +66,7 @@
 
 **Files:**
 - Modify : `bridge-rs/Cargo.toml` (membre `server`)
-- Create : `server/Cargo.toml` (package `fbt-server`, lib `fbt_server` + bin), `server/migrations/0001_init.sql`, `server/src/{main.rs, lib.rs, config.rs, db.rs, error.rs}`, `server/tests/common/mod.rs`, `server/tests/health.rs`
+- Create : `server/Cargo.toml` (package `nmfs-server`, lib `nmfs_server` + bin), `server/migrations/0001_init.sql`, `server/src/{main.rs, lib.rs, config.rs, db.rs, error.rs}`, `server/tests/common/mod.rs`, `server/tests/health.rs`
 
 **Interfaces:**
 - Produces :
@@ -80,9 +80,9 @@
   - Banc de test `tests/common/mod.rs` : `TestApp::spawn() -> TestApp { base: String, ws: String, db: PgPool }` qui crée une base neuve (nom aléatoire) sur une PostgreSQL de test et lance `router` sur `127.0.0.1:0`. PostgreSQL de test : `TEST_DATABASE_URL` si défini (CI), sinon une instance `postgresql_embedded` démarrée une fois par binaire de test (gardée dans un `OnceLock`, sur un thread dédié pour survivre aux runtimes des tests). `TestApp::config_vars()` fournit des valeurs de test (`JWT_SECRET` fixe de 32 octets, `SITE_ORIGIN=http://site.test`).
 
 - [ ] **Step 1 : Tests** : unitaires dans `config.rs` — `missing_database_url_is_error` (message cite `DATABASE_URL`), `short_jwt_secret_is_error`, `defaults` (`LISTEN_ADDR` 127.0.0.1:8080, `PROXY_MODE` direct, rétention 30), `proxy_mode_values` (`cloudflare-tunnel`, `cloudflare-proxy`, valeur inconnue → erreur), `cloudflare_ranges_override` ; `tests/health.rs` — `health_ok_and_migrations_applied` (200, et les 8 tables existent dans `information_schema.tables`), `cors_allows_only_site_origin` (préflight depuis `http://site.test` → en-tête `Access-Control-Allow-Origin` ; depuis `http://evil.test` → absent), `body_over_256k_is_413`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.** `main.rs` : clap avec `serve` (défaut) ; les sous-commandes `admin` arrivent en Task 4. Journaux `tracing-subscriber` (format compact, `RUST_LOG`, défaut `info`). Le serveur journalise au démarrage l'adresse d'écoute et le mode proxy, jamais l'URL de la base.
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS (premier lancement : téléchargement de PostgreSQL embarqué).
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS (premier lancement : téléchargement de PostgreSQL embarqué).
 - [ ] **Step 5 : Commit.**
 
 ### Task 3 : Comptes, jetons, limite de connexion et IP du client
@@ -101,9 +101,9 @@
   - `POST /api/auth/login { username, password }` → 200 `{ token, user: { username } }` ; 401 `{"error":"Pseudo ou mot de passe incorrect"}` ; 429 après 10 essais/min/IP.
 
 - [ ] **Step 1 : Tests** — `client_ip.rs` : `direct_ignores_headers`, `tunnel_uses_cf_header`, `proxy_trusts_header_only_from_cloudflare_range` (pair `173.245.48.1` → en-tête pris ; pair `8.8.8.8` → IP du pair) ; `accounts.rs` : `register_then_login`, `duplicate_username_any_case_is_409`, `short_password_is_400`, `wrong_password_and_unknown_user_same_401`, `login_rate_limited_after_10`, `token_of_deleted_user_is_401` (route protégée de Task 4 ou une route de test interne `GET /api/me`), `password_never_in_response`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.** Ajouter `GET /api/me` → `{ username, is_admin }` (utile au site et aux tests). Liste Cloudflare intégrée : les plages IPv4 et IPv6 publiées sur `https://www.cloudflare.com/ips/` à la date du jour, en constante commentée avec cette date.
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 4 : Équipes, rôles, admin en ligne de commande
@@ -119,12 +119,12 @@
   - `POST /api/teams/:id/join { password? }` → 200 ; déjà membre → 200 ; mot de passe requis absent → 401 `{"error":"Mot de passe d'équipe requis","require_password":true}` ; faux → 403 ; équipe inconnue → 404.
   - `GET /api/my-lineups` → `[{ id, carCategory, myRole }]` (`leader`/`member`), format attendu par le bridge.
   - `GET /api/teams` (admin : toutes ; sinon celles du compte) ; `GET /api/teams/:id/members` → `[{ username, role }]` (membres ou admin) ; `PATCH /api/teams/:id/members/:username { role }`, `DELETE /api/teams/:id/members/:username`, `DELETE /api/teams/:id` (chef ou admin ; sinon 403). Retirer ou rétrograder le dernier chef → 409 « Une équipe garde toujours au moins un chef ». Un membre peut se retirer lui-même (`DELETE …/members/<son pseudo>`), sauf s'il est le dernier chef.
-  - `cli` : `fbt-server admin grant <pseudo>`, `admin revoke <pseudo>`, `admin reset-password <pseudo>` (imprime un mot de passe temporaire de 16 caractères ; pseudo inconnu → code de sortie 1 et message). Fonctions testables `cli::grant(&PgPool, &str)`, `cli::revoke`, `cli::reset_password -> Result<String, CliError>`.
+  - `cli` : `nmfs-server admin grant <pseudo>`, `admin revoke <pseudo>`, `admin reset-password <pseudo>` (imprime un mot de passe temporaire de 16 caractères ; pseudo inconnu → code de sortie 1 et message). Fonctions testables `cli::grant(&PgPool, &str)`, `cli::revoke`, `cli::reset_password -> Result<String, CliError>`.
 
 - [ ] **Step 1 : Tests** `teams.rs` : `create_team_makes_leader`, `recreate_existing_team_is_409_and_keeps_owner` (un autre compte tente de recréer : 409, le chef d'origine reste chef, l'autre n'est pas membre), `join_with_and_without_password`, `my_lineups_shape_for_bridge` (clés exactes `id`, `carCategory`, `myRole`), `member_cannot_manage` (PATCH/DELETE → 403), `last_leader_cannot_leave_or_be_demoted`, `admin_can_delete_any_team`, `non_member_cannot_list_members` ; `cli.rs` : `grant_then_admin_sees_all_teams`, `reset_password_allows_login_with_new_one`, `unknown_user_is_error`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.**
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 5 : Logique pure de l'état de course
@@ -144,7 +144,7 @@
   - `enum Change { ActiveDriver(Option<String>), Presence, Session(SessionSummary), Lap(LapRecord) }` : ce que la tâche d'équipe doit écrire en base (`Session`, `Lap`) puis diffuser.
 
 - [ ] **Step 1 : Tests** : `active_driver_is_latest_driving`, `spectate_and_idle_never_active`, `presence_expires_after_15s`, `laps_only_from_active_driver`, `duplicate_lap_ignored`, `lap_of_other_session_is_ignored` (Review Focus 3), `new_session_resets_laps`, `stint_splits_on_driver_change_and_after_pit_lap`, `averages_skip_pit_invalid_and_null` (6 tours dont 1 pit, 1 invalidé, 1 `fuel_used` null → moyenne des 5 derniers tours valides, `laps_used` exact), `averages_null_without_valid_lap`, `restore_rebuilds_stints_and_averages`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server hub::state`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server hub::state`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.**
 - [ ] **Step 4 : Lancer** la même commande. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
@@ -167,9 +167,9 @@
   - Règles de la tâche : présences indexées par **compte** avec un compteur de connexions (fermer une connexion d'un compte qui en a une autre ne retire rien) ; `car`/`field`/`env` acceptés du pilote actif seulement, sinon un `Rejected{NotActiveDriver}` à la première occurrence par connexion ; changement de pilote actif → `ActiveDriverChanged` à tous les bridges et `ActiveDriver` + `Stints` aux sites ; `Session` et `Lap` écrits en base **avant** diffusion (`INSERT … ON CONFLICT DO NOTHING`) ; pour `Session`, si la ligne existe déjà avec un circuit vide (créée par un envoi de tour, Task 9), le circuit et le type sont complétés ; échec d'écriture → journalisé, rien n'est diffusé pour ce tour ; minuterie `tick` → `expire`.
 
 - [ ] **Step 1 : Tests** (`tests/hub.rs`, base de test, sans WebSocket, `Timings` courts) : `laps_persist_and_reload_after_restart` (deux `Hub` successifs sur la même base : le second rend les mêmes tours, relais et moyennes), `presence_expires_and_active_driver_changes` (Review Focus 2 : TTL 300 ms ; le bridge actif se tait ; l'autre bridge reçoit `ActiveDriverChanged`, le site `ActiveDriver`), `non_active_car_rejected_once`, `strategy_conflict_returns_current`, `chat_rate_limited_and_history_reloaded`, `idle_team_task_stops_and_restarts`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server --test hub`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server --test hub`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.**
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 7 : WebSocket bridge
@@ -184,9 +184,9 @@
 - Helper test : `FakeBridge::connect(app, token, team) -> FakeBridge` avec `send(BridgeMessage)`, `recv() -> ServerMessage` (timeout 2 s), `expect_closed_with(reason)`.
 
 - [ ] **Step 1 : Tests** : `bad_token_rejected_and_closed_with_reason`, `not_member_rejected`, `bad_version_rejected`, `no_hello_closes_after_timeout` (timeout réglable en test), `welcome_gives_active_driver`, `second_driver_gets_active_driver_changed`, `reconnect_overlap_keeps_active_driver` (Review Focus 1 : même compte, nouvelle connexion puis fermeture de l'ancienne → pas de `ActiveDriverChanged`), `garbage_gives_error_and_keeps_connection`, `oversized_frame_closes`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server --test ws_bridge`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server --test ws_bridge`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.**
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 8 : WebSocket site
@@ -200,9 +200,9 @@
 - Produces : en-tête `Origin` ≠ `SITE_ORIGIN` → `Rejected{BadOrigin}` et fermeture ; `hello` (10 s) → jeton, appartenance, version comme le bridge ; puis `Welcome{role}` suivi de `Snapshot`. Écriture : une boucle qui envoie les `events` dans l'ordre, la voiture au plus toutes les 100 ms et le classement au plus toutes les 500 ms quand ils ont changé. Lecture : `StrategyEdit` → `Strategy` diffusé à toute l'équipe ou `StrategyConflict` à l'auteur ; `ChatSend` → `Chat` diffusé ou `Error` à l'auteur.
 
 - [ ] **Step 1 : Tests** : `bad_origin_rejected`, `snapshot_after_hello_has_laps_and_strategy`, `car_throttled_to_10hz` (le faux bridge envoie 40 `car` en 1 s ; le site en reçoit entre 8 et 12, le dernier reçu est le dernier envoyé), `lap_reaches_every_site_once`, `strategy_conflict_to_author_only`, `chat_broadcast_and_too_long_rejected`, `slow_site_is_dropped_others_continue` (Review Focus 5 : un site ne lit plus ; après plus de 256 événements il est fermé ; un second site reçoit toujours les tours), `reconnect_gets_fresh_snapshot`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server --test ws_site`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server --test ws_site`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.**
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 9 : Analyse des tours et conservation
@@ -219,10 +219,10 @@
   - `GET /api/teams/:id/sessions` → `[{ id, kind, track, started_at_ms, laps }]` (récentes d'abord) ; `GET /api/sessions/:id/laps` → `[{ lap, driver_name, lap_time, invalidated, avg_speed_kmh, sample_count, has_samples }]` ; `GET /api/sessions/:id/laps/:lap` → `LapUpload` décompressé, ou 410 « Échantillons supprimés (conservation N jours) » ; membres ou admin, sinon 403 ; `DELETE /api/sessions/:id` chef ou admin.
   - `retention::sweep(&PgPool, days, now) -> u64` (met `samples_gz` à NULL au-delà de `days` ; 0 → rien) ; lancé au démarrage puis toutes les heures, journalise le nombre de tours touchés.
 
-- [ ] **Step 1 : Tests** : `parse_session_id` unitaire (`fbt-24h_RACE_1765400000`, `team_id_with_underscore_is_parsed` → `fbt_24h` (Review Focus 4), `nounderscore` → None, type inconnu → None) ; `upload_201_then_200`, `upload_not_member_422`, `upload_creates_unknown_session`, `upload_empty_samples_422`, `get_lap_roundtrip_samples`, `non_member_cannot_read_analysis`, `member_cannot_delete_session_leader_can`, `retention_clears_old_samples_keeps_summary` (puis le GET du tour → 410), `retention_zero_keeps_everything`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-server --test laps`. Attendu : FAIL.
+- [ ] **Step 1 : Tests** : `parse_session_id` unitaire (`nmfs-24h_RACE_1765400000`, `team_id_with_underscore_is_parsed` → `nmfs_24h` (Review Focus 4), `nounderscore` → None, type inconnu → None) ; `upload_201_then_200`, `upload_not_member_422`, `upload_creates_unknown_session`, `upload_empty_samples_422`, `get_lap_roundtrip_samples`, `non_member_cannot_read_analysis`, `member_cannot_delete_session_leader_can`, `retention_clears_old_samples_keeps_summary` (puis le GET du tour → 410), `retention_zero_keeps_everything`.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-server --test laps`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter.**
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 10 : Adapter le bridge aux réponses du nouveau serveur
@@ -235,23 +235,23 @@
 - Produces : `ApiError::Rejected(String)` (réponse 422, texte de `error`). `check()` : `401` → `Unauthorized` ; `422` → `Rejected` ; autre non-2xx → `Server(code, texte)`. (403 et 404 ne veulent plus dire « jeton refusé ».) `run_uploader` : `Rejected` → le tour est retiré de la file, ligne `warn` « Tour refusé par le serveur : <raison>, supprimé de la file » ; on passe au suivant sans attente.
 
 - [ ] **Step 1 : Tests** : dans `api.rs`, `status_mapping` (401 → Unauthorized, 403 → Server(403), 404 → Server(404), 422 → Rejected avec le texte) ; dans `tests/uploader.rs`, `rejected_lap_is_dropped_and_next_sent` (wiremock : premier tour 422, second 201 → file vide, une ligne warn).
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-bridge`. Attendu : FAIL (variant absent). Ajuster les tests existants qui attendaient 403/404 → Unauthorized.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-bridge`. Attendu : FAIL (variant absent). Ajuster les tests existants qui attendaient 403/404 → Unauthorized.
 - [ ] **Step 3 : Implémenter.**
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-bridge` et `cargo test -p fbt-server`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-bridge` et `cargo test -p nmfs-server`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 11 : Déploiement : build Linux statique, CI, documentation
 
 **Files:**
-- Create : `.github/workflows/server.yml`, `bridge-rs/server/deploy/fbt-server.service`, `bridge-rs/server/deploy/fbt-server.env.example`, `bridge-rs/server/README.md`
+- Create : `.github/workflows/server.yml`, `bridge-rs/server/deploy/nmfs-server.service`, `bridge-rs/server/deploy/nmfs-server.env.example`, `bridge-rs/server/README.md`
 
 **Interfaces:**
 - Produces :
-  - Workflow (déclenché sur `push` et `pull_request` touchant `bridge-rs/server/**` ou `bridge-rs/crates/protocol/**`, et manuellement) : job `test` sur `ubuntu-latest` avec un service `postgres:16`, `TEST_DATABASE_URL` défini, `cargo test -p fbt-server -p protocol` ; job `build` : cible `x86_64-unknown-linux-musl` (`musl-tools`), `cargo build -p fbt-server --release --target x86_64-unknown-linux-musl`, artefact `fbt-server`. Ne compile jamais `lmu-reader` ni l'app (en-tête LMU absent en CI).
-  - Unité systemd : utilisateur dédié `fbt`, `EnvironmentFile=/etc/fbt-server.env` (droits 600), `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`.
-  - `fbt-server.env.example` : toutes les variables avec des valeurs factices et un commentaire chacune (`DATABASE_URL=postgres://USER:PASSWORD@HOST:PORT/DB?sslmode=require`).
-  - README : variables ; mise en route sur le VPS (utilisateur, binaire, env, `systemctl enable --now`) ; **les deux modes Cloudflare** (tunnel : `cloudflared` vers `127.0.0.1:8080`, `PROXY_MODE=cloudflare-tunnel` ; proxy DNS : `LISTEN_ADDR=0.0.0.0:8080`, `PROXY_MODE=cloudflare-proxy`, pare-feu limité aux IP Cloudflare) ; OVH Cloud DB (`sslmode=require` au minimum, `verify-full` avec le certificat OVH si disponible ; l'ancien serveur désactivait la vérification) ; premier admin (`fbt-server admin grant`) ; sauvegarde ; mise à jour du binaire ; ce que vérifie `/health`.
+  - Workflow (déclenché sur `push` et `pull_request` touchant `bridge-rs/server/**` ou `bridge-rs/crates/protocol/**`, et manuellement) : job `test` sur `ubuntu-latest` avec un service `postgres:16`, `TEST_DATABASE_URL` défini, `cargo test -p nmfs-server -p protocol` ; job `build` : cible `x86_64-unknown-linux-musl` (`musl-tools`), `cargo build -p nmfs-server --release --target x86_64-unknown-linux-musl`, artefact `nmfs-server`. Ne compile jamais `lmu-reader` ni l'app (en-tête LMU absent en CI).
+  - Unité systemd : utilisateur dédié `nmfs`, `EnvironmentFile=/etc/nmfs-server.env` (droits 600), `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`.
+  - `nmfs-server.env.example` : toutes les variables avec des valeurs factices et un commentaire chacune (`DATABASE_URL=postgres://USER:PASSWORD@HOST:PORT/DB?sslmode=require`).
+  - README : variables ; mise en route sur le VPS (utilisateur, binaire, env, `systemctl enable --now`) ; **les deux modes Cloudflare** (tunnel : `cloudflared` vers `127.0.0.1:8080`, `PROXY_MODE=cloudflare-tunnel` ; proxy DNS : `LISTEN_ADDR=0.0.0.0:8080`, `PROXY_MODE=cloudflare-proxy`, pare-feu limité aux IP Cloudflare) ; OVH Cloud DB (`sslmode=require` au minimum, `verify-full` avec le certificat OVH si disponible ; l'ancien serveur désactivait la vérification) ; premier admin (`nmfs-server admin grant`) ; sauvegarde ; mise à jour du binaire ; ce que vérifie `/health`.
 
-- [ ] **Step 1 : Vérifier localement** : `cargo build -p fbt-server --release` sur Windows. Attendu : OK. `cargo test` (workspace complet) et `cd app && npm test`. Attendu : PASS.
+- [ ] **Step 1 : Vérifier localement** : `cargo build -p nmfs-server --release` sur Windows. Attendu : OK. `cargo test` (workspace complet) et `cd app && npm test`. Attendu : PASS.
 - [ ] **Step 2 : Relire le workflow** contre la doc GitHub Actions (syntaxe `services`, `env`, `paths`). Le premier vrai passage aura lieu au push, avec l'accord de l'utilisateur.
 - [ ] **Step 3 : Commit.**

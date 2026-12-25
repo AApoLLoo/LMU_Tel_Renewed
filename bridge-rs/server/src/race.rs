@@ -25,7 +25,7 @@ use std::time::Duration;
 pub const TEAM: &str = "equipe";
 /// PCs in a race.
 pub const MAX_PCS: usize = 16;
-const DB: &str = "fbt.db";
+const DB: &str = "nmfs.db";
 const JOURNAL: &str = "journal.db";
 
 pub struct SeatConfig {

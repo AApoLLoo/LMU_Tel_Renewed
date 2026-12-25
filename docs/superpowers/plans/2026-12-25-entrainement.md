@@ -52,12 +52,12 @@ Le code a avancé depuis l'écriture du plan.
 **Fichiers :** créer `crates/lmu-reader/tests/fixtures/rest/garage_full.json`, `server/tests/fixtures/setup.svm`, `docs/lmu-setups.md`.
 
 - [ ] **Étape 1 :** au garage, enregistrer `GET http://localhost:6397/rest/garage/getPlayerGarageData`. Changer un seul réglage (l'aileron), enregistrer à nouveau, comparer.
-- [ ] **Étape 2 :** dans le jeu, enregistrer ce setup sous « fbt-test-a », puis avec l'aileron d'origine sous « fbt-test-b ». Comparer les deux fichiers.
-- [ ] **Étape 3 :** copier « fbt-test-a » sous « fbt-test-c » avec l'aileron changé à la main. Vérifier que le jeu le montre, le charge et affiche la bonne valeur. Essayer aussi une valeur hors limites, et noter ce que fait le jeu.
+- [ ] **Étape 2 :** dans le jeu, enregistrer ce setup sous « nmfs-test-a », puis avec l'aileron d'origine sous « nmfs-test-b ». Comparer les deux fichiers.
+- [ ] **Étape 3 :** copier « nmfs-test-a » sous « nmfs-test-c » avec l'aileron changé à la main. Vérifier que le jeu le montre, le charge et affiche la bonne valeur. Essayer aussi une valeur hors limites, et noter ce que fait le jeu.
 - [ ] **Étape 4 :** écrire dans `docs/lmu-setups.md` : clés, forme des valeurs, limites connues ou non, dossier par circuit, encodage, fins de ligne, et s'il faut quitter puis rouvrir le menu.
 - [ ] **Étape 5 : décider.**
   - Le garage donne tout le setup → tâche 6 telle quelle. Sinon → la tâche 6 garde seulement le nom du setup, saisi par le pilote.
-  - Le jeu charge « fbt-test-c » → tâche 7. Sinon → la tâche 7 est abandonnée, et on le dit à Antoine.
+  - Le jeu charge « nmfs-test-c » → tâche 7. Sinon → la tâche 7 est abandonnée, et on le dit à Antoine.
 - [ ] **Étape 6 :** commit « Docs: what LMU gives and accepts for car setups ».
 
 ### Task 2 : le bridge annonce chaque départ des stands
@@ -144,7 +144,7 @@ export function compareRuns(a: RunStats, b: RunStats): RunComparison
 - [ ] **Étape 2 : tests site.** `lists_runs_with_stats` ; `comparison_says_inconclusive` ; `best_laps_open_in_telemetry` (Télémétrie s'ouvre sur les deux tours) ; `running_test_shows_laps_done` ; `note_is_saved_on_blur` ; `solo_opens_on_training` ; `empty_state_explains_what_to_do`.
 - [ ] **Étape 3 :** ÉCHEC des deux côtés.
 - [ ] **Étape 4 : implémenter** avec les composants de `site/src/ui/`. Remplir aussi la démo.
-- [ ] **Étape 5 :** `cargo test -p fbt-server` ; dans `site/` : `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` → tout passe. Regarder l'onglet dans la démo, en large et à 900 px.
+- [ ] **Étape 5 :** `cargo test -p nmfs-server` ; dans `site/` : `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` → tout passe. Regarder l'onglet dans la démo, en large et à 900 px.
 - [ ] **Étape 6 :** commit « Site, Server: training tab with tests, runs and their comparison ».
 
 ### Task 5 : une stratégie à partir de l'entraînement

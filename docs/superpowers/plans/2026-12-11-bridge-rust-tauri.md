@@ -1,4 +1,4 @@
-# Bridge FBT Rust + Tauri : plan de mise en œuvre
+# Bridge NMFS Rust + Tauri : plan de mise en œuvre
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -21,9 +21,9 @@
 - `PROTOCOL_VERSION = 1`.
 - Cadences : `car` 20 Hz, `field` 2 Hz, `env` 5 s, `presence` 1 Hz. Constantes dans un seul fichier.
 - Reconnexion : 1 s, doublée à chaque échec, plafond 30 s.
-- File des tours : `%APPDATA%\FBT Bridge\laps\`, plafond 500 Mo ou 7 jours.
-- Le mot de passe n'est jamais écrit sur le disque ; seul le jeton est stocké (keyring, service `fbt-bridge`).
-- Réglages : `%APPDATA%\FBT Bridge\config.json`. URL serveur par défaut : `https://api.racetelemetrybyfbt.com`.
+- File des tours : `%APPDATA%\NMFS\laps\`, plafond 500 Mo ou 7 jours.
+- Le mot de passe n'est jamais écrit sur le disque ; seul le jeton est stocké (keyring, service `nmfs-bridge`).
+- Réglages : `%APPDATA%\NMFS\config.json`. URL serveur par défaut : `https://api.racetelemetrybyfbt.com`.
 - Exe final ≤ 15 Mo ; CPU < 1 % d'un cœur en course.
 - Interface en français.
 - Chaque message de commit se termine par la ligne `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -74,7 +74,7 @@
   - `Snapshot::vehicle_count(&self) -> usize`
   - `Snapshot::as_bytes(&self) -> &[u8]` et `Snapshot::from_bytes(&[u8]) -> Result<Snapshot, ReaderError>` (taille exacte exigée), pour la capture et le rejeu.
   - `pub enum ReaderError { GameNotRunning, BadSnapshotSize { expected: usize, got: usize }, Io(std::io::Error), Windows(String) }` (`thiserror`)
-  - `lmu_reader::testing::SnapBuilder` (module derrière la feature `testing`, pour que `fbt-bridge` l'utilise dans ses tests via `dev-dependencies`) : construit un `SharedMemoryObjectOut` avec les événements voulus ; méthodes `player(idx)`, `session(kind_raw: i32, paused: bool)`, `lap(n: i32)`, `fuel(l: f64)`, `in_pits(bool)`, `speed_ms(f64)`, `steering(f64)`, `lap_dist(f64)`, `vehicles(n)`, `set_telem(idx, |&mut TelemInfoV01|)`, `set_scoring(idx, |&mut VehicleScoringInfoV01|)`, `build() -> Box<SharedMemoryObjectOut>`, `snapshot() -> Snapshot`.
+  - `lmu_reader::testing::SnapBuilder` (module derrière la feature `testing`, pour que `nmfs-bridge` l'utilise dans ses tests via `dev-dependencies`) : construit un `SharedMemoryObjectOut` avec les événements voulus ; méthodes `player(idx)`, `session(kind_raw: i32, paused: bool)`, `lap(n: i32)`, `fuel(l: f64)`, `in_pits(bool)`, `speed_ms(f64)`, `steering(f64)`, `lap_dist(f64)`, `vehicles(n)`, `set_telem(idx, |&mut TelemInfoV01|)`, `set_scoring(idx, |&mut VehicleScoringInfoV01|)`, `build() -> Box<SharedMemoryObjectOut>`, `snapshot() -> Snapshot`.
 
 - [ ] **Step 1 : Écrire les tests** dans `snapshot.rs` :
   - `scoring_not_copied_without_event` : source avec `mNumVehicles = 3` et aucun événement → `vehicle_count() == 0` après `apply_frame`.
@@ -126,7 +126,7 @@
   - `pub struct RestPoller` : `RestPoller::new(base_url: &str) -> RestPoller` (client reqwest, délai 1 s) ; `async fn poll(&mut self, now: Instant) -> &RestData` interroge chaque route dont l'intervalle est écoulé ; `fn reset_session(&mut self)` force la relecture des routes non répétées.
   - Routes, clés et intervalles : copier les tables `TASKSET_LMU`, `LMU_*` et `COMMON_WEATHERFORECAST` de `LMU_BridgeV2-main/adapter/rf2_restapi.py` (lignes ~150-208) ; les fonctions de décodage `expected_usage`, `steerlock_to_number`, `export_wheels`, `stint_ve_usage`, `EstimatePitTime`, `forecast_rf2` sont dans `adapter/rf2_restapi.py` et `process/*.py`. Une route qui échoue ou dépasse 1 s laisse ses champs à `None`.
   - `pub struct ReplaySource` : `ReplaySource::from_file(path: &Path) -> Result<ReplaySource, ReaderError>` ; implémente `GameSource` en renvoyant chaque image enregistrée dans l'ordre, puis `Timeout` en boucle.
-  - Format du fichier de capture : en-tête `b"FBTCAP01"`, `u32` taille d'un instantané, puis les images (`Snapshot::as_bytes`) à la suite, plus un fichier JSON voisin `<nom>.rest.json` avec les réponses REST brutes par route.
+  - Format du fichier de capture : en-tête `b"NMFSCAP1"`, `u32` taille d'un instantané, puis les images (`Snapshot::as_bytes`) à la suite, plus un fichier JSON voisin `<nom>.rest.json` avec les réponses REST brutes par route.
   - `examples/capture.rs` : `cargo run -p lmu-reader --example capture -- <fichier> <secondes>` enregistre depuis le vrai jeu.
 
 - [ ] **Step 1 : Écrire les fixtures** (une réponse par route, construite à partir des clés des tables Python) et les tests :
@@ -138,7 +138,7 @@
   - `replay_rejects_bad_header` : en-tête faux → `Err`.
 - [ ] **Step 2 : Lancer** `cargo test -p lmu-reader --test rest --test replay`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter** `rest.rs`, `replay.rs`, `examples/capture.rs`.
-- [ ] **Step 4 : Lancer** `cargo test -p lmu-reader`. Attendu : PASS. Si LMU est lancé, `cargo run -p lmu-reader --example capture -- captures/essai.fbtcap 60` produit un fichier ; les captures vont dans `bridge-rs/captures/` (ajouté au `.gitignore` : elles dérivent des données du jeu).
+- [ ] **Step 4 : Lancer** `cargo test -p lmu-reader`. Attendu : PASS. Si LMU est lancé, `cargo run -p lmu-reader --example capture -- captures/essai.nmfscap 60` produit un fichier ; les captures vont dans `bridge-rs/captures/` (ajouté au `.gitignore` : elles dérivent des données du jeu).
 - [ ] **Step 5 : Commit.**
 
 ### Task 5 : Format des données (`protocol`)
@@ -174,8 +174,8 @@
 ### Task 6 : Application Tauri (squelette) et logique de course
 
 **Files :**
-- Create : `bridge-rs/app/package.json` (scripts `dev`, `build`, `test`, `tauri`), `vite.config.ts` (`root: "ui"`, `build.outDir: "../dist"`, port 1420), `tsconfig.json`, `tailwind.config.js`, `postcss.config.js`, `ui/index.html`, `ui/src/main.tsx` (écran vide « FBT Bridge »)
-- Create : `bridge-rs/app/src-tauri/Cargo.toml` (crate `fbt-bridge`), `build.rs`, `tauri.conf.json` (identifiant `com.fbt.bridge`, `frontendDist: "../dist"`, `devUrl: "http://localhost:1420"`, fenêtre 420×640), `capabilities/default.json`, `icons/` (depuis `LMU_BridgeV2-main/Logo_Team_LMU_CARRE.ico`), `src/main.rs`, `src/lib.rs`
+- Create : `bridge-rs/app/package.json` (scripts `dev`, `build`, `test`, `tauri`), `vite.config.ts` (`root: "ui"`, `build.outDir: "../dist"`, port 1420), `tsconfig.json`, `tailwind.config.js`, `postcss.config.js`, `ui/index.html`, `ui/src/main.tsx` (écran vide « NMFS »)
+- Create : `bridge-rs/app/src-tauri/Cargo.toml` (crate `nmfs-bridge`), `build.rs`, `tauri.conf.json` (identifiant `com.nmfs.bridge`, `frontendDist: "../dist"`, `devUrl: "http://localhost:1420"`, fenêtre 420×640), `capabilities/default.json`, `icons/` (depuis `LMU_BridgeV2-main/Logo_Team_LMU_CARRE.ico`), `src/main.rs`, `src/lib.rs`
 - Create : `src-tauri/src/rates.rs`, `src-tauri/src/convert.rs`, `src-tauri/src/race.rs`
 
 **Interfaces :**
@@ -188,7 +188,7 @@
     - nouvelle session si le type de session change ou si le n° de tour recule : émet `SessionStarted` avec `session_id = "<team_id>_<KIND>_<now_unix>"` et remet le suivi des tours à zéro ;
     - fin de tour quand `mLapNumber` augmente : `fuel_used = départ − arrivée` seulement si positif et sans passage aux stands, sinon `None` et `pit_lap = true` ; idem pour l'énergie ; `lap_time` = `mLastLapTime` du scoring s'il correspond déjà au tour fini, sinon `None` (pas d'attente active).
 
-- [ ] **Step 1 : Initialiser l'app.** `npm install` dans `bridge-rs/app` (react, react-dom, @tauri-apps/api, @tauri-apps/cli, vite, @vitejs/plugin-react, typescript, tailwindcss, vitest, @testing-library/react, jsdom). Vérifier : `npm run tauri dev` ouvre une fenêtre « FBT Bridge ».
+- [ ] **Step 1 : Initialiser l'app.** `npm install` dans `bridge-rs/app` (react, react-dom, @tauri-apps/api, @tauri-apps/cli, vite, @vitejs/plugin-react, typescript, tailwindcss, vitest, @testing-library/react, jsdom). Vérifier : `npm run tauri dev` ouvre une fenêtre « NMFS ».
 - [ ] **Step 2 : Écrire les tests** (dans chaque module, avec des `Snapshot` construits via `lmu_reader::testing::SnapBuilder` ; ajouter `lmu-reader = { path = "...", features = ["testing"] }` en `dev-dependencies`) :
   - `scheduler_first_call_all_due`, `scheduler_car_every_50ms_field_every_500ms` (avancer `now` de 50 ms × 10 → 10 `car`, 1 `field` après le premier tour).
   - `nan_becomes_none` : `mEngineRPM = NaN` → `car(...).unwrap().rpm == None`.
@@ -199,9 +199,9 @@
   - `lap_going_back_starts_new_session` (Review Focus 2) : tour 12 puis tour 0 → `session_started.is_some()`, `lap_completed.is_none()`.
   - `session_type_change_starts_new_session` : type 5 → 10 → nouveau `session_id` contenant `_RACE_`.
   - `pit_state` : `mInPits = true` en course → `DriverState::Pit`.
-- [ ] **Step 3 : Lancer** `cargo test -p fbt-bridge`. Attendu : FAIL.
+- [ ] **Step 3 : Lancer** `cargo test -p nmfs-bridge`. Attendu : FAIL.
 - [ ] **Step 4 : Implémenter** `rates.rs`, `convert.rs`, `race.rs`.
-- [ ] **Step 5 : Lancer** `cargo test -p fbt-bridge`. Attendu : PASS.
+- [ ] **Step 5 : Lancer** `cargo test -p nmfs-bridge`. Attendu : PASS.
 - [ ] **Step 6 : Commit** (sans `node_modules/` ni `dist/`).
 
 ### Task 7 : Enregistrement des tours, file sur disque et envoi
@@ -227,9 +227,9 @@
   - `uploader_retries_then_deletes` (wiremock) : 500 puis 200 → le fichier est supprimé après le second essai.
   - `uploader_survives_restart` : fichier laissé dans le dossier, nouvelle `LapQueue` sur le même dossier → envoyé.
   - `login_unauthorized` : 401 → `ApiError::Unauthorized`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-bridge`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-bridge`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter** `recorder.rs`, `lap_queue.rs`, `api.rs`.
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-bridge`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-bridge`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 8 : Liaison WebSocket avec le serveur
@@ -253,9 +253,9 @@
   - `presence_only_when_not_active` : le faux serveur envoie `Rejected { NotActiveDriver }` ; le test envoie `Car` puis `Presence` → seul `presence` arrive. Après `ActiveDriverChanged` vers ce pilote, `car` arrive.
   - `bad_token_stops_link` (Review Focus 5) : `Rejected { BadToken }` → statut `Unauthorized`, et aucune nouvelle connexion dans les 3 s suivantes.
   - `drops_messages_while_disconnected` : serveur arrêté, 100 `Car` envoyés avec `try_send` → pas de blocage ; au retour, le premier message après `hello` n'est pas un vieux `car` mis en attente.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-bridge --test link`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-bridge --test link`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter** `link.rs` et `log.rs`.
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-bridge`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-bridge`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 9 : Moteur (orchestration) et état pour l'interface
@@ -268,7 +268,7 @@
 - Consumes : `GameSource`, `ShmSource`, `ShmNames`, `ReplaySource`, `RestPoller`, `Scheduler`, `convert::*`, `RaceTracker`, `LapRecorder`, `LapQueue`, `run_uploader`, `spawn_link`, `LogSink`.
 - Produces :
   - `config.rs` : `#[derive(Serialize, Deserialize, Default)] pub struct Config { team_id: Option<String>, team_label: Option<String>, record_laps: bool, debug: bool, server_url: String }` ; `Config::load(dir: &Path) -> Config` (fichier absent ou illisible → défauts, et l'erreur va dans les logs) ; `Config::save(&self, dir: &Path) -> io::Result<()>`.
-  - `auth_store.rs` : `pub trait TokenStore: Send + Sync { fn get(&self) -> Option<String>; fn set(&self, token: &str) -> Result<(), String>; fn clear(&self); }`, avec `KeyringStore` (service `fbt-bridge`, compte `token`) et `MemoryStore` pour les tests.
+  - `auth_store.rs` : `pub trait TokenStore: Send + Sync { fn get(&self) -> Option<String>; fn set(&self, token: &str) -> Result<(), String>; fn clear(&self); }`, avec `KeyringStore` (service `nmfs-bridge`, compte `token`) et `MemoryStore` pour les tests.
   - `engine.rs` : `pub struct Engine` ; `Engine::start(source_factory: Box<dyn Fn() -> Result<Box<dyn GameSource>, ReaderError> + Send>, cfg: Config, token: String, driver_label: String, log: LogSink) -> Engine` ; `fn stop(self)` ; `fn ui_state(&self) -> watch::Receiver<UiState>`.
   - Fil de lecture dédié (thread, pas tokio) : `next_frame` avec `timeout = 200 ms`. Après 2 s sans nouvelle image, le jeu est considéré parti : la source est fermée, puis `source_factory()` est rappelée toutes les 2 s (`GAME_RETRY`). Les messages passent par `Scheduler`, `RaceTracker`, `convert`, puis `LinkHandle.tx.try_send`. `RestPoller` tourne dans une tâche tokio et partage son dernier `RestData` via `watch`.
   - `enum GameStatus { NotRunning, NoFrames, InMenu, OnTrack }` ; `enum ServerStatus { Connecting, Connected, Retrying { in_s: u32 }, PresenceOnly, Unauthorized, Refused { message: String } }` (traduit depuis `LinkStatus`) ; `struct DriverStatus { state: DriverState, active_driver: Option<String>, me_active: bool }`.
@@ -279,9 +279,9 @@
   - `lap_completed_reaches_server_and_queue` : `record_laps = true` → un `lap_completed` reçu et un fichier dans la file (dossier temporaire).
   - `game_lost_then_back` (Review Focus 1) : la fabrique renvoie une source qui donne `Timeout` en boucle, puis `GameNotRunning` deux fois, puis une `ReplaySource` → `UiState.game` passe par « en pause / plus d'images », puis « jeu non lancé », puis « en course », sans panique.
   - `ui_state_throttled` : sur 1 s, au plus 5 publications de `UiState`.
-- [ ] **Step 2 : Lancer** `cargo test -p fbt-bridge --test engine_replay`. Attendu : FAIL.
+- [ ] **Step 2 : Lancer** `cargo test -p nmfs-bridge --test engine_replay`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter** `config.rs`, `auth_store.rs`, `engine.rs`.
-- [ ] **Step 4 : Lancer** `cargo test -p fbt-bridge`. Attendu : PASS.
+- [ ] **Step 4 : Lancer** `cargo test -p nmfs-bridge`. Attendu : PASS.
 - [ ] **Step 5 : Commit.**
 
 ### Task 10 : Interface (écrans, commandes Tauri, zone de notification)
@@ -313,7 +313,7 @@
   - `Logs.test.tsx` : 600 lignes reçues → 500 affichées ; filtre « erreur » → seules les erreurs restent.
 - [ ] **Step 2 : Lancer** `npm test` dans `bridge-rs/app`. Attendu : FAIL.
 - [ ] **Step 3 : Implémenter** les commandes, le tray et les écrans.
-- [ ] **Step 4 : Lancer** `npm test` et `cargo test -p fbt-bridge`. Attendu : PASS. Puis `npm run tauri dev` : l'écran Connexion s'affiche ; avec un serveur injoignable, l'erreur est lisible et l'app ne se fige pas.
+- [ ] **Step 4 : Lancer** `npm test` et `cargo test -p nmfs-bridge`. Attendu : PASS. Puis `npm run tauri dev` : l'écran Connexion s'affiche ; avec un serveur injoignable, l'erreur est lisible et l'app ne se fige pas.
 - [ ] **Step 5 : Commit.**
 
 ### Task 11 : Mise à jour automatique, build de l'exe, validation en jeu
@@ -324,12 +324,12 @@
 
 - [ ] **Step 1 : Générer la clé de signature** hors du repo (`%USERPROFILE%\.fbt-bridge\updater.key`), mettre la clé publique dans `tauri.conf.json`.
 - [ ] **Step 2 : Écrire le test** `update_blocked_while_driving` (Rust) : la fonction `can_install_update(state: &UiState) -> bool` renvoie `false` quand le pilote est au volant et `true` sinon.
-- [ ] **Step 3 : Implémenter** la vérification et `can_install_update`. Lancer `cargo test -p fbt-bridge`. Attendu : PASS.
+- [ ] **Step 3 : Implémenter** la vérification et `can_install_update`. Lancer `cargo test -p nmfs-bridge`. Attendu : PASS.
 - [ ] **Step 4 : Build** : `npm run tauri build` dans `bridge-rs/app`. Attendu : un exe dans `src-tauri/target/release/` (ou `bridge-rs/target/release/`) de 15 Mo au plus, et un installeur NSIS.
 - [ ] **Step 5 : Validation manuelle avec LMU** (essais, puis une course courte) :
-  - lancer `cargo run -p lmu-reader --example capture -- captures/reel.fbtcap 120` et vérifier que `cargo test` passe aussi avec cette capture rejouée (ajouter un test `#[ignore]` `replay_real_capture` qui lit `captures/reel.fbtcap` si le fichier existe) ;
+  - lancer `cargo run -p lmu-reader --example capture -- captures/reel.nmfscap 120` et vérifier que `cargo test` passe aussi avec cette capture rejouée (ajouter un test `#[ignore]` `replay_real_capture` qui lit `captures/reel.nmfscap` si le fichier existe) ;
   - l'écran Course affiche la même position, le même carburant et le même dernier tour que le jeu ;
-  - CPU de `fbt-bridge.exe` < 1 % dans le Gestionnaire des tâches pendant 5 min de roulage ;
+  - CPU de `nmfs-bridge.exe` < 1 % dans le Gestionnaire des tâches pendant 5 min de roulage ;
   - quitter LMU en roulant : le voyant Jeu passe à « jeu non lancé » en moins de 5 s, sans plantage.
   Noter les résultats dans `bridge-rs/README.md` (section « Validation »).
 - [ ] **Step 6 : Commit.**

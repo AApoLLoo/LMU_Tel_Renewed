@@ -1,8 +1,8 @@
 //! A team race held by several PCs, linked in memory.
 
-use fbt_server::db;
-use fbt_server::replica::{PcInfo, Peers, Replica, Reply};
-use fbt_server::store::{Stmt, Store, StoreError, now_ms};
+use nmfs_server::db;
+use nmfs_server::replica::{PcInfo, Peers, Replica, Reply};
+use nmfs_server::store::{Stmt, Store, StoreError, now_ms};
 use sqlx::{Row, SqlitePool};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -77,7 +77,7 @@ impl Table {
     async fn hosts(&self, name: &str) -> Pc {
         let dir = self.dir.path().join(name);
         std::fs::create_dir_all(&dir).unwrap();
-        let db = db::connect(&dir.join("fbt.db")).await.unwrap();
+        let db = db::connect(&dir.join("nmfs.db")).await.unwrap();
         let links = Arc::new(Links(self.net.clone(), name.into()));
         let replica = Replica::create(db.clone(), &dir.join("journal.db"), Self::info(name), links).await.unwrap();
         let pc = self.seat(name, dir, db, replica);
@@ -89,7 +89,7 @@ impl Table {
     async fn copies(&self, name: &str, leader: &Pc) -> Pc {
         let dir = self.dir.path().join(format!("{name}-{}", now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
-        leader.replica.copy_to(&dir.join("fbt.db")).await.unwrap();
+        leader.replica.copy_to(&dir.join("nmfs.db")).await.unwrap();
         let pc = self.sits(name, dir).await;
         leader.replica.join(pc.replica.id(), Self::info(name)).await.unwrap();
         pc
@@ -97,7 +97,7 @@ impl Table {
 
     /// With what its folder holds.
     async fn sits(&self, name: &str, dir: PathBuf) -> Pc {
-        let db = db::connect(&dir.join("fbt.db")).await.unwrap();
+        let db = db::connect(&dir.join("nmfs.db")).await.unwrap();
         let links = Arc::new(Links(self.net.clone(), name.into()));
         let replica = Replica::open(db.clone(), &dir.join("journal.db"), Self::info(name), links).await.unwrap();
         self.seat(name, dir, db, replica)

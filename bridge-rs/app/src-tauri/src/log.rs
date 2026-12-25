@@ -84,7 +84,7 @@ impl Write for ServerLine {
 /// Shows what goes wrong in the server the app runs itself, such as a lap that could not be saved.
 pub fn server_errors(log: LogSink) -> impl tracing::Subscriber + Send + Sync {
     let lines = tracing_subscriber::fmt::layer().without_time().with_ansi(false).with_level(false).with_target(false).with_writer(move || ServerLine(log.clone()));
-    tracing_subscriber::registry().with(lines).with(Targets::new().with_target("fbt_server", LevelFilter::ERROR))
+    tracing_subscriber::registry().with(lines).with(Targets::new().with_target("nmfs_server", LevelFilter::ERROR))
 }
 
 #[cfg(test)]
@@ -95,8 +95,8 @@ mod tests {
     fn the_journal_shows_the_errors_of_the_local_server() {
         let (log, lines) = LogSink::collect();
         tracing::subscriber::with_default(server_errors(log), || {
-            tracing::error!(target: "fbt_server::hub::team", lap = 4, "saving lap failed: disk full");
-            tracing::warn!(target: "fbt_server::hub::team", "too slow");
+            tracing::error!(target: "nmfs_server::hub::team", lap = 4, "saving lap failed: disk full");
+            tracing::warn!(target: "nmfs_server::hub::team", "too slow");
             tracing::error!(target: "iroh::net", "elsewhere");
         });
         let lines: Vec<_> = lines.lock().unwrap().iter().map(|l| (l.level, l.text.clone())).collect();

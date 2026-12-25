@@ -1,10 +1,10 @@
 //! The team race as a mode of the app: ways in and out, restarts, and a space of its own.
 
-use fbt_bridge_lib::auth_store::MemoryStore;
-use fbt_bridge_lib::commands::{Core, SoloState};
-use fbt_bridge_lib::config::Mode;
-use fbt_bridge_lib::shell::Space;
-use fbt_bridge_lib::team::{Race, RaceConfig, Role, TeamLink};
+use nmfs_bridge_lib::auth_store::MemoryStore;
+use nmfs_bridge_lib::commands::{Core, SoloState};
+use nmfs_bridge_lib::config::Mode;
+use nmfs_bridge_lib::shell::Space;
+use nmfs_bridge_lib::team::{Race, RaceConfig, Role, TeamLink};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,7 +68,7 @@ impl App {
 
 /// Another PC that hosts a race.
 async fn elsewhere(dir: &Path) -> Race {
-    let log = fbt_bridge_lib::log::LogSink::discard();
+    let log = nmfs_bridge_lib::log::LogSink::discard();
     Race::open(RaceConfig { key: [1; 32], secret: [5; 16], name: "Max".into(), dir: dir.join("equipe"), site_dir: dir.into(), port: 0, rendezvous: false, to: None, replace: false, log }).await.unwrap()
 }
 
@@ -109,7 +109,7 @@ async fn opening_then_restarting_opens_again() {
 async fn an_older_race_goes_on() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("equipe")).unwrap();
-    fbt_server::db::connect(&dir.path().join("equipe").join("fbt.db")).await.unwrap().close().await;
+    nmfs_server::db::connect(&dir.path().join("equipe").join("nmfs.db")).await.unwrap().close().await;
     std::fs::write(dir.path().join("config.json"), r#"{"mode":"team","hosting":true,"share_name":"Max"}"#).unwrap();
     let mut app = App::at(dir, Arc::default());
     app.open().await;
@@ -128,7 +128,7 @@ async fn the_team_space_is_its_own() {
     assert_ne!(solo.laps_dir, team.laps_dir);
     assert_ne!(solo.config.server_url, team.config.server_url);
     assert_eq!(app.core.space(), Space::Team);
-    assert!(app.dir.path().join("equipe").join("fbt.db").exists() && app.dir.path().join("solo").join("fbt.db").exists());
+    assert!(app.dir.path().join("equipe").join("nmfs.db").exists() && app.dir.path().join("solo").join("nmfs.db").exists());
     app.core.close_space().await;
 }
 
@@ -238,7 +238,7 @@ async fn a_race_is_read_after_its_end() {
     let mut app = app.restarted().await;
     assert_eq!(app.core.boot_state().config.mode, Mode::Solo, "reading is not kept");
     app.core.read_copy(None, &site).await.unwrap();
-    assert!(app.core.read_copy(Some("../fbt"), &site).await.is_err(), "from the list only");
+    assert!(app.core.read_copy(Some("../nmfs"), &site).await.is_err(), "from the list only");
     app.leave().await;
     assert_eq!(app.status().await, 200);
     app.core.close_space().await;

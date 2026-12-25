@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { api, SERVER_URL } from './client'
 import { AuthContext, type Auth, type User } from './useAuth'
 
-const TOKEN_KEY = 'fbt.token'
+const TOKEN_KEY = 'nmfs.token'
 
 export function AuthProvider({ base = SERVER_URL, children }: { base?: string; children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY))

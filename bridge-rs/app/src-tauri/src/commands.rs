@@ -12,9 +12,9 @@ use crate::share::{Invite, Kind, SetupFile, Share, ShareConfig, ShareState, clea
 use crate::solo;
 use crate::team::{self, Race, RaceConfig, Reading, Role, TeamLink};
 use crate::team_keys::{Joined, TeamKeys};
-use fbt_server::embedded::Embedded;
-use fbt_server::guest::Since;
-use fbt_server::race::Pass;
+use nmfs_server::embedded::Embedded;
+use nmfs_server::guest::Since;
+use nmfs_server::race::Pass;
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
 use serde::Serialize;
@@ -156,7 +156,7 @@ fn move_old_laps(laps: &Path) -> std::io::Result<()> {
 }
 
 impl Core {
-    /// `dir` is `%APPDATA%\FBT Bridge`. The second value is a read error, for the logs.
+    /// `dir` is `%APPDATA%\NMFS`. The second value is a read error, for the logs.
     pub fn load(dir: PathBuf, tokens: Arc<dyn TokenStore>, team_keys: Arc<dyn TokenStore>) -> (Core, Option<String>) {
         let (config, err) = Config::load(&dir);
         let moved = move_old_laps(&dir.join("laps")).map_err(|e| format!("Tours en attente non repris : {e}"));
@@ -200,7 +200,7 @@ impl Core {
     /// The race this PC was in when the app closed; the others may be away.
     async fn back_in_race(&self, site_dir: &Path) -> Result<Here, String> {
         let config = self.race_config(&self.config.share_name, None, site_dir)?;
-        let copy = fbt_server::race::peek(&config.dir).await.map_err(|e| format!("Impossible d'ouvrir les données de l'équipe sur ce PC : {e:#}"))?;
+        let copy = nmfs_server::race::peek(&config.dir).await.map_err(|e| format!("Impossible d'ouvrir les données de l'équipe sur ce PC : {e:#}"))?;
         let race = match (copy.history.is_empty(), self.config.hosting) {
             (false, _) => Race::resume(config).await?,
             // Opened by a version without the takeover.
@@ -377,7 +377,7 @@ impl Core {
     pub async fn read_copy(&mut self, old: Option<&str>, site_dir: &Path) -> Result<(), String> {
         self.may_enter_race()?;
         let file = match old {
-            None => self.team_dir().join("fbt.db"),
+            None => self.team_dir().join("nmfs.db"),
             // Only a name from the list.
             Some(name) if self.old_copies().iter().any(|c| c == name) => self.team_dir().join("copies").join(format!("{name}.db")),
             Some(_) => return Err("Cette copie n'existe plus".into()),
@@ -415,7 +415,7 @@ impl Core {
             _ => None,
         };
         let last_host = TeamKeys::load(&*self.team_keys).ok().and_then(|k| k.joined).map(|j| j.host);
-        TeamInfo { state, last_host, has_copy: self.team_dir().join("fbt.db").exists(), old_copies: self.old_copies() }
+        TeamInfo { state, last_host, has_copy: self.team_dir().join("nmfs.db").exists(), old_copies: self.old_copies() }
     }
 
     /// The race goes on in a new one, where this PC has another account. True when it is now in use.

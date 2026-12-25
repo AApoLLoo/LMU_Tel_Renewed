@@ -62,13 +62,13 @@ bridge (Tauri) ──/ws/bridge──┐                       ┌──/ws/site
 bridge ──POST /api/laps──┐   │                       │
                          ▼   ▼                       │
                    ┌───────────────────────────────────┐
-                   │  fbt-server (axum)                │
+                   │  nmfs-server (axum)                │
                    │   TeamHub : une tâche par équipe   │──► PostgreSQL (OVH)
                    │   active, qui possède son état     │
                    └───────────────────────────────────┘
 ```
 
-Un nouveau crate `bridge-rs/server` (binaire `fbt-server`). Le dossier `bridge-rs` garde son nom
+Un nouveau crate `bridge-rs/server` (binaire `nmfs-server`). Le dossier `bridge-rs` garde son nom
 (décision de Claude, section 9). Le crate `protocol` gagne un module `site` (messages serveur ↔ site)
 et exporte ses types TypeScript pour le site.
 
@@ -172,7 +172,7 @@ Admin global : voit toutes les équipes, peut supprimer une équipe ou une sessi
 
 - Variables : `DATABASE_URL` (avec TLS), `JWT_SECRET`, `SITE_ORIGIN`, `LISTEN_ADDR` (défaut `127.0.0.1:8080`), `PROXY_MODE`, `CLOUDFLARE_IP_RANGES` (facultatif), `LAP_SAMPLES_RETENTION_DAYS`, `RUST_LOG`.
 - Un exécutable Linux x86_64 **statique** (musl), pour ne pas dépendre de la distribution du VPS (inconnue), lancé par systemd ; Cloudflare devant. Le README de déploiement couvre les deux modes Cloudflare.
-- `fbt-server serve` (défaut), `fbt-server admin grant <pseudo>`, `fbt-server admin revoke <pseudo>`, `fbt-server admin reset-password <pseudo>` (affiche un mot de passe temporaire).
+- `nmfs-server serve` (défaut), `nmfs-server admin grant <pseudo>`, `nmfs-server admin revoke <pseudo>`, `nmfs-server admin reset-password <pseudo>` (affiche un mot de passe temporaire).
 - `GET /health` → 200 si la base répond.
 - Journaux structurés (tracing) sur la sortie standard, lus par journald.
 

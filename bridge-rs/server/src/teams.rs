@@ -49,8 +49,8 @@ mod tests {
 
     #[test]
     fn team_ids() {
-        assert!(valid_team_id("fbt-24h"));
-        assert!(valid_team_id("fbt_24h"));
+        assert!(valid_team_id("nmfs-24h"));
+        assert!(valid_team_id("nmfs_24h"));
         assert!(!valid_team_id("a"));
         assert!(!valid_team_id("avec espace"));
         assert!(!valid_team_id("équipe"));

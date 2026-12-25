@@ -3,13 +3,13 @@
 mod common;
 
 use common::temp_dir;
-use fbt_server::embedded::{Embedded, EmbeddedConfig, start};
+use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
 use protocol::{LapSample, LapUpload};
 use serde_json::{Value, json};
 use std::path::Path;
 
 fn config(dir: &Path, port: u16) -> EmbeddedConfig {
-    EmbeddedConfig { db_path: dir.join("solo").join("fbt.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into() }
+    EmbeddedConfig { db_path: dir.join("solo").join("nmfs.db"), site_dir: dir.join("site"), port, username: "pilote".into(), team_id: "seul".into() }
 }
 
 async fn get(e: &Embedded, path: &str) -> (u16, Value) {
@@ -62,7 +62,7 @@ async fn restart_keeps_data_and_user() {
     e.stop().await;
 
     let e = start(config(dir.path(), 0)).await.unwrap();
-    let db = fbt_server::db::connect(&dir.path().join("solo").join("fbt.db")).await.unwrap();
+    let db = nmfs_server::db::connect(&dir.path().join("solo").join("nmfs.db")).await.unwrap();
     let counts: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM teams), (SELECT count(*) FROM lap_traces WHERE uploaded_by = (SELECT id FROM users))").fetch_one(&db).await.unwrap();
     assert_eq!(counts, (1, 1, 1));
     assert_eq!(get(&e, "/api/my-lineups").await.0, 200);
@@ -113,7 +113,7 @@ async fn damage_inside_the_db_is_reported() {
     let c = config(dir.path(), 0);
     let path = c.db_path.clone();
     start(c).await.unwrap().stop().await;
-    let db = fbt_server::db::connect(&path).await.unwrap();
+    let db = nmfs_server::db::connect(&path).await.unwrap();
     // The table and its index: an empty table is read through its index alone.
     let pages: Vec<(i64, i64)> = sqlx::query_as("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE tbl_name = 'chat_messages'").fetch_all(&db).await.unwrap();
     db.close().await;

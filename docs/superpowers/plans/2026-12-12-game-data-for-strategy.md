@@ -30,7 +30,7 @@
   - Site: `npm run lint && npm run typecheck && npm test`.
 - Bindings:
   - Regenerate with `cargo test -p protocol -- --ignored export_bindings`.
-  - UI bindings, if touched: `cargo test -p fbt-bridge --test commands -- --ignored export_bindings`.
+  - UI bindings, if touched: `cargo test -p nmfs-bridge --test commands -- --ignored export_bindings`.
 - Never stage `.gitignore` (deleted locally by the user) nor `lmu-server/`.
 
 ## Review Focus
@@ -82,7 +82,7 @@
 
 - [ ] **Step 4: Regenerate bindings and run.**
 
-  `cargo test -p protocol -- --ignored export_bindings`, then `cargo test -p protocol -p fbt-bridge -p fbt-server` → PASS. In `site`: `npm run typecheck && npm test` → PASS.
+  `cargo test -p protocol -- --ignored export_bindings`, then `cargo test -p protocol -p nmfs-bridge -p nmfs-server` → PASS. In `site`: `npm run typecheck && npm test` → PASS.
 
 - [ ] **Step 5: Commit** — "Protocol: track limits, pit stop times, sectors, optimal tyre temperature, hybrid regen, state of charge and lift-and-coast".
 
@@ -123,7 +123,7 @@
     - Sessions JSON `{"SESSSET_tires_available_in_garage":{"currentValue":56}}` → `tyres_available == Some(56)`
     - A missing key → that field `None`
   - `counted_lap_carries_its_sectors` in `race.rs`: scoring counts the lap with `mLastLapTime = 100`, `mLastSector1 = 30`, `mLastSector2 = 65` → `sectors_s == [Some(30), Some(35), Some(35)]`. A lap counted with time −1 gets `[None; 3]`.
-- [ ] **Step 2: Run.** `cargo test -p fbt-bridge -p lmu-reader` → the new tests FAIL.
+- [ ] **Step 2: Run.** `cargo test -p nmfs-bridge -p lmu-reader` → the new tests FAIL.
 - [ ] **Step 3: Implement.**
   - Optimal temperature and state of charge use the Global Constraints rules.
   - `scored()` fills `sectors_s` only when `lap_time` is `Some`.
@@ -145,9 +145,9 @@
 - [ ] **Step 1: Write the failing tests**
   - `lap_record_keeps_sectors` in `state.rs`: a lap with `sectors_s: [Some(30.0), Some(35.0), Some(35.0)]` → the `Change::Lap` record has the same `sectors_s`.
   - `lap_sectors_survive_a_restart` in `tests/hub.rs`: persist a lap with sectors, restore the team, and the loaded lap has the same `sectors_s`. Follow the pattern of the existing restart test.
-- [ ] **Step 2: Run.** `cargo test -p fbt-server` → the 2 tests FAIL.
+- [ ] **Step 2: Run.** `cargo test -p nmfs-server` → the 2 tests FAIL.
 - [ ] **Step 3: Implement** the migration, state copy, insert and load.
-- [ ] **Step 4: Run.** `cargo test -p fbt-server` → all PASS.
+- [ ] **Step 4: Run.** `cargo test -p nmfs-server` → all PASS.
 - [ ] **Step 5: Commit** — "Server: stores lap sectors".
 
 ### Task 4: Site — stop durations and tyres per stint (A, B)

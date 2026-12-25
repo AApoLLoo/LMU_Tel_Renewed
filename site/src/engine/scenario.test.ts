@@ -132,7 +132,7 @@ test('base_from_the_race_being_run', () => {
   expect(b.tyreDegS).toBeLessThan(0.15)
 })
 
-const measured = { track: 'Spa', vehicle: 'FBT #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: 0.07, fuel_per_lap: 2.6, ve_per_lap: 4.2 }
+const measured = { track: 'Spa', vehicle: 'NMFS #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: 0.07, fuel_per_lap: 2.6, ve_per_lap: 4.2 }
 
 test('measured_feeds_scenarios_without_a_car', () => {
   const at = (over: object) => scenarioBase(createLiveStore().getState(), parsePlan({ race: { duration_h: 6, lap_time_s: 95, tyre_deg_s: 0.2 }, measured: { ...measured, ...over } }), team)

@@ -1,10 +1,10 @@
 //! Alone: the app runs its own server, and nothing mixes with the online space.
 
-use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
-use fbt_bridge_lib::commands::{Core, SoloState, check_mode_change};
-use fbt_bridge_lib::config::Mode;
-use fbt_bridge_lib::engine::UiState;
-use fbt_bridge_lib::share::{Share, ShareConfig};
+use nmfs_bridge_lib::auth_store::{MemoryStore, TokenStore};
+use nmfs_bridge_lib::commands::{Core, SoloState, check_mode_change};
+use nmfs_bridge_lib::config::Mode;
+use nmfs_bridge_lib::engine::UiState;
+use nmfs_bridge_lib::share::{Share, ShareConfig};
 use protocol::DriverState;
 use std::path::Path;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ async fn fresh_install_is_solo() {
     let (url, token) = core.site_session().unwrap();
     assert_eq!(url.as_str(), format!("{}/equipe/seul", p.config.server_url));
     assert_eq!(token, Some(p.token));
-    assert!(dir.path().join("solo").join("fbt.db").exists());
+    assert!(dir.path().join("solo").join("nmfs.db").exists());
     core.close_space().await;
 }
 
@@ -125,13 +125,13 @@ async fn solo_token_never_in_keyring_nor_config() {
 #[tokio::test]
 async fn broken_database_is_reported_then_retried() {
     let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("solo").join("fbt.db");
+    let db = dir.path().join("solo").join("nmfs.db");
     std::fs::create_dir_all(db.parent().unwrap()).unwrap();
     std::fs::write(&db, b"pas une base ".repeat(500)).unwrap();
     let (mut core, _) = load(dir.path());
     core.open_space(dir.path()).await;
     let SoloState::Failed { message } = core.boot_state().solo else { panic!("{:?}", core.boot_state().solo) };
-    assert!(message.contains("fbt.db"), "{message}");
+    assert!(message.contains("nmfs.db"), "{message}");
     assert!(!core.boot_state().logged_in && core.engine_params().is_none());
 
     // SQLite's own thread lets go of the file a moment after the failure.
@@ -152,7 +152,7 @@ async fn broken_database_is_reported_then_retried() {
 async fn sharing_lives_and_ends_with_the_solo_space() {
     let dir = tempfile::tempdir().unwrap();
     let (mut core, _) = load(dir.path());
-    let begin = async |core: &Core, name: &str| core.share_config(name, dir.path(), fbt_bridge_lib::log::LogSink::discard()).await;
+    let begin = async |core: &Core, name: &str| core.share_config(name, dir.path(), nmfs_bridge_lib::log::LogSink::discard()).await;
     assert!(begin(&core, "Max").await.is_err(), "no server yet");
     core.open_space(dir.path()).await;
     assert!(core.share_info().state.is_none());

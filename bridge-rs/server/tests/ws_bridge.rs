@@ -3,7 +3,7 @@ use common::*;
 use protocol::*;
 use std::time::Duration;
 
-/// max leads "fbt", lea is a member, bob is not.
+/// max leads "nmfs", lea is a member, bob is not.
 async fn setup() -> (TestApp, String, String, String) {
     setup_with(|_| {}).await
 }
@@ -13,8 +13,8 @@ async fn setup_with(tweak: impl FnOnce(&mut std::collections::HashMap<&'static s
     let max = register(&app, "max").await;
     let lea = register(&app, "lea").await;
     let bob = register(&app, "bob").await;
-    create_team(&app, &max, "fbt", None).await;
-    join(&app, &lea, "fbt").await;
+    create_team(&app, &max, "nmfs", None).await;
+    join(&app, &lea, "nmfs").await;
     (app, max, lea, bob)
 }
 
@@ -29,7 +29,7 @@ fn changed(name: &str) -> ServerMessage {
 #[tokio::test(flavor = "multi_thread")]
 async fn bad_token_rejected_and_closed_with_reason() {
     let (app, ..) = setup().await;
-    let mut b = FakeBridge::connect(&app, "not-a-token", "fbt").await;
+    let mut b = FakeBridge::connect(&app, "not-a-token", "nmfs").await;
     assert!(matches!(b.recv().await, ServerMessage::Rejected { reason: RejectReason::BadToken, .. }));
     b.expect_closed_with("bad_token").await;
 }
@@ -37,7 +37,7 @@ async fn bad_token_rejected_and_closed_with_reason() {
 #[tokio::test(flavor = "multi_thread")]
 async fn not_member_rejected() {
     let (app, _, _, bob) = setup().await;
-    let mut b = FakeBridge::connect(&app, &bob, "fbt").await;
+    let mut b = FakeBridge::connect(&app, &bob, "nmfs").await;
     assert!(matches!(b.recv().await, ServerMessage::Rejected { reason: RejectReason::NotMember, .. }));
     b.expect_closed_with("not_member").await;
 }
@@ -46,7 +46,7 @@ async fn not_member_rejected() {
 async fn bad_version_rejected() {
     let (app, max, ..) = setup().await;
     let mut b = FakeBridge::raw(&app).await;
-    b.send(BridgeMessage::Hello(Hello { protocol_version: 2, bridge_version: "x".into(), team_id: "fbt".into(), token: max })).await;
+    b.send(BridgeMessage::Hello(Hello { protocol_version: 2, bridge_version: "x".into(), team_id: "nmfs".into(), token: max })).await;
     assert!(matches!(b.recv().await, ServerMessage::Rejected { reason: RejectReason::BadVersion, .. }));
     b.expect_closed_with("bad_version").await;
 }
@@ -64,22 +64,22 @@ async fn no_hello_closes_after_timeout() {
 #[tokio::test(flavor = "multi_thread")]
 async fn welcome_gives_active_driver() {
     let (app, max, lea, _) = setup().await;
-    let mut m = FakeBridge::connect(&app, &max, "fbt").await;
+    let mut m = FakeBridge::connect(&app, &max, "nmfs").await;
     assert_eq!(m.recv().await, ServerMessage::Welcome { active_driver: None });
     m.send(driving()).await;
     assert_eq!(m.recv().await, changed("max"));
-    let mut l = FakeBridge::connect(&app, &lea, "fbt").await;
+    let mut l = FakeBridge::connect(&app, &lea, "nmfs").await;
     assert_eq!(l.recv().await, ServerMessage::Welcome { active_driver: Some("max".into()) });
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn second_driver_gets_active_driver_changed() {
     let (app, max, lea, _) = setup().await;
-    let mut m = FakeBridge::connect(&app, &max, "fbt").await;
+    let mut m = FakeBridge::connect(&app, &max, "nmfs").await;
     m.recv().await;
     m.send(driving()).await;
     assert_eq!(m.recv().await, changed("max"));
-    let mut l = FakeBridge::connect(&app, &lea, "fbt").await;
+    let mut l = FakeBridge::connect(&app, &lea, "nmfs").await;
     l.recv().await;
     l.send(driving()).await;
     assert_eq!(l.recv().await, changed("lea"));
@@ -89,14 +89,14 @@ async fn second_driver_gets_active_driver_changed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reconnect_overlap_keeps_active_driver() {
     let (app, max, lea, _) = setup().await;
-    let mut old = FakeBridge::connect(&app, &max, "fbt").await;
+    let mut old = FakeBridge::connect(&app, &max, "nmfs").await;
     old.recv().await;
     old.send(driving()).await;
     assert_eq!(old.recv().await, changed("max"));
-    let mut watcher = FakeBridge::connect(&app, &lea, "fbt").await;
+    let mut watcher = FakeBridge::connect(&app, &lea, "nmfs").await;
     watcher.recv().await;
     // Same account reconnects (network blip) before the old socket is closed.
-    let mut new = FakeBridge::connect(&app, &max, "fbt").await;
+    let mut new = FakeBridge::connect(&app, &max, "nmfs").await;
     assert_eq!(new.recv().await, ServerMessage::Welcome { active_driver: Some("max".into()) });
     new.send(driving()).await;
     old.close().await;
@@ -107,7 +107,7 @@ async fn reconnect_overlap_keeps_active_driver() {
 #[tokio::test(flavor = "multi_thread")]
 async fn garbage_gives_error_and_keeps_connection() {
     let (app, max, ..) = setup().await;
-    let mut m = FakeBridge::connect(&app, &max, "fbt").await;
+    let mut m = FakeBridge::connect(&app, &max, "nmfs").await;
     m.recv().await;
     m.send_text("{not json".into()).await;
     assert!(matches!(m.recv().await, ServerMessage::Error { .. }));
@@ -118,7 +118,7 @@ async fn garbage_gives_error_and_keeps_connection() {
 #[tokio::test(flavor = "multi_thread")]
 async fn oversized_frame_closes() {
     let (app, max, ..) = setup().await;
-    let mut m = FakeBridge::connect(&app, &max, "fbt").await;
+    let mut m = FakeBridge::connect(&app, &max, "nmfs").await;
     m.recv().await;
     m.send_text("x".repeat(300 * 1024)).await;
     m.closed_reason().await;
@@ -131,9 +131,9 @@ async fn a_database_error_is_not_a_bad_token() {
     sqlx::query("ALTER TABLE users RENAME TO away").execute(&app.db).await.unwrap();
     assert_eq!(call(&app, "GET", "/api/me", Some(&max), None).await.0, 500);
     let mut b = FakeBridge::raw(&app).await;
-    b.send(BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "t".into(), team_id: "fbt".into(), token: max.clone() })).await;
+    b.send(BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "t".into(), team_id: "nmfs".into(), token: max.clone() })).await;
     assert_eq!(b.recv_within(Duration::from_secs(2)).await, None, "closed without a word: the bridge tries again");
     let mut s = FakeSite::raw(&app, SITE_ORIGIN).await;
-    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: max, team_id: "fbt".into() }).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: max, team_id: "nmfs".into() }).await;
     assert_eq!(s.recv_within(Duration::from_secs(2)).await, None);
 }

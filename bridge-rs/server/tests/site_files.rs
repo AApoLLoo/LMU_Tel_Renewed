@@ -5,7 +5,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn site(dir: &Path) {
     std::fs::create_dir_all(dir.join("assets")).unwrap();
-    std::fs::write(dir.join("index.html"), "<!doctype html><title>FBT</title>").unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html><title>NMFS</title>").unwrap();
     std::fs::write(dir.join("assets/app-1a2b.js"), "console.log(1)").unwrap();
 }
 
@@ -15,7 +15,7 @@ async fn app_with_site() -> (TestApp, tempfile::TempDir) {
     std::fs::write(dir.path().join("secret.txt"), "TOP SECRET").unwrap();
     let path = dir.path().join("site").display().to_string();
     let app = TestApp::spawn_with(|v| {
-        v.insert("FBT_SITE_DIR", path);
+        v.insert("NMFS_SITE_DIR", path);
     })
     .await;
     (app, dir)
@@ -28,7 +28,7 @@ async fn get(app: &TestApp, path: &str) -> reqwest::Response {
 #[tokio::test(flavor = "multi_thread")]
 async fn serves_index_and_assets() {
     let (app, _dir) = app_with_site().await;
-    assert!(get(&app, "/").await.text().await.unwrap().contains("<title>FBT"));
+    assert!(get(&app, "/").await.text().await.unwrap().contains("<title>NMFS"));
     let js = get(&app, "/assets/app-1a2b.js").await;
     assert_eq!(js.headers()["content-type"], "text/javascript");
     assert_eq!(js.text().await.unwrap(), "console.log(1)");
@@ -37,15 +37,15 @@ async fn serves_index_and_assets() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_page_returns_index() {
     let (app, _dir) = app_with_site().await;
-    let r = get(&app, "/equipe/fbt").await;
+    let r = get(&app, "/equipe/nmfs").await;
     assert_eq!(r.status(), 200);
-    assert!(r.text().await.unwrap().contains("<title>FBT"));
+    assert!(r.text().await.unwrap().contains("<title>NMFS"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_api_path_is_404_json() {
     let (app, _dir) = app_with_site().await;
-    for path in ["/api/nope", "/api/teams/fbt/nope", "/ws/nope"] {
+    for path in ["/api/nope", "/api/teams/nmfs/nope", "/ws/nope"] {
         let r = get(&app, path).await;
         assert_eq!(r.status(), 404, "{path}");
         assert_eq!(r.json::<serde_json::Value>().await.unwrap()["error"], "Introuvable", "{path}");
@@ -73,7 +73,7 @@ async fn site_pages_have_security_headers() {
     // The same as the hosted site's, filled as site/scripts/postbuild.ts does.
     let template = include_str!("../../../site/public/_headers").replace("__SERVER_ORIGINS__", &format!("{SITE_ORIGIN} ws://site.test"));
     let mut checked = 0;
-    let r = get(&app, "/equipe/fbt").await;
+    let r = get(&app, "/equipe/nmfs").await;
     for line in template.lines().filter(|l| l.starts_with(' ')) {
         let (name, value) = line.trim().split_once(": ").unwrap();
         assert_eq!(r.headers()[name], value, "{name}");

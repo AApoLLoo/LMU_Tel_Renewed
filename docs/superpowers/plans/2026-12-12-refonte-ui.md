@@ -24,7 +24,7 @@
 | `fg-1` | `#eef0f5` |
 | `fg-2` | `#a3a9b8` |
 | `fg-3` | `#7a8296` |
-| `fbt` | `#3b7bf6` |
+| `nmfs` | `#3b7bf6` |
 | `flag` | `#f2c94c` |
 | `pos` | `#4cc38a` |
 | `neg` | `#e5484d` |
@@ -34,10 +34,10 @@
 - Couleurs des pilotes : palette par défaut `#5b8def`, `#e39b4c`, `#3fb89a`, `#c678dd`, `#e06c75`, `#d7ba7d`. Couleurs de classe : Hypercar `#d9434b`, LMP2 `#3d7fe0`, LMGT3 `#2fa66a`. Tricolore de signature : `#2563eb`, `#f1f1f1`, `#dc2626`.
 - Polices : IBM Plex Sans (400/500/600) pour l'interface, IBM Plex Mono (400/500) avec `tabular-nums` pour tous les chiffres. Chargées par `@fontsource`, jamais depuis Google. On retire Chakra Petch et JetBrains Mono.
 - Icônes : `lucide-react`, `size={16}`, `strokeWidth={1.5}`. Aucun émoji dans l'interface.
-- Interdits (vérifiés par grep en tâches 5 et 13) : `italic`, `uppercase`, `tracking-wide*`, dégradés entre deux teintes, `shadow` coloré, `fbt-panel`, `fbt-band`, `.racing`, `.tricolore`.
+- Interdits (vérifiés par grep en tâches 5 et 13) : `italic`, `uppercase`, `tracking-wide*`, dégradés entre deux teintes, `shadow` coloré, `nmfs-panel`, `nmfs-band`, `.racing`, `.tricolore`.
 - Rayons : 4 à 6 pour les pastilles et touches, 8 pour les boutons et champs, 12 à 14 pour les cartes. Grille de 4 px.
 - Textes en français, en casse normale, sans point final sur les étiquettes et les boutons.
-- Un état ne se lit jamais à la couleur seule : il y a toujours un texte. Le focus clavier est visible (anneau `fbt`).
+- Un état ne se lit jamais à la couleur seule : il y a toujours un texte. Le focus clavier est visible (anneau `nmfs`).
 - Les tests existants restent au vert. Un texte qui change se met à jour dans son test dans la même tâche.
 - Chaque commit se termine par `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Les messages suivent le style du dépôt (`Site: …`, `Bridge: …`).
 
@@ -63,14 +63,14 @@ Ce sont les cas que la spec implique sans les tester ailleurs. Chacun a son test
 - Modifier : `site/package.json` (ajouter `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono`, `lucide-react` ; retirer `@fontsource/chakra-petch`, `@fontsource/jetbrains-mono`)
 - Modifier : `site/src/main.tsx` (imports `@fontsource/ibm-plex-sans/{400,500,600}.css`, `@fontsource/ibm-plex-mono/{400,500}.css`)
 - Modifier : `site/tailwind.config.js` (tokens du tableau, `fontFamily.sans = ['"IBM Plex Sans"', 'sans-serif']`, `fontFamily.mono = ['"IBM Plex Mono"', 'monospace']`)
-- Modifier : `site/src/index.css` (corps : `bg-ink-bg text-fg-1 font-sans text-[13px] leading-5`, plus de fond radial ; supprimer `.fbt-band` et `.fbt-panel` ; ajouter `.tri` pour la signature tricolore, trois barres de 3×14 px avec 2 px d'écart)
+- Modifier : `site/src/index.css` (corps : `bg-ink-bg text-fg-1 font-sans text-[13px] leading-5`, plus de fond radial ; supprimer `.nmfs-band` et `.nmfs-panel` ; ajouter `.tri` pour la signature tricolore, trois barres de 3×14 px avec 2 px d'écart)
 - Modifier : `site/src/ui/Badge.tsx`, `Button.tsx`, `Card.tsx`, `Field.tsx`, `Kbd.tsx`, `Modal.tsx`, `Stat.tsx`, `Tabs.tsx`
 - Modifier : `site/src/classes.ts` (`CLASS_COLOR` : hypercar `#d9434b`, lmp2 `#3d7fe0`, gt3 `#2fa66a` ; lmp3 et other inchangés)
 - Modifier : `site/src/engine/inputs.ts` (`PALETTE` = palette des pilotes)
 - Test : `site/src/engine/inputs.test.ts`
 
 **Interfaces :**
-- Produit : les classes Tailwind `bg-ink-*`, `text-fg-*`, `border-line`, `text-fbt`, etc., et la classe `.tri`.
+- Produit : les classes Tailwind `bg-ink-*`, `text-fg-*`, `border-line`, `text-nmfs`, etc., et la classe `.tri`.
 - Produit : `Card({ title?, className?, children, ...section })`. La prop `variant` est supprimée : retirer `variant=` chez les appelants, et le dire dans le commit.
 - Produit : `Button` garde `variant: 'primary' | 'secondary' | 'danger' | 'ghost'`.
   - `primary` : fond `fg-1`, texte `ink-bg`.
@@ -106,7 +106,7 @@ test('driver_palette_cycles_and_plan_color_wins', () => {
 - Modifier : `bridge-rs/app/ui/src/theme.css` :
   - un bloc `@theme` avec `--color-ink-deep` … `--color-rain` (mêmes valeurs que le tableau) et `--font-sans` / `--font-mono` ;
   - la base en `bg-ink-bg text-fg-1` à 13 px ;
-  - les champs : hauteur 40, rayon 8, `bg-ink-card`, bordure `rgba(238,240,245,.12)`, focus `border-fbt` plus un anneau à 20 % ;
+  - les champs : hauteur 40, rayon 8, `bg-ink-card`, bordure `rgba(238,240,245,.12)`, focus `border-nmfs` plus un anneau à 20 % ;
   - suppression de `.racing`, `.tricolore`, `.tab`, `.tab-on`, `.card`, `.icon-btn` ;
   - ajout de `.tri`, `.btn-primary` (fond `fg-1`, texte `ink-bg`), `.btn` (secondaire), `.seg` / `.seg-on` (contrôle segmenté de la maquette), `.icon-btn` en 32×32 rayon 8.
 
@@ -184,7 +184,7 @@ Mise en page : maquette `bridge.html`, écrans 1 à 3.
 - **Bloc d'état** :
   - fond teinté selon `tone`, à 10–12 % de `pos` / `neg` / `flag`, `ink-card` pour `info` et `idle` ;
   - une pastille plus `title` en 17 px `font-medium`, puis `detail` ;
-  - la chaîne : trois nœuds (« LMU / Jeu », « PC / Bridge » en `fbt`, « FBT / Serveur ») et deux liens. Un lien est plein en `pos` pour `ok`, en pointillés `neg` pour `error`, en pointillés `fg-3` pour `idle`. Le texte du lien est en dessous, en mono 11 px ;
+  - la chaîne : trois nœuds (« LMU / Jeu », « PC / Bridge » en `nmfs`, « NMFS / Serveur ») et deux liens. Un lien est plein en `pos` pour `ok`, en pointillés `neg` pour `error`, en pointillés `fg-3` pour `idle`. Le texte du lien est en dessous, en mono 11 px ;
   - `action === "relogin"` ajoute le bouton « Se reconnecter », qui appelle `onRelogin`. App le branche sur `logout()`, qui ramène déjà à l'écran de connexion.
 - **Chiffres** en grille de 3 : Position (`P3` plus la pastille de classe `${class_name} P${class_position}`), Tour, Relais, Carburant, Énergie, Conso, puis Dernier tour sur une ligne à part. Ils passent à 55 % d'opacité quand `tone === "error"`.
 - **Tours en attente** : si `tone === "error"` et `laps_pending > 0`, une carte « {n} tours gardés sur ce PC, envoyés dès que la connexion revient » (au singulier : « 1 tour gardé sur ce PC, envoyé dès que la connexion revient »).
@@ -214,10 +214,10 @@ Mise en page : maquette `bridge.html`, écrans 1 à 3.
   - L'adresse du serveur, dans un `<details>` « Avancé », a un bouton « Appliquer », le seul qui envoie l'URL.
   - En bas : `version {boot.version}`, et un bouton « Mise à jour {version} » si `update`.
   - Le bouton retour (`ChevronLeft`, `aria-label="Retour"`) appelle `onBack`.
-- Produit : `Logs` garde `{ lines }` et `MAX_LINES`. Le filtre devient un `.seg` de trois boutons `aria-pressed` : Tout (tous les niveaux, debug compris), Alertes (`warn` et `error`), Erreurs (`error`). Chaque ligne a une pastille par niveau (`fg-3` info, `flag` warn, `neg` error, `fbt` debug). Le bouton Copier a l'icône `Copy`.
+- Produit : `Logs` garde `{ lines }` et `MAX_LINES`. Le filtre devient un `.seg` de trois boutons `aria-pressed` : Tout (tous les niveaux, debug compris), Alertes (`warn` et `error`), Erreurs (`error`). Chaque ligne a une pastille par niveau (`fg-3` info, `flag` warn, `neg` error, `nmfs` debug). Le bouton Copier a l'icône `Copy`.
 
 Textes :
-- Connexion : titre « FBT Bridge », sous-titre « Envoie ta voiture au muret de ton équipe pendant que tu roules. », bouton « Se connecter », pied « Pas de compte ? Crée-le sur racetelemetrybyfbt.com ».
+- Connexion : titre « NMFS », sous-titre « Envoie ta voiture au muret de ton équipe pendant que tu roules. », bouton « Se connecter », pied « Pas de compte ? Crée-le sur racetelemetrybyfbt.com ».
 - Équipes : titre « Choisis ton équipe », phrase « Le bridge enverra tes données à l'équipe choisie. Tu pourras changer dans les réglages. », lignes de 52 px avec le rôle dessous et un chevron.
 - Aides des réglages : « Pour l'analyse du rythme et de l'usure sur le site » et « À activer si on te le demande pour un bug ».
 
@@ -255,7 +255,7 @@ Textes :
 - **Barre du haut** (56 px, `bg-ink-deep`) : `.tri`, le nom de l'équipe, les onglets, et à droite `ConnectionIndicator`. Sur tout onglet autre que Muret, un résumé en mono 12 px `fg-2` : `{clock(remaining)} · P{position} · arrêt dans {n} tours`, où `n = next.startLap - currentLap`, omis si inconnu.
 
 - [ ] **Étape 1 : écrire les tests qui échouent.**
-  - `prefs.test.ts` : `old_tab_ids_migrate` (`localStorage['fbt.prefs'] = '{"tab":"live"}'`, donc `loadPrefs().tab === 'standings'`) et `unknown_tab_falls_back_to_wall`.
+  - `prefs.test.ts` : `old_tab_ids_migrate` (`localStorage['nmfs.prefs'] = '{"tab":"live"}'`, donc `loadPrefs().tab === 'standings'`) et `unknown_tab_falls_back_to_wall`.
   - `dashboard.test.tsx` et `app.test.tsx` : remplacer `{ name: 'Stratégie' }` par `{ name: 'Muret' }`, et retirer les assertions sur `driver-column`.
 - [ ] **Étape 2 : lancer `npm test`.** Attendu : ces tests échouent.
 - [ ] **Étape 3 : implémenter** la migration, la nouvelle coque, les vues réparties et le hook de raccourcis.
@@ -474,12 +474,12 @@ Règles (spec §6.2, point 1) :
 - Test : les tests existants de ces vues et pages
 
 Règles :
-- **Classement** : pastilles de classe aux nouvelles couleurs, notre ligne en fond `fbt` à 12 % avec un filet gauche de 2 px, code des temps `best` / `pos` / `flag`, en-têtes en 12 px `fg-3` sans majuscules.
+- **Classement** : pastilles de classe aux nouvelles couleurs, notre ligne en fond `nmfs` à 12 % avec un filet gauche de 2 px, code des temps `best` / `pos` / `flag`, en-têtes en 12 px `fg-3` sans majuscules.
 - **Accueil** : le schéma de la connexion du bridge (maquette, écran 4) en colonne de droite, et à gauche le titre « Stratégie de course » en 28 px `font-medium` avec le texte actuel et le bouton « Lancer la démo ». On retire le logo en `<img>` si c'est un dégradé, et on garde `.tri`.
 - **Équipes et Membres** : lignes de 52 px avec un filet, le rôle dessous, un chevron lucide. Les boutons d'action gardent leurs libellés exacts (`Créer`, `Rejoindre`, `Nommer chef : …`, `Supprimer l'équipe`, `Supprimer définitivement`), parce que les tests les cherchent.
 - **Analyse, Direction de course, Carte** : on change le style, pas le contenu. Les couleurs de température et d'usure des pneus de `TelemetryView` passent aux tokens : `rain` pour froid, `pos` pour bon, `flag` pour usé, `neg` pour chaud ou critique.
 
 - [ ] **Étape 1 : appliquer le système** vue par vue et page par page.
-- [ ] **Étape 2 : lancer la vérification du site,** puis la vérification des interdits : `grep -rnE "italic|uppercase|tracking-wide|fbt-panel|fbt-band|bg-gradient|from-(blue|red|sky)" site/src --include=*.tsx --include=*.css`. Attendu : aucune ligne.
+- [ ] **Étape 2 : lancer la vérification du site,** puis la vérification des interdits : `grep -rnE "italic|uppercase|tracking-wide|nmfs-panel|nmfs-band|bg-gradient|from-(blue|red|sky)" site/src --include=*.tsx --include=*.css`. Attendu : aucune ligne.
 - [ ] **Étape 3 : contrôle visuel** de l'accueil, de `/demo` sur chaque onglet, des équipes et des membres.
 - [ ] **Étape 4 : commit** `Site: standings, analysis, race control, map and account pages in the new style`.

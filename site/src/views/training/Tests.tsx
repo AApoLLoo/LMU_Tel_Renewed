@@ -42,7 +42,7 @@ export function Tests({ tests, rows, onChange }: { tests: PracticeTest[]; rows: 
   }
 
   return (
-    <section className="fbt-panel grid gap-x-8 gap-y-4 p-5 md:grid-cols-2 xl:grid-cols-1">
+    <section className="nmfs-panel grid gap-x-8 gap-y-4 p-5 md:grid-cols-2 xl:grid-cols-1">
       <h2 className="flex min-h-10 items-center font-medium md:col-span-2 xl:col-span-1">Essais</h2>
       {tests.length === 0 ? (
         <p className="text-sm text-fg-2">Prépare ce que tu veux essayer, puis choisis un essai avant de sortir des stands : il se rattache à la série qui commence.</p>

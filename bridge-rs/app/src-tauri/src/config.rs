@@ -1,4 +1,4 @@
-//! User settings in %APPDATA%\FBT Bridge\config.json.
+//! User settings in %APPDATA%\NMFS\config.json.
 
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn save_then_load() {
         let dir = tempfile::tempdir().unwrap();
-        let c = Config { team_id: Some("fbt".into()), team_label: Some("FBT 24h".into()), record_laps: false, ..Config::default() };
+        let c = Config { team_id: Some("nmfs".into()), team_label: Some("NMFS 24h".into()), record_laps: false, ..Config::default() };
         c.save(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).0, c);
     }

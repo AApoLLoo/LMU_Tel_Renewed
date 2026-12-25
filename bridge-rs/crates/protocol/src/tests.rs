@@ -10,7 +10,7 @@ fn bridge_messages() -> Vec<BridgeMessage> {
         BridgeMessage::Hello(Hello {
             protocol_version: PROTOCOL_VERSION,
             bridge_version: "0.1.0".into(),
-            team_id: "fbt-24h".into(),
+            team_id: "nmfs-24h".into(),
             token: "jwt".into(),
         }),
         BridgeMessage::Presence(Presence {
@@ -26,7 +26,7 @@ fn bridge_messages() -> Vec<BridgeMessage> {
         }),
         BridgeMessage::Env(Env { penalty_time_s: Some(10.0), ..Env::default() }),
         BridgeMessage::SessionStarted(SessionStarted {
-            session_id: "fbt-24h_RACE_1765400000".into(),
+            session_id: "nmfs-24h_RACE_1765400000".into(),
             kind: SessionKind::Race,
             track: "Le Mans".into(),
             driver_name: "Max".into(),
@@ -52,7 +52,7 @@ fn run_started() -> RunStarted {
     RunStarted {
         session_id: "s".into(),
         first_lap: 0,
-        vehicle: "FBT #59".into(),
+        vehicle: "NMFS #59".into(),
         class: "GT3".into(),
         compound: Some("Medium".into()),
         fuel_l: Some(86.0),
@@ -164,7 +164,7 @@ fn normalize(s: &str) -> String {
 
 fn site_requests() -> Vec<SiteRequest> {
     vec![
-        SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: "jwt".into(), team_id: "fbt".into() },
+        SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: "jwt".into(), team_id: "nmfs".into() },
         SiteRequest::StrategyEdit { base_version: 3, plan: json!({"stints": [1, 2]}) },
         SiteRequest::ChatSend { text: "box box".into() },
     ]
@@ -172,7 +172,7 @@ fn site_requests() -> Vec<SiteRequest> {
 
 fn site_events() -> Vec<SiteEvent> {
     let lap = LapRecord {
-        session_id: "fbt_RACE_1".into(),
+        session_id: "nmfs_RACE_1".into(),
         lap: 4,
         sectors_s: [Some(70.1), Some(71.2), Some(70.1)],
         tyre_wear: [Some(0.9), Some(0.9), Some(0.92), None],
@@ -184,7 +184,7 @@ fn site_events() -> Vec<SiteEvent> {
         invalidated: false,
         pit_lap: true,
     };
-    let session = SessionSummary { session_id: "fbt_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), started_at_ms: 1 };
+    let session = SessionSummary { session_id: "nmfs_RACE_1".into(), kind: SessionKind::Race, track: "Le Mans".into(), started_at_ms: 1 };
     let strategy = StrategyDoc { version: 2, plan: json!({"a": 1}), edited_by: Some("léa".into()) };
     let chat = ChatLine { from: "léa".into(), text: "ok".into(), at_ms: 5 };
     let presence = PresenceEntry { user: "max".into(), state: DriverState::Driving, in_game_name: "Max V".into(), last_seen_ms: 9 };
@@ -231,7 +231,7 @@ fn site_hello_serializes_with_tag() {
     let v = serde_json::to_value(&site_requests()[0]).unwrap();
     assert_eq!(v["t"], "hello");
     assert_eq!(v["protocol_version"], 1);
-    assert_eq!(v["team_id"], "fbt");
+    assert_eq!(v["team_id"], "nmfs");
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn no_bigint_in_bindings() {
 /// A bridge older than the sector fields still sends laps the server can read.
 #[test]
 fn old_lap_completed_without_sectors_still_parses() {
-    let old = r#"{"t":"lap_completed","session_id":"fbt_RACE_1","lap":3,"lap_time":101.5,"fuel_used":2.1,"ve_used":null,"invalidated":false,"pit_lap":false}"#;
+    let old = r#"{"t":"lap_completed","session_id":"nmfs_RACE_1","lap":3,"lap_time":101.5,"fuel_used":2.1,"ve_used":null,"invalidated":false,"pit_lap":false}"#;
     let BridgeMessage::LapCompleted(l) = serde_json::from_str::<BridgeMessage>(old).unwrap() else { panic!("not a lap") };
     assert_eq!(l.sectors_s, [None, None, None]);
     assert_eq!((l.tyre_wear, l.stationary_s), ([None; 4], None));

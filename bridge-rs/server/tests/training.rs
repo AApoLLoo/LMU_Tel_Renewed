@@ -6,17 +6,17 @@ use protocol::*;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const SESSION: &str = "fbt_PRACTICE_1765400000";
-const TRAINING: &str = "/api/sessions/fbt_PRACTICE_1765400000/training";
+const SESSION: &str = "nmfs_PRACTICE_1765400000";
+const TRAINING: &str = "/api/sessions/nmfs_PRACTICE_1765400000/training";
 
-/// max leads "fbt", lea is a member, bob is not.
+/// max leads "nmfs", lea is a member, bob is not.
 async fn setup() -> (TestApp, String, String, String) {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let lea = register(&app, "lea").await;
     let bob = register(&app, "bob").await;
-    create_team(&app, &max, "fbt", None).await;
-    join(&app, &lea, "fbt").await;
+    create_team(&app, &max, "nmfs", None).await;
+    join(&app, &lea, "nmfs").await;
     (app, max, lea, bob)
 }
 
@@ -26,7 +26,7 @@ fn presence() -> BridgeMessage {
 
 /// In the car, in `SESSION`.
 async fn drive(app: &TestApp, token: &str) -> FakeBridge {
-    let mut b = FakeBridge::connect(app, token, "fbt").await;
+    let mut b = FakeBridge::connect(app, token, "nmfs").await;
     b.recv().await;
     b.send(presence()).await;
     b.wait_for(|m| matches!(m, ServerMessage::ActiveDriverChanged { .. })).await;
@@ -38,7 +38,7 @@ fn run(first_lap: u32, fuel: f64) -> RunStarted {
     RunStarted {
         session_id: SESSION.into(),
         first_lap,
-        vehicle: "FBT #59".into(),
+        vehicle: "NMFS #59".into(),
         class: "GT3".into(),
         compound: Some("Medium".into()),
         fuel_l: Some(fuel),
@@ -48,7 +48,7 @@ fn run(first_lap: u32, fuel: f64) -> RunStarted {
     }
 }
 
-const TESTS: &str = "/api/teams/fbt/tests";
+const TESTS: &str = "/api/teams/nmfs/tests";
 
 /// What the server answers with the list of tests, as (name, state).
 async fn tests(app: &TestApp, method: &str, path: &str, token: &str, body: Option<Value>) -> (u16, Vec<PracticeTest>) {
@@ -99,7 +99,7 @@ async fn note(app: &TestApp, token: &str, first_lap: u32, body: Value) -> u16 {
 async fn training_returns_laps_and_runs() {
     let (app, max, lea, _) = setup().await;
     let mut b = drive(&app, &max).await;
-    let (mut site, _) = FakeSite::join(&app, &lea, "fbt").await;
+    let (mut site, _) = FakeSite::join(&app, &lea, "nmfs").await;
     b.send(BridgeMessage::RunStarted(run(0, 86.0))).await;
     site.wait_for(|e| *e == SiteEvent::RunStarted { session_id: SESSION.into(), first_lap: 0 }).await;
     b.send(BridgeMessage::LapCompleted(lap(1))).await;
@@ -132,12 +132,12 @@ async fn run_is_stored_once_after_reconnect() {
 async fn only_who_drives_starts_a_run() {
     let (app, max, lea, _) = setup().await;
     let mut m = drive(&app, &max).await;
-    let mut l = FakeBridge::connect(&app, &lea, "fbt").await;
+    let mut l = FakeBridge::connect(&app, &lea, "nmfs").await;
     l.recv().await;
     l.send(BridgeMessage::RunStarted(run(7, 10.0))).await;
     l.send_text("{".into()).await;
     l.recv().await; // its answer: the run before it was read
-    m.send(BridgeMessage::RunStarted(RunStarted { session_id: "fbt_PRACTICE_1".into(), ..run(8, 10.0) })).await;
+    m.send(BridgeMessage::RunStarted(RunStarted { session_id: "nmfs_PRACTICE_1".into(), ..run(8, 10.0) })).await;
     m.send(BridgeMessage::RunStarted(run(0, 86.0))).await;
     assert_eq!(training(&app, &max, 1, 0).await.runs[0].start.first_lap, 0);
 }
@@ -251,17 +251,17 @@ async fn tests_are_private_to_the_team() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_said_again_after_the_app_restarted_takes_no_test() {
     let (app, max, ..) = setup().await;
-    let start = |at: u64| SessionStarted { session_id: format!("fbt_PRACTICE_{at}"), kind: SessionKind::Practice, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: Some(120.0) };
+    let start = |at: u64| SessionStarted { session_id: format!("nmfs_PRACTICE_{at}"), kind: SessionKind::Practice, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: Some(120.0) };
     let mut bridge = drive(&app, &max).await;
     bridge.send(BridgeMessage::SessionStarted(start(1765500000))).await;
     // The app started again: it gives the same session another name.
-    let again = RunStarted { session_id: "fbt_PRACTICE_1765500100".into(), ..run(0, 86.0) };
+    let again = RunStarted { session_id: "nmfs_PRACTICE_1765500100".into(), ..run(0, 86.0) };
     bridge.send(BridgeMessage::SessionStarted(start(1765500100))).await;
     bridge.send(BridgeMessage::RunStarted(again.clone())).await;
     bridge.send(BridgeMessage::LapCompleted(LapCompleted { session_id: again.session_id.clone(), ..lap(1) })).await;
     let runs = async |n: usize| -> Vec<Run> {
         for _ in 0..40 {
-            let (_, v) = call(&app, "GET", "/api/sessions/fbt_PRACTICE_1765500000/training", Some(&max), None).await;
+            let (_, v) = call(&app, "GET", "/api/sessions/nmfs_PRACTICE_1765500000/training", Some(&max), None).await;
             let runs = serde_json::from_value::<Training>(v).map(|t| t.runs).unwrap_or_default();
             if runs.len() == n {
                 return runs;

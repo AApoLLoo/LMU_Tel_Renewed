@@ -32,11 +32,11 @@ mod tests {
 
     #[test]
     fn parses_bridge_ids() {
-        assert_eq!(parse("fbt-24h_RACE_1765400000"), Some(("fbt-24h", SessionKind::Race, 1765400000)));
-        assert_eq!(parse("fbt_24h_QUALIFY_12"), Some(("fbt_24h", SessionKind::Qualify, 12)));
+        assert_eq!(parse("nmfs-24h_RACE_1765400000"), Some(("nmfs-24h", SessionKind::Race, 1765400000)));
+        assert_eq!(parse("nmfs_24h_QUALIFY_12"), Some(("nmfs_24h", SessionKind::Qualify, 12)));
         assert_eq!(parse("nounderscore"), None);
-        assert_eq!(parse("fbt_FOO_12"), None);
+        assert_eq!(parse("nmfs_FOO_12"), None);
         assert_eq!(parse("_RACE_12"), None);
-        assert_eq!(parse("fbt_RACE_x"), None);
+        assert_eq!(parse("nmfs_RACE_x"), None);
     }
 }

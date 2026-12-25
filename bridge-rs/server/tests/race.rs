@@ -6,8 +6,8 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use common::temp_dir;
-use fbt_server::race::{self, Enter, Entered, Reading, Seat, SeatConfig};
-use fbt_server::replica::{PcInfo, Peers, Reply, Standing};
+use nmfs_server::race::{self, Enter, Entered, Reading, Seat, SeatConfig};
+use nmfs_server::replica::{PcInfo, Peers, Reply, Standing};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -140,7 +140,7 @@ async fn an_ended_race_stays_readable() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_is_read_alone() {
     let dir = temp_dir();
-    let file = dir.path().join("fbt.db");
+    let file = dir.path().join("nmfs.db");
     assert!(Reading::open(&file, "pc-Max").await.is_err());
     assert!(!file.exists(), "nothing is made");
     let host = hosting(dir.path()).await;
@@ -181,8 +181,8 @@ async fn a_replaced_copy_is_kept_when_asked() {
     assert_eq!(race::peek(dir.path()).await.unwrap().history, host.history().await.unwrap());
     let kept: Vec<_> = std::fs::read_dir(dir.path().join("copies")).unwrap().map(|f| f.unwrap().path()).collect();
     assert_eq!(kept.len(), 1, "{kept:?}");
-    let old = fbt_server::db::connect(&kept[0]).await.unwrap();
-    assert_eq!(fbt_server::replica::history(&old).await.unwrap(), races);
+    let old = nmfs_server::db::connect(&kept[0]).await.unwrap();
+    assert_eq!(nmfs_server::replica::history(&old).await.unwrap(), races);
     old.close().await;
     host.close().await;
 }

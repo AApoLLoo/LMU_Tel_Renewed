@@ -26,7 +26,7 @@ test('race_prepared_without_any_car_on_track', () => {
   expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/)
 })
 
-const measured = { track: 'Spa', vehicle: 'FBT #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: 0.07, fuel_per_lap: 2.6, ve_per_lap: 4.2 }
+const measured = { track: 'Spa', vehicle: 'NMFS #59', laps: 23, lap_time_s: 138.2, tyre_deg_s: 0.07, fuel_per_lap: 2.6, ve_per_lap: 4.2 }
 const withMeasured = (store: ReturnType<typeof createLiveStore>, track = 'Spa') => act(() => {
   const { version, plan } = store.getState().strategy
   store.apply({ t: 'strategy', version: version + 1, plan: { ...parsePlan(plan), measured: { ...measured, track } }, edited_by: 'x' }, 0)

@@ -3,13 +3,13 @@
 mod common;
 
 use common::*;
-use fbt_server::import::import;
+use nmfs_server::import::import;
 use protocol::LapSample;
 use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const SESSION: &str = "/api/sessions/fbt_RACE_1765400000";
+const SESSION: &str = "/api/sessions/nmfs_RACE_1765400000";
 
 fn samples() -> Vec<LapSample> {
     vec![LapSample::default(), LapSample { distance_m: 10.0, speed_kmh: 181.5, gear: 5, ..LapSample::default() }]
@@ -43,11 +43,11 @@ async fn import_replays_export() {
     let dir = temp_dir();
     assert_eq!(import(&app.db, &write(dir.path(), &export())).await.unwrap(), 11);
 
-    let password = fbt_server::cli::reset_password(&app.db, "max").await.unwrap();
+    let password = nmfs_server::cli::reset_password(&app.db, "max").await.unwrap();
     let (_, login) = call(&app, "POST", "/api/auth/login", None, Some(json!({ "username": "max", "password": password }))).await;
     let get = async |path: &str| call(&app, "GET", path, login["token"].as_str(), None).await.1;
-    assert_eq!(get("/api/my-lineups").await, json!([{ "id": "fbt", "myRole": "leader" }]));
-    assert_eq!(get("/api/teams/fbt/sessions").await, json!([{ "id": "fbt_RACE_1765400000", "kind": "race", "track": "Spa", "started_at_ms": 1765400000123_i64, "laps": 1 }]));
+    assert_eq!(get("/api/my-lineups").await, json!([{ "id": "nmfs", "myRole": "leader" }]));
+    assert_eq!(get("/api/teams/nmfs/sessions").await, json!([{ "id": "nmfs_RACE_1765400000", "kind": "race", "track": "Spa", "started_at_ms": 1765400000123_i64, "laps": 1 }]));
     let lap = get(&format!("{SESSION}/laps/1")).await;
     assert_eq!((&lap["lap_time"], &lap["invalidated"]), (&json!(138.4567), &json!(false)));
     assert_eq!(lap["samples"], serde_json::to_value(samples()).unwrap());

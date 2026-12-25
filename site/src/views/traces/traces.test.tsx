@@ -100,7 +100,7 @@ test('channels_are_added_and_remembered_and_a_wheel_can_be_compared', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Avant droit' }))
   expect(screen.queryByLabelText('Hauteur de caisse, arrière droit')).toBeNull()
   expect(screen.getByLabelText('Hauteur de caisse, référence')).toBeTruthy()
-  expect(JSON.parse(localStorage.getItem('fbt.prefs')!).channels).toContain('ride_height')
+  expect(JSON.parse(localStorage.getItem('nmfs.prefs')!).channels).toContain('ride_height')
 })
 
 test('a_channel_the_game_left_empty_says_so', async () => {

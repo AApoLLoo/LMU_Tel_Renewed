@@ -89,7 +89,7 @@ export function Explorer({ a, lap, reference }: { a: Aligned; lap: Trace; refere
   return (
     <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section className="fbt-panel relative h-[30rem] overflow-hidden 2xl:h-[34rem]">
+        <section className="nmfs-panel relative h-[30rem] overflow-hidden 2xl:h-[34rem]">
           <Relief a={a} corners={corners} cursor={cursor} />
           <div data-testid="trace-readout" className="pointer-events-none absolute inset-x-5 top-4 flex justify-between gap-4">
             <div>
@@ -111,7 +111,7 @@ export function Explorer({ a, lap, reference }: { a: Aligned; lap: Trace; refere
           </div>
         </section>
 
-        <section className="fbt-panel flex max-h-[30rem] flex-col p-5 2xl:max-h-[34rem]">
+        <section className="nmfs-panel flex max-h-[30rem] flex-col p-5 2xl:max-h-[34rem]">
           <h2 className="font-medium">Où va le temps</h2>
           <p className="mb-3 text-sm text-fg-3">Les virages, du plus coûteux au plus gagnant.</p>
           <ol aria-label="Virages" className="-mx-2 flex flex-col gap-1 overflow-y-auto">
@@ -129,7 +129,7 @@ export function Explorer({ a, lap, reference }: { a: Aligned; lap: Trace; refere
         </section>
       </div>
 
-      <section className="fbt-panel flex flex-col gap-4 p-5">
+      <section className="nmfs-panel flex flex-col gap-4 p-5">
         <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
           <h2 className="font-medium">{frame ? `De ${Math.round(a.d[from]!)} à ${Math.round(a.d[to]!)} m` : 'Tour entier'}</h2>
           <div className="flex flex-wrap items-center gap-3">

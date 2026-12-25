@@ -9,7 +9,7 @@ const PANEL: Record<Tone, string> = {
   info: "bg-ink-card border-line",
   idle: "bg-ink-card border-line",
 };
-const DOT: Record<Tone, string> = { ok: "bg-pos", error: "bg-neg", warn: "bg-flag", info: "bg-fbt", idle: "bg-fg-3" };
+const DOT: Record<Tone, string> = { ok: "bg-pos", error: "bg-neg", warn: "bg-flag", info: "bg-us", idle: "bg-fg-3" };
 const LINE: Record<Link["tone"], string> = {
   ok: "bg-pos",
   error: "bg-[repeating-linear-gradient(90deg,var(--color-neg)_0_4px,transparent_4px_8px)]",
@@ -20,7 +20,7 @@ const LINK_TEXT: Record<Link["tone"], string> = { ok: "text-pos", error: "text-n
 function Node({ code, label, us = false, dim = false }: { code: string; label: string; us?: boolean; dim?: boolean }) {
   return (
     <div className={`flex w-[76px] flex-col items-center gap-1 text-center text-xs text-fg-2 ${dim ? "opacity-50" : ""}`}>
-      <b className={`grid h-8 w-8 place-items-center rounded-[9px] border bg-ink-raised font-mono text-[11px] font-medium ${us ? "border-fbt text-fbt" : "border-line text-fg-1"}`}>{code}</b>
+      <b className={`grid h-8 w-8 place-items-center rounded-[9px] border bg-ink-raised font-mono text-[11px] font-medium ${us ? "border-us text-us" : "border-line text-fg-1"}`}>{code}</b>
       {label}
     </div>
   );
@@ -63,7 +63,7 @@ export default function Race({ state: s, onRelogin }: { state: UiState; onRelogi
           <Wire link={st.game} />
           <Node code="PC" label="Bridge" us />
           <Wire link={st.server} />
-          <Node code="FBT" label="Serveur" dim={st.server.tone === "error"} />
+          <Node code="NMFS" label="Serveur" dim={st.server.tone === "error"} />
         </div>
         {st.action === "relogin" && (
           <button className="btn-primary mt-4 w-full" onClick={onRelogin}>

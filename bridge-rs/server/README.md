@@ -1,4 +1,4 @@
-# fbt-server
+# nmfs-server
 
 Serveur d'équipe : reçoit les bridges des pilotes (`/ws/bridge`, `POST /api/laps`), tient l'état de
 la course de chaque équipe et le sert au site (`/ws/site`, API REST). Un seul exécutable Linux
@@ -7,14 +7,14 @@ statique, une base SQLite dans un fichier, Cloudflare devant.
 ## Variables
 
 Toutes passent par l'environnement, jamais par un fichier du dépôt. Modèle commenté :
-[deploy/fbt-server.env.example](deploy/fbt-server.env.example).
+[deploy/nmfs-server.env.example](deploy/nmfs-server.env.example).
 
 | Variable | Obligatoire | Défaut | Rôle |
 |---|---|---|---|
-| `FBT_DB` | oui | | fichier de la base SQLite, créé au premier démarrage |
+| `NMFS_DB` | oui | | fichier de la base SQLite, créé au premier démarrage |
 | `JWT_SECRET` | oui | | signe les jetons de connexion, 32 caractères minimum |
 | `SITE_ORIGIN` | oui | | origine exacte du site (CORS et contrôle de `/ws/site`) |
-| `FBT_SITE_DIR` | non | | dossier du site construit (`npm run build:app`), servi à la même adresse que l'API |
+| `NMFS_SITE_DIR` | non | | dossier du site construit (`npm run build:app`), servi à la même adresse que l'API |
 | `LISTEN_ADDR` | non | `127.0.0.1:8080` | adresse d'écoute |
 | `PROXY_MODE` | non | `direct` | `direct`, `cloudflare-tunnel` ou `cloudflare-proxy` |
 | `CLOUDFLARE_IP_RANGES` | non | liste intégrée | plages Cloudflare, mode `cloudflare-proxy` seulement |
@@ -24,35 +24,35 @@ Toutes passent par l'environnement, jamais par un fichier du dépôt. Modèle co
 
 ## Construire l'exécutable
 
-Le workflow GitHub Actions `server` teste puis construit `fbt-server` pour
-`x86_64-unknown-linux-musl` et le publie en artefact (onglet *Actions* → dernier passage → *fbt-server*).
+Le workflow GitHub Actions `server` teste puis construit `nmfs-server` pour
+`x86_64-unknown-linux-musl` et le publie en artefact (onglet *Actions* → dernier passage → *nmfs-server*).
 Il tourne sur toute distribution Linux x86_64, sans dépendance.
 
 En local, sous Linux : `sudo apt install musl-tools`, puis dans `bridge-rs/` :
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
-cargo build -p fbt-server --release --target x86_64-unknown-linux-musl
+cargo build -p nmfs-server --release --target x86_64-unknown-linux-musl
 ```
 
 ## Mise en route sur le VPS
 
 ```sh
 # Utilisateur dédié, sans shell ni dossier personnel
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin fbt
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin nmfs
 
 # Exécutable
-sudo install -m 755 fbt-server /usr/local/bin/fbt-server
+sudo install -m 755 nmfs-server /usr/local/bin/nmfs-server
 
 # Configuration : root seulement, elle contient le secret des jetons
-sudo install -m 600 -o root -g root fbt-server.env.example /etc/fbt-server.env
-sudo nano /etc/fbt-server.env        # remplacer toutes les valeurs
+sudo install -m 600 -o root -g root nmfs-server.env.example /etc/nmfs-server.env
+sudo nano /etc/nmfs-server.env        # remplacer toutes les valeurs
 
 # Service
-sudo install -m 644 fbt-server.service /etc/systemd/system/fbt-server.service
+sudo install -m 644 nmfs-server.service /etc/systemd/system/nmfs-server.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now fbt-server
-journalctl -u fbt-server -f          # journaux
+sudo systemctl enable --now nmfs-server
+journalctl -u nmfs-server -f          # journaux
 curl -s http://127.0.0.1:8080/health # {"ok":true}
 ```
 
@@ -102,8 +102,8 @@ commit `e284a6d` : `fbt-server export export.jsonl` écrit toutes les données d
 modifier. Avec la version actuelle et une base neuve, serveur arrêté :
 
 ```sh
-sudo install -m 600 -o fbt -g fbt export.jsonl /var/lib/fbt/export.jsonl
-sudo sh -c 'set -a; . /etc/fbt-server.env; exec setpriv --reuid=fbt --regid=fbt --clear-groups /usr/local/bin/fbt-server import /var/lib/fbt/export.jsonl'
+sudo install -m 600 -o nmfs -g nmfs export.jsonl /var/lib/nmfs/export.jsonl
+sudo sh -c 'set -a; . /etc/nmfs-server.env; exec setpriv --reuid=nmfs --regid=nmfs --clear-groups /usr/local/bin/nmfs-server import /var/lib/nmfs/export.jsonl'
 ```
 
 Tout est repris, ou rien : un fichier incomplet ou une base déjà remplie donnent une erreur. Le fichier
@@ -114,8 +114,8 @@ contient les empreintes des mots de passe : effacer ensuite les deux copies.
 Créer son compte depuis le site, puis sur le VPS :
 
 ```sh
-# Sous l'utilisateur fbt : lancé en root, il laisserait des fichiers que le service ne peut plus écrire
-sudo sh -c 'set -a; . /etc/fbt-server.env; exec setpriv --reuid=fbt --regid=fbt --clear-groups /usr/local/bin/fbt-server admin grant MON_PSEUDO'
+# Sous l'utilisateur nmfs : lancé en root, il laisserait des fichiers que le service ne peut plus écrire
+sudo sh -c 'set -a; . /etc/nmfs-server.env; exec setpriv --reuid=nmfs --regid=nmfs --clear-groups /usr/local/bin/nmfs-server admin grant MON_PSEUDO'
 ```
 
 Même forme pour `admin revoke <pseudo>` et `admin reset-password <pseudo>` (affiche un mot de passe
@@ -127,17 +127,17 @@ La base est un fichier, mais ne pas le copier tel quel pendant que le serveur to
 fait une copie juste, sans l'arrêter.
 
 ```sh
-sudo sqlite3 /var/lib/fbt/fbt.db ".backup /root/fbt-$(date +%F).db"
+sudo sqlite3 /var/lib/nmfs/nmfs.db ".backup /root/nmfs-$(date +%F).db"
 ```
 
-Restauration : arrêter le service, remettre la copie à la place de `fbt.db`, supprimer `fbt.db-wal` et
-`fbt.db-shm`, rendre le fichier à l'utilisateur `fbt`, redémarrer.
+Restauration : arrêter le service, remettre la copie à la place de `nmfs.db`, supprimer `nmfs.db-wal` et
+`nmfs.db-shm`, rendre le fichier à l'utilisateur `nmfs`, redémarrer.
 
 ## Mettre à jour
 
 ```sh
-sudo install -m 755 fbt-server /usr/local/bin/fbt-server
-sudo systemctl restart fbt-server
+sudo install -m 755 nmfs-server /usr/local/bin/nmfs-server
+sudo systemctl restart nmfs-server
 ```
 
 Les migrations éventuelles s'appliquent au démarrage. Les bridges et les écrans se reconnectent

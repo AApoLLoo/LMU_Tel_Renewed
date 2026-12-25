@@ -5,7 +5,7 @@ use super::Says;
 use crate::log::{Level, LogSink};
 use crate::share::{CONNECT_WAIT, DIRECT_WAIT, HELLO_LIMIT, INDIRECT_MAX, LinkState, NOT_DIRECT, RETRY, TICK, clean_name, closed_with, http, is_direct, wait_direct};
 use axum::Router;
-use fbt_server::replica::{PcInfo, Peers, Reply};
+use nmfs_server::replica::{PcInfo, Peers, Reply};
 use iroh::endpoint::{Connection, VarInt, default_relay_mode, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
 use serde::{Deserialize, Serialize};

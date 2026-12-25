@@ -1,7 +1,7 @@
 //! Test bench: the app on a free port, with a fresh database file per test.
 #![allow(dead_code)]
 
-use fbt_server::config::Config;
+use nmfs_server::config::Config;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ pub struct TestApp {
 /// Windows cannot delete a database that is still closing when its test ends: the next run does it.
 pub fn temp_dir() -> tempfile::TempDir {
     static SWEEP: std::sync::Once = std::sync::Once::new();
-    let base = std::env::temp_dir().join("fbt-server-tests");
+    let base = std::env::temp_dir().join("nmfs-server-tests");
     std::fs::create_dir_all(&base).expect("temp folder");
     SWEEP.call_once(|| {
         for old in std::fs::read_dir(&base).into_iter().flatten().flatten() {
@@ -43,17 +43,17 @@ impl TestApp {
     /// `tweak` may change the config vars before the app starts.
     pub async fn spawn_with(tweak: impl FnOnce(&mut HashMap<&'static str, String>)) -> TestApp {
         let dir = temp_dir();
-        let db_path = dir.path().join("fbt.db");
+        let db_path = dir.path().join("nmfs.db");
         let mut vars = HashMap::from([
-            ("FBT_DB", db_path.display().to_string()),
+            ("NMFS_DB", db_path.display().to_string()),
             ("JWT_SECRET", JWT_SECRET.to_string()),
             ("SITE_ORIGIN", SITE_ORIGIN.to_string()),
             ("LISTEN_ADDR", "127.0.0.1:0".to_string()),
         ]);
         tweak(&mut vars);
         let config = Config::from_vars(|k| vars.get(k).cloned()).expect("test config");
-        let (addr, server) = fbt_server::spawn(config).await.expect("app starts");
-        let db = fbt_server::db::connect(&db_path).await.expect("connect test db");
+        let (addr, server) = nmfs_server::spawn(config).await.expect("app starts");
+        let db = nmfs_server::db::connect(&db_path).await.expect("connect test db");
         TestApp { base: format!("http://{addr}"), ws: format!("ws://{addr}"), db, db_path, server, _dir: dir }
     }
 

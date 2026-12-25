@@ -14,13 +14,13 @@ const FLAG: Record<Call['flag'], string> = { yellow: 'bg-flag', white: 'bg-fg-1'
 export function Calls({ items }: { items: Call[] }) {
   if (!items.length) {
     return (
-      <div className="flex items-center gap-2 fbt-panel px-5 py-3 text-fg-2">
+      <div className="flex items-center gap-2 nmfs-panel px-5 py-3 text-fg-2">
         <span className="size-2 rounded-full bg-pos" aria-hidden />Rien à décider
       </div>
     )
   }
   return (
-    <section aria-label="Appels" className="fbt-panel px-5 py-1">
+    <section aria-label="Appels" className="nmfs-panel px-5 py-1">
       <ul>
         {items.map((c) => (
           <li key={c.title} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-0">

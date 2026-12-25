@@ -1,22 +1,22 @@
-# /etc/systemd/system/fbt-server.service
+# /etc/systemd/system/nmfs-server.service
 [Unit]
-Description=FBT team server
+Description=NMFS team server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=fbt
-Group=fbt
+User=nmfs
+Group=nmfs
 # Root-owned, mode 600: holds the JWT secret.
-EnvironmentFile=/etc/fbt-server.env
-ExecStart=/usr/local/bin/fbt-server serve
+EnvironmentFile=/etc/nmfs-server.env
+ExecStart=/usr/local/bin/nmfs-server serve
 Restart=always
 RestartSec=2
 
 NoNewPrivileges=true
 ProtectSystem=strict
-# The only folder the service may write to: /var/lib/fbt.
-StateDirectory=fbt
+# The only folder the service may write to: /var/lib/nmfs.
+StateDirectory=nmfs
 StateDirectoryMode=0700
 ProtectHome=true
 PrivateTmp=true

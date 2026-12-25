@@ -1,6 +1,6 @@
 //! Capture files and a `GameSource` that replays them.
 //!
-//! Format: `FBTCAP01`, u32 LE snapshot size, u32 LE frame interval (ms), then raw snapshots back to back.
+//! Format: `NMFSCAP1`, u32 LE snapshot size, u32 LE frame interval (ms), then raw snapshots back to back.
 
 use crate::bindings::SharedMemoryObjectOut;
 use crate::source::{FrameStatus, GameSource};
@@ -11,7 +11,7 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-const MAGIC: &[u8; 8] = b"FBTCAP01";
+const MAGIC: &[u8; 8] = b"NMFSCAP1";
 
 pub struct CaptureWriter {
     out: BufWriter<File>,
@@ -58,7 +58,7 @@ impl ReplaySource {
         let mut head = [0u8; 16];
         r.read_exact(&mut head).map_err(|_| bad_file("file too short"))?;
         if &head[..8] != MAGIC {
-            return Err(bad_file("not an FBT capture"));
+            return Err(bad_file("not an NMFS capture"));
         }
         let size = u32::from_le_bytes(head[8..12].try_into().unwrap()) as usize;
         let expected = size_of::<SharedMemoryObjectOut>();

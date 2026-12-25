@@ -6,7 +6,7 @@ const lap = (n: number, over: Partial<LapRecord> = {}): LapRecord => ({
   sectors_s: [null, null, null], tyre_wear: [1 - n * 0.01, 1 - n * 0.01, 1 - n * 0.02, 1 - n * 0.02], stationary_s: null, ...over,
 })
 const run = (first_lap: number, over: Partial<Run> = {}): Run => ({
-  session_id: 's', first_lap, vehicle: 'FBT #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], left_s: null, name: '', note: '', test_id: null, ...over,
+  session_id: 's', first_lap, vehicle: 'NMFS #59', class: 'GT3', compound: 'Medium', fuel_l: 50, wetness: 0, setup: [], left_s: null, name: '', note: '', test_id: null, ...over,
 })
 /** Laps `from` to `to`, the first one leaving the pits. */
 const laps = (from: number, to: number, time: (n: number) => number = () => 100) =>
@@ -121,7 +121,7 @@ describe('measuredFrom', () => {
 
   it('gives_the_pace_on_new_tyres_and_what_a_lap_costs', () => {
     const m = measuredFrom(splitRuns(wearing(1, 8), [run(1)]), 'Spa')!
-    expect(m).toMatchObject({ track: 'Spa', vehicle: 'FBT #59', laps: 8, fuel_per_lap: 3 })
+    expect(m).toMatchObject({ track: 'Spa', vehicle: 'NMFS #59', laps: 8, fuel_per_lap: 3 })
     expect(m.lap_time_s).toBeCloseTo(100)
     expect(m.tyre_deg_s).toBeCloseTo(0.1)
     expect(m.ve_per_lap).toBeCloseTo(4)

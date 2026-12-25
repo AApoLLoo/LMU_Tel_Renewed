@@ -3,7 +3,7 @@
 <style>
   .pw { --deep:#07080d; --bg:#0b0d14; --card:#11141c; --raised:#1a1e28; --line:rgba(238,240,245,.08);
         --t1:#eef0f5; --t2:#a3a9b8; --t3:#7a8296;
-        --fbt:#3b7bf6; --flag:#f2c94c; --neg:#e5484d; --pos:#4cc38a; --purple:#b48cf2;
+        --nmfs:#3b7bf6; --flag:#f2c94c; --neg:#e5484d; --pos:#4cc38a; --purple:#b48cf2;
         --lucas:#5b8def; --hugo:#e39b4c; --theo:#3fb89a;
         --hy:#d9434b; --p2:#3d7fe0; --gt:#2fa66a;
         font-family:"IBM Plex Sans","Segoe UI",sans-serif; font-size:13px; line-height:20px; color:var(--t1);
@@ -80,7 +80,7 @@
   .pw td { padding:0 8px; height:40px; border-top:1px solid var(--line) }
   .pw .r { text-align:right }
   .pw tr.sel td { background:rgba(59,123,246,.12) }
-  .pw tr.sel td:first-child { box-shadow:inset 2px 0 0 var(--fbt) }
+  .pw tr.sel td:first-child { box-shadow:inset 2px 0 0 var(--nmfs) }
   .pw .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:8px }
   .pw .step { display:inline-flex; align-items:center; gap:4px }
   .pw .step b { display:inline-block; width:22px; height:22px; line-height:20px; text-align:center; border-radius:6px; background:var(--raised); border:1px solid var(--line); font-weight:400; color:var(--t2) }
@@ -101,7 +101,7 @@
 <div style="overflow-x:auto">
 <div class="pw">
   <div class="bar">
-    <div class="brand"><span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>FBT #24</div>
+    <div class="brand"><span class="tri"><i style="background:#2563eb"></i><i style="background:#f1f1f1"></i><i style="background:#dc2626"></i></span>NMFS #24</div>
     <div class="nav">
       <span class="on">Muret</span>
       <span>Relais <em class="m">8</em></span>
@@ -244,7 +244,7 @@
           <tr><th>Pos</th><th>Voiture</th><th class="r">Écart</th><th class="r">S1</th><th class="r">S2</th><th class="r">S3</th></tr>
           <tr><td>1</td><td><span class="chip" style="background:var(--hy)">HY</span> #7</td><td class="r">+38.1</td><td class="r green">37.6</td><td class="r">1:41.9</td><td class="r">1:09.2</td></tr>
           <tr><td>2</td><td><span class="chip" style="background:var(--hy)">HY</span> #8</td><td class="r">+4.2</td><td class="r">38.1</td><td class="r yellow">1:42.8</td><td class="r">1:09.0</td></tr>
-          <tr class="sel"><td>3</td><td><span class="chip" style="background:var(--hy)">HY</span> <span style="color:var(--fbt);font-weight:500">#24</span></td><td class="r">—</td><td class="r">37.9</td><td class="r purple">1:41.6</td><td class="r green">1:08.9</td></tr>
+          <tr class="sel"><td>3</td><td><span class="chip" style="background:var(--hy)">HY</span> <span style="color:var(--nmfs);font-weight:500">#24</span></td><td class="r">—</td><td class="r">37.9</td><td class="r purple">1:41.6</td><td class="r green">1:08.9</td></tr>
           <tr><td>4</td><td><span class="chip" style="background:var(--hy)">HY</span> #50</td><td class="r">−11.8</td><td class="r">38.0</td><td class="r">1:42.1</td><td class="r">1:09.4</td></tr>
           <tr><td>11</td><td><span class="chip" style="background:var(--p2)">P2</span> #22 <span class="t3" style="font-family:'IBM Plex Sans'">à doubler dans 2 tours</span></td><td class="r t3">+1 T</td><td class="r">40.8</td><td class="r">1:47.0</td><td class="r">1:12.3</td></tr>
         </table>

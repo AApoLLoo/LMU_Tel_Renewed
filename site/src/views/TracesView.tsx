@@ -151,7 +151,7 @@ export default function TracesView() {
 
   return (
     <div className="enter flex flex-col gap-4">
-      <section className="fbt-panel flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
+      <section className="nmfs-panel flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-2 text-sm text-fg-2"><i aria-hidden className="h-0.5 w-4 bg-us" />Tour</span>
           <LapPicker what="comparé" sessions={sessions} track={track} current={current} live={live} laps={lapsBy[lapSession ?? ''] ?? []} value={lapSel}

@@ -6,11 +6,11 @@ import TeamPicker from "./TeamPicker";
 beforeEach(() => invokeMock.mockReset());
 
 it("finds the team just joined on the site", async () => {
-  invokeMock.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "fbt", myRole: "pilote" }]);
+  invokeMock.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "nmfs", myRole: "pilote" }]);
   render(<TeamPicker onChosen={() => {}} onLogout={() => {}} />);
   expect(await screen.findByText(/ne fait partie d'aucune équipe/)).toBeTruthy();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Actualiser" })));
-  expect(await screen.findByText("fbt")).toBeTruthy();
+  expect(await screen.findByText("nmfs")).toBeTruthy();
 });
 
 it("can be left: signing out, or back when a team is already set", async () => {

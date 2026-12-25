@@ -4,21 +4,21 @@ use protocol::{LapSample, LapUpload};
 use serde_json::json;
 use std::time::{Duration, SystemTime};
 
-const SESSION: &str = "fbt_RACE_1765400000";
+const SESSION: &str = "nmfs_RACE_1765400000";
 
 fn upload(session: &str, lap: u32, samples: usize) -> serde_json::Value {
     let samples = (0..samples).map(|i| LapSample { distance_m: i as f64 * 10.0, speed_kmh: 200.0 + i as f64, gear: 5, ..LapSample::default() }).collect();
     serde_json::to_value(LapUpload { session_id: session.into(), lap, driver_name: "Max V".into(), lap_time: Some(125.5), invalidated: false, avg_speed_kmh: 201.0, samples }).unwrap()
 }
 
-/// max leads "fbt", lea is a member, bob is not.
+/// max leads "nmfs", lea is a member, bob is not.
 async fn setup() -> (TestApp, String, String, String) {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     let lea = register(&app, "lea").await;
     let bob = register(&app, "bob").await;
-    create_team(&app, &max, "fbt", None).await;
-    join(&app, &lea, "fbt").await;
+    create_team(&app, &max, "nmfs", None).await;
+    join(&app, &lea, "nmfs").await;
     (app, max, lea, bob)
 }
 
@@ -52,7 +52,7 @@ async fn upload_creates_unknown_session() {
     let (app, max, lea, _) = setup().await;
     assert_eq!(post_lap(&app, &max, upload(SESSION, 1, 10)).await, 201);
     assert_eq!(post_lap(&app, &max, upload(SESSION, 2, 10)).await, 201);
-    let (s, v) = call(&app, "GET", "/api/teams/fbt/sessions", Some(&lea), None).await;
+    let (s, v) = call(&app, "GET", "/api/teams/nmfs/sessions", Some(&lea), None).await;
     assert_eq!(s, 200);
     assert_eq!(v, json!([{"id": SESSION, "kind": "race", "track": "", "started_at_ms": 1765400000000u64, "laps": 2}]));
 }
@@ -61,9 +61,9 @@ async fn upload_creates_unknown_session() {
 async fn team_id_with_underscore_is_parsed() {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
-    create_team(&app, &max, "fbt_24h", None).await;
-    assert_eq!(post_lap(&app, &max, upload("fbt_24h_QUALIFY_1765400000", 1, 10)).await, 201);
-    let (_, v) = call(&app, "GET", "/api/teams/fbt_24h/sessions", Some(&max), None).await;
+    create_team(&app, &max, "nmfs_24h", None).await;
+    assert_eq!(post_lap(&app, &max, upload("nmfs_24h_QUALIFY_1765400000", 1, 10)).await, 201);
+    let (_, v) = call(&app, "GET", "/api/teams/nmfs_24h/sessions", Some(&max), None).await;
     assert_eq!(v[0]["kind"], "qualify");
 }
 
@@ -88,7 +88,7 @@ async fn get_lap_roundtrip_samples() {
 async fn non_member_cannot_read_analysis() {
     let (app, max, _, bob) = setup().await;
     post_lap(&app, &max, upload(SESSION, 1, 10)).await;
-    assert_eq!(call(&app, "GET", "/api/teams/fbt/sessions", Some(&bob), None).await.0, 403);
+    assert_eq!(call(&app, "GET", "/api/teams/nmfs/sessions", Some(&bob), None).await.0, 403);
     assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps"), Some(&bob), None).await.0, 403);
     assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&bob), None).await.0, 403);
     assert_eq!(call(&app, "GET", "/api/sessions/nope_RACE_1/laps", Some(&bob), None).await.0, 404);
@@ -116,9 +116,9 @@ async fn retention_clears_old_samples_keeps_summary() {
     let (app, max, ..) = setup().await;
     post_lap(&app, &max, upload(SESSION, 1, 10)).await;
     let now = SystemTime::now();
-    assert_eq!(fbt_server::retention::sweep(&app.db, 30, now).await.unwrap(), 0);
+    assert_eq!(nmfs_server::retention::sweep(&app.db, 30, now).await.unwrap(), 0);
     let later = now + Duration::from_secs(31 * 86_400);
-    assert_eq!(fbt_server::retention::sweep(&app.db, 30, later).await.unwrap(), 1);
+    assert_eq!(nmfs_server::retention::sweep(&app.db, 30, later).await.unwrap(), 1);
     let (_, v) = call(&app, "GET", &format!("/api/sessions/{SESSION}/laps"), Some(&max), None).await;
     assert_eq!((v[0]["sample_count"].clone(), v[0]["has_samples"].clone()), (json!(10), json!(false)));
     let (s, v) = call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&max), None).await;
@@ -131,7 +131,7 @@ async fn retention_zero_keeps_everything() {
     let (app, max, ..) = setup().await;
     post_lap(&app, &max, upload(SESSION, 1, 10)).await;
     let far = SystemTime::now() + Duration::from_secs(3650 * 86_400);
-    assert_eq!(fbt_server::retention::sweep(&app.db, 0, far).await.unwrap(), 0);
+    assert_eq!(nmfs_server::retention::sweep(&app.db, 0, far).await.unwrap(), 0);
     assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/laps/1"), Some(&max), None).await.0, 200);
 }
 
@@ -142,7 +142,7 @@ fn timed_lap(session: &str, lap: u32, lap_time: f64, invalidated: bool, metres: 
 }
 
 async fn session_on(app: &TestApp, id: &str, track: &str) {
-    sqlx::query("INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, 'fbt', 'race', $2, unixepoch() * 1000)")
+    sqlx::query("INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, 'nmfs', 'race', $2, unixepoch() * 1000)")
         .bind(id)
         .bind(track)
         .execute(&app.db)
@@ -154,32 +154,32 @@ async fn session_on(app: &TestApp, id: &str, track: &str) {
 async fn track_outline_from_fastest_valid_lap_serves_later_sessions() {
     let (app, max, lea, _) = setup().await;
     session_on(&app, SESSION, "Le Mans").await;
-    session_on(&app, "fbt_PRACTICE_1765500000", "Le Mans").await;
-    session_on(&app, "fbt_PRACTICE_1765600000", "Spa").await;
+    session_on(&app, "nmfs_PRACTICE_1765500000", "Le Mans").await;
+    session_on(&app, "nmfs_PRACTICE_1765600000", "Spa").await;
     let track = |s: &'static str| {
         let (app, lea) = (&app, lea.clone());
         async move { call(app, "GET", &format!("/api/sessions/{s}/track"), Some(&lea), None).await }
     };
     // Nothing yet on this track.
-    assert_eq!(track("fbt_PRACTICE_1765500000").await, (200, json!({"points": [], "pit": [], "sectors_m": null})));
+    assert_eq!(track("nmfs_PRACTICE_1765500000").await, (200, json!({"points": [], "pit": [], "sectors_m": null})));
 
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 1, 130.0, false, 1000)).await, 201);
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 2, 120.0, true, 1000)).await, 201); // invalid: ignored
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 3, 125.0, false, 1000)).await, 201); // faster: replaces
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 4, 128.0, false, 1000)).await, 201); // slower: kept out
 
-    let (s, v) = track("fbt_PRACTICE_1765500000").await;
+    let (s, v) = track("nmfs_PRACTICE_1765500000").await;
     assert_eq!(s, 200);
     let points = v["points"].as_array().unwrap();
     assert_eq!(points.len(), 100);
     assert_eq!(points[3], json!({"x": 30.0, "z": 125.0, "d": 30.0}));
     // Another circuit has its own.
-    assert_eq!(track("fbt_PRACTICE_1765600000").await.1["points"], json!([]));
+    assert_eq!(track("nmfs_PRACTICE_1765600000").await.1["points"], json!([]));
 
     // Kept after the samples are cleared.
     let far = SystemTime::now() + Duration::from_secs(365 * 86_400);
-    fbt_server::retention::sweep(&app.db, 30, far).await.unwrap();
-    assert_eq!(track("fbt_PRACTICE_1765500000").await.1["points"].as_array().unwrap().len(), 100);
+    nmfs_server::retention::sweep(&app.db, 30, far).await.unwrap();
+    assert_eq!(track("nmfs_PRACTICE_1765500000").await.1["points"].as_array().unwrap().len(), 100);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -190,7 +190,7 @@ async fn track_outline_from_the_game_wins_over_laps() {
     let points = json!([{"x": 1.0, "z": 2.0, "d": 0.0}, {"x": 3.0, "z": 4.0, "d": 10.0}, {"x": 5.0, "z": 6.0, "d": 20.0}]);
     let post = |token: &str, body: serde_json::Value| {
         let (app, token) = (&app, token.to_owned());
-        async move { call(app, "POST", "/api/teams/fbt/track", Some(&token), Some(body)).await.0 }
+        async move { call(app, "POST", "/api/teams/nmfs/track", Some(&token), Some(body)).await.0 }
     };
     assert_eq!(post(&max, json!({"track": "Le Mans", "points": points})).await, 200);
     assert_eq!(post_lap(&app, &max, timed_lap(SESSION, 2, 90.0, false, 1000)).await, 201);
@@ -214,7 +214,7 @@ async fn non_member_cannot_read_track_outline() {
     let (app, _, _, bob) = setup().await;
     session_on(&app, SESSION, "Le Mans").await;
     assert_eq!(call(&app, "GET", &format!("/api/sessions/{SESSION}/track"), Some(&bob), None).await.0, 403);
-    assert_eq!(call(&app, "GET", "/api/sessions/fbt_RACE_1/track", Some(&bob), None).await.0, 404);
+    assert_eq!(call(&app, "GET", "/api/sessions/nmfs_RACE_1/track", Some(&bob), None).await.0, 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -224,10 +224,10 @@ async fn committed_lap_survives_abort() {
     app.abort();
     // The files as a power cut leaves them: the write-ahead log is not merged yet.
     let copy = temp_dir();
-    for f in ["fbt.db", "fbt.db-wal"] {
+    for f in ["nmfs.db", "nmfs.db-wal"] {
         std::fs::copy(app.db_path.with_file_name(f), copy.path().join(f)).unwrap();
     }
-    let db = fbt_server::db::connect(&copy.path().join("fbt.db")).await.unwrap();
+    let db = nmfs_server::db::connect(&copy.path().join("nmfs.db")).await.unwrap();
     let lap: i64 = sqlx::query_scalar("SELECT lap FROM lap_traces").fetch_one(&db).await.unwrap();
     assert_eq!(lap, 7);
     db.close().await;

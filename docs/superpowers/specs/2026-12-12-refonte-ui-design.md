@@ -74,7 +74,7 @@ Couleurs qui portent un sens, et uniquement celui-là :
 
 | Sens | Valeur | Où |
 |---|---|---|
-| Notre équipe, sélection | bleu FBT `#3b7bf6` | notre voiture, le relais sélectionné, le focus |
+| Notre équipe, sélection | bleu NMFS `#3b7bf6` | notre voiture, le relais sélectionné, le focus |
 | Pilotes | palette par défaut `#5b8def`, `#e39b4c`, `#3fb89a`, `#c678dd`, `#e06c75`, `#d7ba7d` | partout où le pilote apparaît. La couleur reste celle choisie dans le plan (`plan.drivers[user].color`, `setDriverColor`) ; cette palette remplace seulement `PALETTE` dans `engine/inputs.ts` pour les pilotes sans choix |
 | Drapeau jaune / safety car | `#f2c94c` | bandeau de décision, marques sur la frise |
 | Bon / marge | `#4cc38a` | connexion OK, marge carburant, record perso |

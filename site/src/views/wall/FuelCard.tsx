@@ -49,7 +49,7 @@ export function FuelCard({ wall }: { wall: WallData }) {
   const veTarget = (plan.target?.ve_per_lap || data.fuelSaving?.veTarget) ?? data.targetVECons
   const pct = (l: number) => `${Math.min(100, Math.max(0, (l / capacity) * 100))}%`
   return (
-    <section data-testid="fuel" className="fbt-panel px-5 py-4">
+    <section data-testid="fuel" className="nmfs-panel px-5 py-4">
       <div className="flex justify-between">
         <span className="text-xs text-fg-3">Carburant</span>
         <span className="font-mono font-bold">{liters(fuelL)}{fuelL !== null && cons > 0 && ` · ${(fuelL / cons).toFixed(1)} tours`}</span>

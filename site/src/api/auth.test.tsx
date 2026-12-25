@@ -29,11 +29,11 @@ test('login_stores_token_and_user', async () => {
   await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'))
   await act(async () => screen.getByText('login').click())
   await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('max:true'))
-  expect(localStorage.getItem('fbt.token')).toBe('jwt')
+  expect(localStorage.getItem('nmfs.token')).toBe('jwt')
 })
 
 test('unauthorized_logs_out', async () => {
-  localStorage.setItem('fbt.token', 'jwt')
+  localStorage.setItem('nmfs.token', 'jwt')
   let expired = false
   mockFetch((_m, p) => (p === '/api/me' && !expired ? [200, { username: 'max', is_admin: false }] : [401, { error: 'Connexion requise' }]))
   renderAuth()
@@ -41,13 +41,13 @@ test('unauthorized_logs_out', async () => {
   expired = true
   await act(async () => screen.getByText('teams').click())
   await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'))
-  expect(localStorage.getItem('fbt.token')).toBeNull()
+  expect(localStorage.getItem('nmfs.token')).toBeNull()
 })
 
 test('stale_token_cleared_at_start', async () => {
-  localStorage.setItem('fbt.token', 'old')
+  localStorage.setItem('nmfs.token', 'old')
   mockFetch(() => [401, { error: 'Connexion requise' }])
   renderAuth()
   await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'))
-  expect(localStorage.getItem('fbt.token')).toBeNull()
+  expect(localStorage.getItem('nmfs.token')).toBeNull()
 })

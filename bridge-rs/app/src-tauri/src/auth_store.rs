@@ -73,7 +73,7 @@ mod tests {
     #[test]
     #[ignore]
     fn keyring_store_roundtrip() {
-        let s = KeyringStore::new("fbt-bridge-test");
+        let s = KeyringStore::new("nmfs-bridge-test");
         s.set("jwt").unwrap();
         assert_eq!(s.get().as_deref(), Some("jwt"));
         s.clear();

@@ -88,7 +88,7 @@ export default function TrainingView() {
     <div className={`enter grid items-start gap-4 ${readOnly ? '' : 'xl:grid-cols-[20rem_minmax(0,1fr)]'}`}>
       {!readOnly && <Tests tests={tests} onChange={setTests} rows={rows} />}
       <div className="enter flex min-w-0 flex-col gap-4">
-        <section className="fbt-panel flex flex-col gap-4 p-5">
+        <section className="nmfs-panel flex flex-col gap-4 p-5">
           <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
             <h2 className="font-medium">Séries</h2>
             {sessions && sessions.length > 0 && (

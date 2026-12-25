@@ -30,7 +30,7 @@ function Switch({ label, help, on, onToggle }: { label: string; help: string; on
         <span className="block">{label}</span>
         <span className="block text-xs text-fg-3">{help}</span>
       </span>
-      <span className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors duration-150 ${on ? "border-fbt bg-fbt" : "border-line bg-ink-raised"}`}>
+      <span className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors duration-150 ${on ? "border-us bg-us" : "border-line bg-ink-raised"}`}>
         <span className={`absolute top-0.5 h-3.5 w-3.5 rounded-full transition-[left] duration-150 ${on ? "left-[18px] bg-white" : "left-0.5 bg-fg-3"}`} />
       </span>
     </button>
@@ -94,7 +94,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
           <div className="divide-y divide-line rounded-[14px] border border-line bg-ink-card">
             {MODES.map(({ mode, label, help }) => (
               <label key={mode} className="flex min-h-[52px] cursor-pointer items-center gap-3 px-4">
-                <input type="radio" name="mode" className="h-4 w-4 accent-fbt" checked={boot.config.mode === mode} onChange={() => changeMode(mode)} />
+                <input type="radio" name="mode" className="h-4 w-4 accent-us" checked={boot.config.mode === mode} onChange={() => changeMode(mode)} />
                 <span>
                   <span className="block">{label}</span>
                   <span className="block text-xs text-fg-3">{help}</span>
