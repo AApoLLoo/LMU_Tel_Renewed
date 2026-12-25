@@ -35,8 +35,9 @@ export function Home() {
       <HomeCircuit />
       <div className="enter mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-12 px-6 py-10 lg:flex-row lg:items-center">
         <div className="enter flex-1">
-          <img src="/logo.svg" alt="" width={128} height={128} className="-ml-4 mb-4 size-32 object-cover" />
-          <h1 className="text-5xl text-balance font-semibold italic text-fg-1">Stratégie de course</h1>
+          <img src="/logo.png" alt="" width={128} height={128} className="mb-4 size-32" />
+          <h1 className="text-5xl text-balance font-semibold italic text-fg-1">NMFS</h1>
+          <p className="mt-1 text-xl italic text-fg-2">NoMoreFerrariStrat</p>
           <p className="mt-4 max-w-prose text-lg text-fg-2">
             Stratégie, télémétrie, classement et météo de ton équipe sur Le Mans Ultimate, en direct pour tout le stand.
           </p>

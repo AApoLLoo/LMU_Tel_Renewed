@@ -52,9 +52,7 @@ export default function Login({ config, onLoggedIn, onSolo, onChanged }: { confi
   return (
     <form onSubmit={submit} className="flex min-h-full flex-col gap-6 px-8 pt-10 pb-8">
       <div>
-        <span className="tri" aria-hidden>
-          <i />
-        </span>
+        <img src="/logo.png" alt="" width={64} height={64} />
         <h2 className="mt-4 text-2xl leading-8 font-medium">FBT Bridge</h2>
         <p className="text-fg-2">Envoie ta voiture au muret de ton équipe pendant que tu roules.</p>
       </div>

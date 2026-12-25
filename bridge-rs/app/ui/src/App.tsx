@@ -99,9 +99,7 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
-        <span className="tri" aria-hidden>
-          <i />
-        </span>
+        <img src="/logo.png" alt="" width={24} height={24} />
         {inRace && boot?.team ? (
           <>
             <h1 className="truncate text-[15px] font-semibold italic">{boot.team[1]}</h1>
