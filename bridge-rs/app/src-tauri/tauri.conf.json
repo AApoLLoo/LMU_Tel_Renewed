@@ -7,13 +7,13 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "npm run build && npm --prefix ../../site run build:app"
   },
   "app": {
     "windows": [],
     "security": { "csp": null }
   },
-  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"], "createUpdaterArtifacts": true },
+  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"], "resources": { "../../../site/dist-app": "site" }, "createUpdaterArtifacts": true },
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZGMjBERkIyRjY5NEExRjQKUldUMG9aVDJzdDhnL3dLMysvQWkyYjYrS1h0ellpdW5icEtYL2pOaHVWS1plSldtRTZPWlZJQjEK",

@@ -25,14 +25,19 @@ The header's license forbids redistribution: never commit it or the generated bi
 - `cargo run -p lmu-reader --example capture -- captures/reel.fbtcap 120` — record 2 min of the real game (git-ignored)
 - `cargo test -p fbt-bridge --test engine_replay -- --ignored replay_real_capture` — replay that capture through the engine
 
-## Everything on this PC
+## Modes
 
-The app shows the site from `site_url` and sends to `server_url` (Réglages → Avancé). By default both are local.
+Réglages → Mode:
 
-Double-click `appli-locale.cmd` at the root of the repo to start the database, the server and the site, then open the installed app; `appli-locale.cmd -Stop` stops the three.
-It serves what is already built: `cargo build -p fbt-server --release` here, `npm run build` in `site/`. Data and secrets stay in `%LOCALAPPDATA%\FBT Local`.
+- **Seul** (default): the app runs `fbt-server` itself, on `127.0.0.1` only (port 47800, or any free one), serves the site from it and signs in with a local account. Data: `%APPDATA%\FBT Bridge\solo\fbt.db`. No Internet needed.
+- **Serveur en ligne**: the app sends to `server_url` and shows the site from `site_url` (Réglages → Avancé), with the user's account.
 
-By hand:
+Laps waiting to be sent stay in their own mode (`laps\solo`, `laps\online`).
+
+In a debug build the site comes from `site/dist-app`: run `npm run build:app` in `site/` first.
+
+## An online server on this PC
+
 Each command below keeps running in its own PowerShell window.
 
 1. The server, from `bridge-rs/`. Keep the same `JWT_SECRET` from one start to the next, or everyone is signed out:
@@ -41,7 +46,7 @@ Each command below keeps running in its own PowerShell window.
    cargo run -p fbt-server
    ```
 2. The site, from `site/`: `npm run build`, then `npx vite preview --host 127.0.0.1 --port 4173 --strictPort`.
-3. The app, from `bridge-rs/app/`: `npm run tauri dev`, or the installed one.
+3. The app, from `bridge-rs/app/`: `npm run tauri dev`, or the installed one, in « Serveur en ligne » mode.
 
 The site must be opened at `SITE_ORIGIN` exactly: the server refuses `http://localhost:4173`.
 
@@ -51,6 +56,8 @@ Updates are signed. The private key lives outside the repo, in `%USERPROFILE%\.f
 (public key: `app/src-tauri/tauri.conf.json`, `plugins.updater.pubkey`). Back the key up: without it,
 installed bridges can no longer be updated. To make a new one: `cd app && npx tauri signer generate -w %USERPROFILE%\.fbt-bridge\updater.key`,
 then replace `pubkey` (already installed bridges will refuse updates signed with the new key).
+
+The build also makes the site the app carries: run `npm ci` in `site/` once.
 
 1. Bump `version` in `app/src-tauri/tauri.conf.json` and in the workspace `Cargo.toml`.
 2. Build (Git Bash):
