@@ -16,7 +16,7 @@ const OLD: &str = "seul_RACE_1765400000";
 const LAST: &str = "seul_RACE_1765500000";
 
 async fn solo(dir: &Path) -> Embedded {
-    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into(), host: None }).await.unwrap()
+    start(EmbeddedConfig { db_path: dir.join("fbt.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into() }).await.unwrap()
 }
 
 async fn serve(door: &Door) -> String {

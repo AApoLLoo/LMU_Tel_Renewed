@@ -2,7 +2,6 @@
 //! snapshot, then the team's events in order and the live car / field at a capped rate.
 
 use super::{WS_MAX, close_with, first_message, send_json};
-use crate::guest::READ_ONLY;
 use crate::hub::{EditError, SiteOut};
 use crate::{AppState, auth, teams};
 use axum::extract::State;
@@ -106,7 +105,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
                 incoming = socket.recv() => match incoming {
                     Some(Ok(Message::Text(t))) => match serde_json::from_str::<SiteRequest>(&t) {
                         Ok(SiteRequest::Hello { .. }) => true,
-                        Ok(_) if s.guest.is_some() => send_json(&mut socket, &SiteEvent::Error { message: READ_ONLY.into() }).await,
+                        Ok(_) if let Some(g) = &s.guest => send_json(&mut socket, &SiteEvent::Error { message: g.why.into() }).await,
                         Ok(SiteRequest::StrategyEdit { base_version, plan }) => match team.strategy_edit(user.username.clone(), base_version, plan).await {
                             Ok(_) => true, // the broadcast reaches the author too
                             Err(EditError::Conflict(current)) => send_json(&mut socket, &SiteEvent::StrategyConflict { current }).await,

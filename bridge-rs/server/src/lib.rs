@@ -11,6 +11,7 @@ pub mod error;
 pub mod guest;
 pub mod hub;
 pub mod import;
+pub mod race;
 pub mod replica;
 pub mod retention;
 pub mod http;

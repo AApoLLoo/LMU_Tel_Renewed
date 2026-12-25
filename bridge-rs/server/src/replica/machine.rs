@@ -68,7 +68,7 @@ impl RaftStateMachine<Types> for Machine {
                 EntryPayload::Blank => Applied::Nothing,
                 EntryPayload::Normal(c) => {
                     let applied = command(&mut tx, &c).await.map_err(io::Error::other)?;
-                    sqlx::query("UPDATE replica SET applied_at = $1").bind(c.at_ms).execute(&mut *tx).await.map_err(io::Error::other)?;
+                    sqlx::query("UPDATE replica SET applied_at = $1, applied_index = $2").bind(c.at_ms).bind(id.index as i64).execute(&mut *tx).await.map_err(io::Error::other)?;
                     applied
                 }
                 EntryPayload::Membership(m) => {
@@ -78,7 +78,7 @@ impl RaftStateMachine<Types> for Machine {
                 }
             };
             let at = postcard::to_stdvec(&id).map_err(invalid)?;
-            sqlx::query("UPDATE replica SET applied = $1, applied_index = $2").bind(at).bind(id.index as i64).execute(&mut *tx).await.map_err(io::Error::other)?;
+            sqlx::query("UPDATE replica SET applied = $1").bind(at).execute(&mut *tx).await.map_err(io::Error::other)?;
             tx.commit().await.map_err(io::Error::other)?;
             if let Some(r) = responder {
                 r.send(applied);

@@ -156,12 +156,11 @@ impl Replica {
             }
         };
         let config = Config {
-            cluster_name: race.clone(),
-            heartbeat_interval: 250,
-            election_timeout_min: 1000,
-            election_timeout_max: 2000,
-            // A lap is about 100 KB.
-            max_payload_entries: 16,
+            // A busy home connection answers late: a shorter wait would change hosts for nothing.
+            heartbeat_interval: 500,
+            election_timeout_min: 2000,
+            election_timeout_max: 4000,
+            max_payload_entries: 64,
             snapshot_policy: SnapshotPolicy::Never,
             max_in_snapshot_log_to_keep: u64::MAX,
             enable_pre_vote: Some(true),
@@ -239,13 +238,6 @@ impl Replica {
         self.raft.metrics().borrow_watched().membership_config.voter_ids().collect()
     }
 
-    /// Who leads, as far as this PC knows.
-    pub fn leader(&self) -> Option<(NodeId, PcInfo)> {
-        let m = self.raft.metrics().borrow_watched().clone();
-        let id = m.current_leader?;
-        Some((id, m.membership_config.get_node(&id)?.clone()))
-    }
-
     /// The PCs of the race, this one included.
     pub fn pcs(&self) -> Vec<(NodeId, PcInfo)> {
         let m = self.raft.metrics().borrow_watched().clone();
@@ -257,17 +249,33 @@ impl Replica {
         self.raft.metrics().borrow_watched().last_log_index.map_or(-1, |i| i as i64)
     }
 
-    /// Leader: whether the PC `id`, whose journal ends at `last`, can go on with its copy.
-    pub fn follows(&self, id: NodeId, last: i64) -> bool {
-        let m = self.raft.metrics().borrow_watched().clone();
-        m.membership_config.get_node(&id).is_some() && last >= m.purged.map_or(-1, |p| p.index as i64)
+    /// Whether a PC whose journal ends at `last` can go on with its copy: this one has what follows.
+    pub fn follows(&self, last: i64) -> bool {
+        last >= self.raft.metrics().borrow_watched().purged.map_or(-1, |p| p.index as i64)
     }
 
-    /// Leader: a PC with a fresh copy starts receiving the entries.
+    /// The other PC that leads, if it gave news lately.
+    pub fn following(&self) -> Option<PcInfo> {
+        let m = self.raft.metrics().borrow_watched().clone();
+        let lately = m.last_leader_contact.is_some_and(|t| t.elapsed() < ALONE);
+        let id = m.current_leader.filter(|id| lately && *id != self.id)?;
+        m.membership_config.get_node(&id).cloned()
+    }
+
+    /// Leader: whether every other PC has all the entries.
+    pub fn all_have_all(&self) -> bool {
+        let last = self.last_index();
+        self.others().iter().all(|(_, silent, has)| *silent > ABSENT || *has >= last)
+    }
+
+    /// Leader: a PC with a fresh copy, or one that comes back, receives the entries from now on.
     pub async fn join(&self, id: NodeId, pc: PcInfo) -> Result<(), StoreError> {
         // One change at a time: another one may be under way.
         let end = Instant::now() + WRITE;
         while Instant::now() < end {
+            if self.pcs().contains(&(id, pc.clone())) {
+                return Ok(());
+            }
             if self.lead().is_none() {
                 break;
             }

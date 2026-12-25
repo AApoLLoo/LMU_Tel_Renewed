@@ -77,6 +77,14 @@ impl RaftLogReader<Types> for Journal {
     async fn read_vote(&mut self) -> io::Result<Option<Vote>> {
         self.get("vote").await
     }
+
+    /// What goes in one message to another PC: a lap is about 100 KB, and a home connection sends
+    /// a few hundred KB a second.
+    async fn limited_get_log_entries(&mut self, start: u64, end: u64) -> io::Result<Vec<Entry>> {
+        const FIRST: &str = "SELECT entry FROM (SELECT idx, entry, sum(length(entry)) OVER (ORDER BY idx) AS size FROM log WHERE idx >= $1 AND idx < $2) WHERE size <= $3 OR idx = $1 ORDER BY idx";
+        let rows: Vec<Vec<u8>> = sqlx::query_scalar(FIRST).bind(start as i64).bind(end as i64).bind(256 * 1024).fetch_all(&self.db).await.map_err(io::Error::other)?;
+        rows.iter().map(|e| postcard::from_bytes(e).map_err(invalid)).collect()
+    }
 }
 
 impl RaftLogStorage<Types> for Journal {

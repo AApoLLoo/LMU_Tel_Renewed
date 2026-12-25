@@ -109,6 +109,14 @@ impl Hub {
         }
     }
 
+    /// This PC no longer hosts the race, or has just begun to: every client reconnects.
+    pub async fn stop_all(&self) {
+        let teams = std::mem::take(&mut *self.inner.teams.lock().unwrap());
+        for tx in teams.into_values() {
+            let _ = tx.send(TeamCmd::Stop).await;
+        }
+    }
+
     /// For a member removed from the team: closes their bridges and screens (no task started).
     pub async fn kick(&self, team_id: &str, user: &str) {
         let tx = self.inner.teams.lock().unwrap().get(team_id).cloned();

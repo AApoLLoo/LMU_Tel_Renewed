@@ -1,5 +1,5 @@
 -- The team races this database went through, the last one being the current one. `last_index` is
--- the last entry of the race's journal applied before the next race began.
+-- the `applied_index` it had when the next race began.
 CREATE TABLE races (
     n INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -9,7 +9,8 @@ CREATE TABLE races (
     last_index INTEGER
 );
 
--- Where this copy is in the current race's journal. Written with each entry.
+-- Where this copy is in the current race's journal. Written with each entry; `applied_index` is the
+-- last one that changed the data, which is what makes a copy newer than another.
 CREATE TABLE replica (
     one INTEGER PRIMARY KEY CHECK (one = 1),
     applied BLOB,

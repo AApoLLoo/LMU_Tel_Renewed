@@ -3,11 +3,18 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use std::path::Path;
 use std::time::Duration;
 
+static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
 /// Opens the database file, created if missing, and applies the embedded migrations.
 pub async fn connect(path: &Path) -> anyhow::Result<SqlitePool> {
     let pool = open(path).await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    MIGRATIONS.run(&pool).await?;
     Ok(pool)
+}
+
+/// How many there are: which tables this version of the app knows.
+pub(crate) fn migrations() -> usize {
+    MIGRATIONS.iter().count()
 }
 
 /// Opens an SQLite file, created if missing.

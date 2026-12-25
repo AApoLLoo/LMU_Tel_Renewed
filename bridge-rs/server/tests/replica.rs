@@ -226,7 +226,7 @@ async fn a_late_pc_gets_a_new_copy() {
     let c = table.copies("c", &a).await;
     three_vote(&[&a]).await;
     let (id, last) = (c.replica.id(), c.replica.last_index());
-    assert!(a.replica.follows(id, last), "it only has a few entries to catch up");
+    assert!(a.replica.follows(last), "it only has a few entries to catch up");
     c.off().await;
     let to_old_c = table.net.said.lock().unwrap()["c"].clone();
     for i in 0..5 {
@@ -240,9 +240,9 @@ async fn a_late_pc_gets_a_new_copy() {
     }
     let new = host(&[&b, &d]).await;
     assert_eq!(new.name, "d");
-    assert!(!new.replica.follows(id, last), "it started from a copy: it does not have the entries that c lacks");
+    assert!(!new.replica.follows(last), "it started from a copy: it does not have the entries that c lacks");
     new.replica.dismiss(id).await;
-    assert!(!new.replica.follows(id, last), "unknown");
+    assert!(new.replica.pcs().iter().all(|(i, _)| *i != id));
     let c = table.copies("c", new).await;
     let answer = String::from_utf8_lossy(&c.replica.answer(&to_old_c).await).into_owned();
     assert!(answer.contains("old copy"), "what was meant for its old number is not for the new one: {answer}");

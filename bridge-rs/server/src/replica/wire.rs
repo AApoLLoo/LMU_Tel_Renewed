@@ -7,6 +7,7 @@ use openraft::network::{RPCOption, RaftNetworkFactory};
 use openraft::raft::{AppendEntriesRequest, AppendError, AppendResult, ConflictHint, SnapshotResponse, TransferLeaderRequest, TransferLeaderResponse, VoteRequest, VoteResponse};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(Serialize, Deserialize)]
 struct Call {
@@ -102,10 +103,10 @@ impl RaftNetworkFactory<Types> for Links {
 type Rpc<T> = Result<T, RPCError<Types>>;
 
 impl ToPc {
-    async fn ask(&self, ask: Ask, option: RPCOption) -> Rpc<Answer> {
+    async fn ask(&self, ask: Ask, wait: Duration) -> Rpc<Answer> {
         let away = |e: String| RPCError::Unreachable(Unreachable::from_string(e));
         let call = postcard::to_stdvec(&Call { race: self.links.race.clone(), to: self.to, ask }).map_err(|e| away(e.to_string()))?;
-        let answer = tokio::time::timeout(option.hard_ttl(), self.links.peers.call(&self.pc, call)).await;
+        let answer = tokio::time::timeout(wait, self.links.peers.call(&self.pc, call)).await;
         let answer = answer.map_err(|e| away(e.to_string()))?.map_err(|e| away(e.to_string()))?;
         match postcard::from_bytes(&answer).map_err(|e| away(invalid(e).to_string()))? {
             Answer::No(why) => Err(away(why)),
@@ -122,22 +123,24 @@ impl RaftNetworkV2<Types> for ToPc {
     type SnapshotData = ();
 
     async fn append_entries(&mut self, r: AppendEntriesRequest<Types>, option: RPCOption) -> Rpc<AppendResult<Types>> {
-        let Answer::Append(a) = self.ask(Ask::Append(r), option).await? else { return odd() };
+        // openraft gives an entry as long as a heartbeat: too short for laps on a home connection.
+        let wait = if r.entries.is_empty() { option.hard_ttl() } else { Duration::from_secs(10) };
+        let Answer::Append(a) = self.ask(Ask::Append(r), wait).await? else { return odd() };
         Ok(a.into())
     }
 
     async fn vote(&mut self, r: VoteRequest<Types>, option: RPCOption) -> Rpc<VoteResponse<Types>> {
-        let Answer::Vote(v) = self.ask(Ask::Vote(r), option).await? else { return odd() };
+        let Answer::Vote(v) = self.ask(Ask::Vote(r), option.hard_ttl()).await? else { return odd() };
         Ok(v)
     }
 
     async fn pre_vote(&mut self, r: VoteRequest<Types>, option: RPCOption) -> Rpc<VoteResponse<Types>> {
-        let Answer::Vote(v) = self.ask(Ask::PreVote(r), option).await? else { return odd() };
+        let Answer::Vote(v) = self.ask(Ask::PreVote(r), option.hard_ttl()).await? else { return odd() };
         Ok(v)
     }
 
     async fn transfer_leader(&mut self, r: TransferLeaderRequest<Types>, option: RPCOption) -> Rpc<TransferLeaderResponse<Types>> {
-        let Answer::Transfer(t) = self.ask(Ask::Transfer(r), option).await? else { return odd() };
+        let Answer::Transfer(t) = self.ask(Ask::Transfer(r), option.hard_ttl()).await? else { return odd() };
         Ok(t)
     }
 

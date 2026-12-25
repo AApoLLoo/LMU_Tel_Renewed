@@ -7,7 +7,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use axum::routing::get;
 use protocol::{Env, SiteEvent, StrategyDoc};
 use std::sync::Arc;
@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The origin the friend's app announces: no page has it.
 pub const ORIGIN: &str = "http://partage";
-pub const READ_ONLY: &str = "Lecture seule : c'est la session d'un ami";
+const FRIEND: &str = "Lecture seule : c'est la session d'un ami";
+const OVER: &str = "Lecture seule : la course est terminée";
 
 /// How far back the sessions show.
 pub enum Since {
@@ -29,6 +30,10 @@ pub enum Since {
 pub struct Guest {
     pub since_ms: i64,
     pub show_setup: Arc<AtomicBool>,
+    /// The strategy and the chat too.
+    whole: bool,
+    /// Why nothing can be changed.
+    pub why: &'static str,
 }
 
 pub struct Door {
@@ -38,8 +43,16 @@ pub struct Door {
 }
 
 impl Guest {
+    /// For the drivers of a race that is over.
+    pub(crate) fn team() -> Guest {
+        Guest { since_ms: i64::MIN, show_setup: Arc::new(true.into()), whole: true, why: OVER }
+    }
+
     /// What a friend may see of an event. A new kind of event stays hidden until it is listed here.
     pub fn filter(&self, event: SiteEvent) -> Option<SiteEvent> {
+        if self.whole {
+            return Some(event);
+        }
         let env = |e: Env| if self.show_setup.load(Ordering::Relaxed) { e } else { Env { setup: Vec::new(), ..e } };
         match event {
             SiteEvent::Snapshot(mut s) => {
@@ -68,8 +81,17 @@ impl Guest {
     }
 }
 
-async fn read_only(req: Request, next: Next) -> Response {
-    if req.method() == Method::GET { next.run(req).await } else { (StatusCode::FORBIDDEN, READ_ONLY).into_response() }
+/// What can be read of the server that `state` describes; its guest is set.
+pub(crate) fn routes(state: AppState) -> Router {
+    let why = state.guest.as_ref().map_or(FRIEND, |g| g.why);
+    let read_only = move |req: Request, next: Next| async move { if req.method() == Method::GET { next.run(req).await } else { (StatusCode::FORBIDDEN, why).into_response() } };
+    Router::new()
+        .merge(http::accounts::routes())
+        .merge(http::teams::routes())
+        .merge(http::laps::routes())
+        .route("/ws/site", get(ws::site::handler))
+        .layer(axum::middleware::from_fn(read_only))
+        .with_state(state)
 }
 
 /// `main` is the driver's own server: same data, another key, so that no token opens both.
@@ -90,13 +112,6 @@ pub(crate) async fn door(main: &AppState, user_id: i64, username: &str, team_id:
         hello_timeout: main.config.hello_timeout,
     };
     let token = auth::issue(&config, user_id, username);
-    let state = AppState { config: Arc::new(config), guest: Some(Guest { since_ms, show_setup }), ..main.clone() };
-    let router = Router::new()
-        .merge(http::accounts::routes())
-        .merge(http::teams::routes())
-        .merge(http::laps::routes())
-        .route("/ws/site", get(ws::site::handler))
-        .layer(axum::middleware::from_fn(read_only))
-        .with_state(state);
-    Ok(Door { router, token, team_id: team_id.into() })
+    let state = AppState { config: Arc::new(config), guest: Some(Guest { since_ms, show_setup, whole: false, why: FRIEND }), ..main.clone() };
+    Ok(Door { router: routes(state), token, team_id: team_id.into() })
 }
