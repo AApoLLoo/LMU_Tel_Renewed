@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useDashboard } from '../../dashboard/context'
 import { compareRuns, MIN_CLEAN, type RunComparison, type RunWarning } from '../../engine/runs'
+import { setupDiff } from '../../engine/setup'
 import { lapTime, liters, percent, seconds, WAITING } from '../../format'
 import { Button } from '../../ui/Button'
 import type { Row } from './RunList'
@@ -33,6 +34,37 @@ const signed = (v: number, digits: number) => {
   // The sign of the rounded value.
   const r = Number(v.toFixed(digits))
   return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(digits)}`
+}
+
+/** What was changed in the garage between the two. */
+function SetupChanges({ a, b }: { a: Row; b: Row }) {
+  const [before, after] = [a.run?.setup ?? [], b.run?.setup ?? []]
+  if (!before.length && !after.length) return null
+  if (!before.length || !after.length) return <p className="text-sm text-fg-2">Le setup d'une des deux séries n'a pas été relevé.</p>
+  const changes = setupDiff(before, after)
+  if (!changes.length) return <p className="text-sm text-fg-2">Même setup dans les deux séries.</p>
+  return (
+    <div className="overflow-x-auto">
+      <table aria-label="Réglages changés" className="w-full max-w-3xl text-sm">
+        <thead>
+          <tr className="text-right text-fg-2">
+            <th className="pb-2 text-left font-semibold text-fg-1">Réglages changés</th>
+            <th className="max-w-40 truncate pb-2 pl-4 font-medium">{a.name}</th>
+            <th className="max-w-40 truncate pb-2 pl-4 font-medium">{b.name}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {changes.map((c) => (
+            <tr key={c.key} className="border-t border-line text-right">
+              <th scope="row" className="py-2 text-left font-normal text-fg-2">{c.label}</th>
+              <td className="py-2 pl-4 font-mono">{c.a}</td>
+              <td className="py-2 pl-4 font-mono">{c.b}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 export function RunCompare({ a, b }: { a: Row; b: Row }) {
@@ -90,6 +122,7 @@ export function RunCompare({ a, b }: { a: Row; b: Row }) {
           </tbody>
         </table>
       </div>
+      {!c.warnings.includes('car') && <SetupChanges a={a} b={b} />}
     </section>
   )
 }

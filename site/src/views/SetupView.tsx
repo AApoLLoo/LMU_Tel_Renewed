@@ -1,5 +1,6 @@
 // The car's setup as the garage has it: each setting with its range, then the tyres and the usage the game expects.
 import { useDashboard } from '../dashboard/context'
+import { GROUPS, plain, WHEEL_KEY, WHEEL_NAMES, WHEELS } from '../engine/setup'
 import { tyreWear, wearFromLaps } from '../engine/tyreWear'
 import { celsius, liters, percent, WAITING } from '../format'
 import { useSampled } from '../live/useLive'
@@ -7,34 +8,8 @@ import type { Env, SetupValue } from '../protocol'
 import { Card } from '../ui/Card'
 import { Stat } from '../ui/Stat'
 
-/** Settings of the whole car, by the game's name without its VM_ prefix. */
-const GROUPS: { title: string; names: Record<string, string> }[] = [
-  { title: 'Aérodynamique et refroidissement', names: {
-    FRONT_WING: 'Aileron avant', REAR_WING: 'Aileron arrière', BRAKE_DUCTS: 'Écopes de frein avant', BRAKE_DUCTS_REAR: 'Écopes de frein arrière',
-    WATER_RADIATOR: "Radiateur d'eau", OIL_RADIATOR: "Radiateur d'huile",
-  } },
-  { title: 'Freins et transmission', names: {
-    BRAKE_BALANCE: 'Répartition de freinage', BRAKE_PRESSURE: 'Pression de freinage', BRAKE_MIGRATION: 'Migration de freinage',
-    DIFF_PRELOAD: 'Précharge du différentiel', DIFF_POWER: 'Différentiel en accélération', DIFF_COAST: 'Différentiel en décélération',
-  } },
-  { title: 'Électronique et moteur', names: {
-    TRACTIONCONTROLMAP: 'Antipatinage', TRACTIONCONTROLPOWERCUTMAP: 'Antipatinage : coupure', TRACTIONCONTROLSLIPANGLEMAP: 'Antipatinage : glissement',
-    ANTILOCKBRAKESYSTEMMAP: 'ABS', ENGINE_MIXTURE: 'Cartographie moteur', REGEN_LEVEL: 'Récupération',
-  } },
-  { title: 'Châssis', names: {
-    FRONT_ANTISWAY: 'Barre antiroulis avant', REAR_ANTISWAY: 'Barre antiroulis arrière', FRONT_TOEIN: 'Pincement avant', REAR_TOEIN: 'Pincement arrière', STEER_LOCK: 'Angle de braquage',
-  } },
-  { title: 'Départ et arrêts', names: { FUEL_LEVEL: 'Carburant', VIRTUAL_ENERGY: 'Énergie virtuelle', NUM_PITSTOPS: "Nombre d'arrêts" } },
-]
-const WHEELS = [['FL', 'Avant gauche'], ['FR', 'Avant droit'], ['RL', 'Arrière gauche'], ['RR', 'Arrière droit']] as const
-const WHEEL_NAMES: Record<string, string> = {
-  COMPOUND: 'Gomme', PRESSURE: 'Pression', CAMBER: 'Carrossage', TOE: 'Pincement', SPRING: 'Ressort', RIDEHEIGHT: 'Hauteur de caisse', PACKERS: 'Cales',
-  SLOWBUMP: 'Compression lente', SLOWREBOUND: 'Détente lente', FASTBUMP: 'Compression rapide', FASTREBOUND: 'Détente rapide',
-}
 const order = Object.keys(WHEEL_NAMES)
 const rank = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length)
-/** A setting this page does not know: the game's own name, readable. */
-const plain = (key: string) => { const s = key.replace(/^[VW]M_/, '').replaceAll('_', ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1) }
 
 /** The game's text, and where the setting stands between its two ends. */
 function Value({ s }: { s: SetupValue }) {
@@ -60,7 +35,7 @@ function CarSettings({ title, settings }: { title: string; settings: { label: st
 function WheelSettings({ setup }: { setup: SetupValue[] }) {
   const rows = new Map<string, Map<string, SetupValue>>()
   for (const s of setup) {
-    const [, name, wheel] = /^WM_(.+)-W_(FL|FR|RL|RR)$/.exec(s.key) ?? []
+    const [, name, wheel] = WHEEL_KEY.exec(s.key) ?? []
     if (name && wheel) rows.set(name, (rows.get(name) ?? new Map<string, SetupValue>()).set(wheel, s))
   }
   if (!rows.size) return null

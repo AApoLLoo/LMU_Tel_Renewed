@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 import type { LapSummary } from '../../api/client'
@@ -136,6 +136,32 @@ test('best_laps_without_a_trace_say_how_to_record_them', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Voir les meilleurs tours' }))
   expect((await screen.findByRole('alert')).textContent).toContain('« Enregistrer les tours »')
   expect(openLaps).not.toHaveBeenCalled()
+})
+
+const wing = (value: number, text: string) => [{ key: 'VM_REAR_WING', value, min: 0, max: 6, text }, { key: 'VM_FUEL_LEVEL', value: value * 10, min: 0, max: 100, text }]
+const withSetups = (a: Run['setup'], b: Run['setup'], over: Partial<Run> = {}) => {
+  const { laps, runs } = twoRuns(0.5)
+  return { laps, runs: [{ ...runs[0]!, setup: a }, { ...runs[1]!, setup: b, ...over }] }
+}
+
+test('comparison_shows_setup_changes', async () => {
+  setup({ data: withSetups(wing(1, '6.0 deg'), wing(2, '7.0 deg')) })
+  const changes = await screen.findByRole('table', { name: 'Réglages changés' })
+  expect(within(changes).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['Aileron arrière6.0 deg7.0 deg'])
+})
+
+test('comparison_says_when_the_setup_is_the_same_or_unknown', async () => {
+  setup({ data: withSetups(wing(1, '6.0 deg'), wing(1, '6.0 deg')) })
+  expect(await screen.findByText('Même setup dans les deux séries.')).toBeTruthy()
+  cleanup()
+  setup({ data: withSetups(wing(1, '6.0 deg'), []) })
+  expect(await screen.findByText("Le setup d'une des deux séries n'a pas été relevé.")).toBeTruthy()
+  cleanup()
+  // Two cars: their settings have nothing to do with one another.
+  setup({ data: withSetups(wing(1, '6.0 deg'), wing(2, '7.0 deg'), { vehicle: 'Autre #7' }) })
+  await verdict()
+  expect(screen.queryByText(/Même setup|Le setup d/)).toBeNull()
+  expect(screen.queryByRole('table', { name: 'Réglages changés' })).toBeNull()
 })
 
 test('checked_runs_feed_the_strategy', async () => {

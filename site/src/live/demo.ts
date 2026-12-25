@@ -599,7 +599,7 @@ export function demoTraining(store: LiveStore): TrainingSource {
       follow()
       const runs = Array.from({ length: current() + 1 }, (_, k): Run => ({
         session_id: SESSION_ID, first_lap: k === 0 ? 0 : k * STINT_LAPS + 1, vehicle: CARS[PLAYER]![0], class: CARS[PLAYER]![1],
-        compound: compoundOf(k), fuel_l: TANK, wetness: rainAt(stintStart(k)), setup: DEMO_SETUP, left_s: stintStart(k),
+        compound: compoundOf(k), fuel_l: TANK, wetness: rainAt(stintStart(k)), setup: k < 2 ? DEMO_SETUP : DEMO_SETUP.map((s) => (s.key === 'VM_REAR_WING' ? { ...s, value: 2, text: '7.0 deg' } : s)), left_s: stintStart(k),
         name: '', note: '', ...said.get(k), test_id: attached.get(k) ?? null,
       }))
       return Promise.resolve({ laps: store.getState().laps, runs })
