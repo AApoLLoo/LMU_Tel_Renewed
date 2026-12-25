@@ -8,13 +8,16 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
-use protocol::{SITE_PROTOCOL_VERSION, SiteEvent, SiteRejectReason, SiteRequest, TeamRole};
+use protocol::{GarageLevel, SITE_PROTOCOL_VERSION, SiteEvent, SiteRejectReason, SiteRequest, TeamRole};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::MissedTickBehavior;
 
 pub const CAR_INTERVAL: Duration = Duration::from_millis(100);
 pub const FIELD_INTERVAL: Duration = Duration::from_millis(500);
+/// A visitor costs the team half as much.
+const VISIT_CAR_INTERVAL: Duration = Duration::from_millis(200);
+const VISIT_FIELD_INTERVAL: Duration = Duration::from_secs(1);
 
 pub async fn handler(ws: WebSocketUpgrade, State(s): State<AppState>, headers: HeaderMap) -> Response {
     let origin_ok = headers.get(header::ORIGIN).is_some_and(|o| o.as_bytes() == s.config.site_origin.as_bytes());
@@ -35,6 +38,14 @@ fn interval(period: Duration) -> tokio::time::Interval {
 /// The latest value if it changed since last sent.
 fn changed<T: Clone>(rx: &mut watch::Receiver<Option<T>>) -> Option<T> {
     if rx.has_changed().unwrap_or(false) { rx.borrow_and_update().clone() } else { None }
+}
+
+/// Sends what there is to show; `false` once the connection is lost.
+async fn show(socket: &mut WebSocket, event: Option<SiteEvent>) -> bool {
+    match event {
+        Some(e) => send_json(socket, &e).await,
+        None => true,
+    }
 }
 
 async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
@@ -69,6 +80,20 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
         return reject(socket, SiteRejectReason::BadVersion, "Version du site incompatible : recharge la page", "bad_version").await;
     }
 
+    let visit = s.guest.as_ref().and_then(|g| g.visit.as_ref().map(|v| (g, v)));
+    let mut level = GarageLevel::Open;
+    let mut _seat = None;
+    if let Some((guest, visit)) = visit {
+        level = guest.level(&s.db).await;
+        if level == GarageLevel::Closed {
+            return reject(socket, SiteRejectReason::Closed, "Ce garage est fermé", "garage_closed").await;
+        }
+        match visit.seats.clone().try_acquire_owned() {
+            Ok(seat) => _seat = Some(seat),
+            Err(_) => return reject(socket, SiteRejectReason::Closed, &format!("Garage plein : {} visiteurs au plus", crate::guest::VISITORS), "garage_full").await,
+        }
+    }
+
     let team = s.hub.team(&team_id);
     let (events, mut events_rx) = mpsc::channel(crate::hub::team::SITE_EVENTS_CAPACITY);
     let (car, mut car_rx) = watch::channel(None);
@@ -77,10 +102,11 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
     // The snapshot already carries the current car and field.
     car_rx.mark_unchanged();
     field_rx.mark_unchanged();
-    let (mut car_tick, mut field_tick) = (interval(CAR_INTERVAL), interval(FIELD_INTERVAL));
-    // What a friend may see; everything for the team.
+    let (car_every, field_every) = if visit.is_some() { (VISIT_CAR_INTERVAL, VISIT_FIELD_INTERVAL) } else { (CAR_INTERVAL, FIELD_INTERVAL) };
+    let (mut car_tick, mut field_tick) = (interval(car_every), interval(field_every));
+    // What a visitor may see; everything for the team.
     let visible = |e: SiteEvent| match &s.guest {
-        Some(g) => g.filter(e),
+        Some(g) => g.filter(level, e),
         None => Some(e),
     };
     let snapshot = visible(SiteEvent::Snapshot(snapshot)).expect("the snapshot always goes out");
@@ -88,20 +114,18 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
         loop {
             let ok = tokio::select! {
                 e = events_rx.recv() => match e {
-                    Some(e) => match visible(e) {
-                        Some(e) => send_json(&mut socket, &e).await,
-                        None => true,
-                    },
+                    Some(e) => show(&mut socket, visible(e)).await,
                     None => false, // too slow, or team deleted
                 },
-                _ = car_tick.tick() => match changed(&mut car_rx) {
-                    Some(c) => send_json(&mut socket, &SiteEvent::Car(c)).await,
-                    None => true,
+                _ = car_tick.tick() => {
+                    let same = match visit {
+                        Some((guest, _)) => guest.level(&s.db).await == level,
+                        None => true,
+                    };
+                    // The visitor comes back with what the garage now shows.
+                    same && show(&mut socket, changed(&mut car_rx).and_then(|c| visible(SiteEvent::Car(c)))).await
                 },
-                _ = field_tick.tick() => match changed(&mut field_rx) {
-                    Some(f) => send_json(&mut socket, &SiteEvent::Field(f)).await,
-                    None => true,
-                },
+                _ = field_tick.tick() => show(&mut socket, changed(&mut field_rx).and_then(|f| visible(SiteEvent::Field(f)))).await,
                 incoming = socket.recv() => match incoming {
                     Some(Ok(Message::Text(t))) => match serde_json::from_str::<SiteRequest>(&t) {
                         Ok(SiteRequest::Hello { .. }) => true,

@@ -87,7 +87,7 @@ async fn note(State(s): State<AppState>, user: AuthUser, Path((session, first_la
 }
 
 /// The word an enum has on the wire, also kept in the database.
-fn word<T: serde::Serialize>(v: T) -> String {
+pub(super) fn word<T: serde::Serialize>(v: T) -> String {
     json!(v).as_str().unwrap_or_default().into()
 }
 
@@ -102,7 +102,7 @@ async fn load_tests(db: &SqlitePool, team: &str) -> ApiResult<Json<Vec<PracticeT
 
 /// What is planned is the team's own: a friend does not see it.
 async fn may_plan(s: &AppState, user: &AuthUser, team: &str) -> ApiResult<()> {
-    if s.guest.as_ref().is_some_and(|g| !g.whole) || !can_read(user, membership(&s.db, team, user.id).await?) {
+    if s.guest.as_ref().is_some_and(|g| g.visit.is_some()) || !can_read(user, membership(&s.db, team, user.id).await?) {
         return Err(ApiError::Forbidden);
     }
     Ok(())

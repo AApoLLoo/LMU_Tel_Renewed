@@ -6,12 +6,14 @@
 
 pub mod bridge;
 pub mod lap;
+pub mod paddock;
 pub mod server;
 pub mod site;
 pub mod units;
 
 pub use bridge::*;
 pub use lap::*;
+pub use paddock::*;
 pub use server::*;
 pub use site::*;
 pub use units::*;

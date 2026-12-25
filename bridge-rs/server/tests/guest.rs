@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{FakeBridge, FakeSite, temp_dir};
+use common::{FakeBridge, FakeSite, TestApp, temp_dir};
 use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
 use nmfs_server::guest::{Door, ORIGIN, Since};
 use protocol::*;
@@ -199,6 +199,156 @@ async fn guest_token_is_refused_by_the_main_server() {
     let e = solo(dir.path()).await;
     let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
     assert_eq!(call(e.origin.trim_start_matches("http://"), "GET", "/api/me", &door.token, None).await.0, 401);
-    assert_eq!(call(&serve(&door).await, "GET", "/api/me", &e.token, None).await.0, 401);
+    assert_eq!(call(&serve(&door).await, "GET", "/api/teams/seul/sessions", &e.token, None).await.0, 401);
     e.stop().await;
+}
+
+/// What the driver chooses to show, from their own page.
+async fn show(e: &Embedded, level: &str) {
+    assert_eq!(call(e.origin.trim_start_matches("http://"), "PATCH", "/api/teams/seul/garage", &e.token, Some(json!({ "level": level }))).await.0, 200);
+}
+
+fn lap(session: &str) -> BridgeMessage {
+    BridgeMessage::LapCompleted(LapCompleted {
+        session_id: session.into(),
+        lap: 1,
+        lap_time: Some(91.2),
+        fuel_used: Some(2.5),
+        ve_used: None,
+        invalidated: false,
+        pit_lap: false,
+        sectors_s: [None; 3],
+        tyre_wear: [Some(0.9); 4],
+        stationary_s: None,
+    })
+}
+
+/// Rejected with this message, whatever came first.
+async fn refused(at: &str, door: &Door) -> String {
+    let mut s = FakeSite::open(format!("ws://{at}/ws/site"), Some(ORIGIN)).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone() }).await;
+    let SiteEvent::Rejected { reason: SiteRejectReason::Closed, message } = s.recv().await else { panic!("expected a refusal") };
+    message
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alone_is_open_until_closed() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    b.send(lap(LAST)).await;
+    trace(&e, LAST).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let laps = async || call(&at, "GET", &format!("/api/sessions/{LAST}/laps/1"), &door.token, None).await.0;
+    assert_eq!(laps().await, 200);
+    let fuel = |s: Snapshot| s.laps.iter().map(|l| (l.lap_time, l.fuel_used, l.tyre_wear[0])).collect::<Vec<_>>();
+    assert_eq!(fuel(watch(&at, &door).await.1), [(Some(91.2), Some(2.5), Some(0.9))]);
+
+    show(&e, "timing").await;
+    assert_eq!(laps().await, 403);
+    let (mut s, snap) = watch(&at, &door).await;
+    assert_eq!(fuel(snap), [(Some(91.2), None, None)]);
+    b.send(BridgeMessage::Car(Car::default())).await;
+    b.send(BridgeMessage::Field(Field::default())).await;
+    assert!(matches!(s.recv().await, SiteEvent::Field(_)), "the car stays hidden");
+
+    show(&e, "closed").await;
+    assert_eq!(laps().await, 403);
+    assert_eq!(refused(&at, &door).await, "Ce garage est fermé");
+    let mine = e.door(Since::Always, Arc::default()).await.unwrap();
+    assert_eq!(call(&serve(&mine).await, "GET", &format!("/api/sessions/{LAST}/laps/1"), &mine.token, None).await.0, 200, "I still read my own laps");
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_cuts_the_visits() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let (mut s, _) = watch(&at, &door).await;
+    b.send(BridgeMessage::Car(Car::default())).await;
+    s.wait_for(|m| matches!(m, SiteEvent::Car(_))).await;
+    show(&e, "closed").await;
+    let since = std::time::Instant::now();
+    let sending = tokio::spawn(async move {
+        for rpm in 0..60 {
+            b.send(BridgeMessage::Car(Car { rpm: Some(rpm.into()), ..Car::default() })).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    s.closed_reason().await;
+    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+    refused(&at, &door).await;
+    sending.abort();
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_fifth_visitor_waits() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let mut inside = Vec::new();
+    for _ in 0..4 {
+        inside.push(watch(&at, &door).await.0);
+    }
+    assert_eq!(refused(&at, &door).await, "Garage plein : 4 visiteurs au plus");
+    inside.pop().unwrap().close().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    watch(&at, &door).await;
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn visitors_get_fewer_packets() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let (mut s, _) = watch(&serve(&door).await, &door).await;
+    let sending = tokio::spawn(async move {
+        for n in 0..60 {
+            b.send(BridgeMessage::Car(Car { rpm: Some(n.into()), ..Car::default() })).await;
+            b.send(BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(n.into()), ..SessionInfo::default() }, vehicles: vec![] })).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    let (mut cars, mut fields) = (0, 0);
+    let end = tokio::time::Instant::now() + Duration::from_secs(2);
+    while let Some(left) = end.checked_duration_since(tokio::time::Instant::now()) {
+        match s.recv_within(left).await {
+            Some(SiteEvent::Car(_)) => cars += 1,
+            Some(SiteEvent::Field(_)) => fields += 1,
+            _ => {}
+        }
+    }
+    assert!((5..=11).contains(&cars), "{cars} cars in 2 s");
+    assert!((1..=3).contains(&fields), "{fields} fields in 2 s");
+    sending.abort();
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_leader_sets_the_garage() {
+    let app = TestApp::spawn().await;
+    let (max, lea) = (common::register(&app, "max").await, common::register(&app, "lea").await);
+    common::create_team(&app, &max, "vortex", None).await;
+    common::join(&app, &lea, "vortex").await;
+    let set = async |who: &str, body: Value| common::call(&app, "PATCH", "/api/teams/vortex/garage", Some(who), Some(body)).await.0;
+    let kept = async || sqlx::query_as::<_, (Option<String>, Option<String>)>("SELECT garage_name, garage_level FROM teams WHERE id = 'vortex'").fetch_one(&app.db).await.unwrap();
+    assert_eq!(set(&lea, json!({ "level": "open" })).await, 403);
+    assert_eq!(kept().await, (None, None));
+    assert_eq!(set(&max, json!({ "name": " Vortex " })).await, 200);
+    assert_eq!(set(&max, json!({ "level": "timing" })).await, 200, "what is left out stays");
+    assert_eq!(kept().await, (Some("Vortex".into()), Some("timing".into())));
+    assert_eq!(set(&max, json!({ "name": "é".repeat(33) })).await, 422);
+    assert_eq!(set(&max, json!({ "name": "é".repeat(32) })).await, 200);
+    assert_eq!(set(&max, json!({ "level": "ouvert" })).await, 422);
+    assert_eq!(set(&max, json!({ "name": "" })).await, 200);
+    assert_eq!(kept().await, (None, Some("timing".into())));
+    assert_eq!(common::call(&app, "PATCH", "/api/teams/inconnue/garage", Some(&max), Some(json!({}))).await.0, 403);
 }

@@ -65,6 +65,8 @@ pub enum SiteRejectReason {
     NotMember,
     BadVersion,
     BadOrigin,
+    /// A garage of the Paddock, closed or full: the message says which.
+    Closed,
 }
 
 /// One completed lap of the live session, as the active driver's bridge reported it.
