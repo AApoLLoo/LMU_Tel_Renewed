@@ -16,7 +16,8 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 const WHEN = ['Ce tour', 'Au prochain', 'Dans 2 tours']
 const signed = (g: number) => `${g > 0 ? '+' : '−'}${Math.abs(g).toFixed(0)} s`
 
-function OptionColumn({ title, option, fuel }: { title: string; option: Option | null; fuel: number | null }) {
+/** `fuel`: litres to add; undefined when no plan says how far to go. */
+function OptionColumn({ title, option, fuel }: { title: string; option: Option | null; fuel: number | null | undefined }) {
   return (
     <div data-testid="what-if-option" className="rounded-lg bg-ink-raised px-3 py-2">
       <div className="text-xs text-fg-3">{title}</div>
@@ -34,13 +35,13 @@ function OptionColumn({ title, option, fuel }: { title: string; option: Option |
           </ul>
         </>
       ) : <div className="text-fg-2">{WAITING}</div>}
-      <div className="mt-1 font-mono text-xs text-fg-3">{fuel === null ? WAITING : `+${liters(fuel, 0)}`}</div>
+      {fuel !== undefined && <div className="mt-1 font-mono text-xs text-fg-3">{fuel === null ? WAITING : `+${liters(fuel, 0)}`}</div>}
     </div>
   )
 }
 
 export function WhatIf({ wall }: { wall: WallData }) {
-  const { state, plan, data, input, current, next } = wall
+  const { state, planned, plan, data, input, current, next } = wall
   const lap = input.currentLap
   const last = lastPossibleLap({ currentLap: lap, fuelL: state.car?.fuel_l ?? null, fuelPerLap: data.activeFuelCons, veFraction: state.car?.ve_fraction ?? null, vePerLapPct: data.activeVECons })
   const run = current && wall.span(current)
@@ -54,16 +55,16 @@ export function WhatIf({ wall }: { wall: WallData }) {
   return (
     <section data-testid="what-if" className="nmfs-panel p-5">
       <div className="flex justify-between text-xs text-fg-3">
-        <span>Et si on rentre ? · prochain arrêt prévu</span>
+        <span>Et si on rentre ?{planned && ' · prochain arrêt prévu'}</span>
         {last !== null && <span>dernier tour possible : {last}</span>}
       </div>
-      {next ? (
+      {!planned ? null : next ? (
         <h2 className="mt-1 text-[28px] font-bold italic leading-9">
           Tour {next.startLap}{' '}
           <span className="text-lg text-fg-2">· dans {Math.max(0, next.startLap - lap)} tours, vers {tod == null ? WAITING : trackTime(tod + (next.startLap - lap) * data.activeLapTime)}</span>
         </h2>
       ) : <h2 className="mt-1 text-lg text-fg-2">Pas d'autre arrêt prévu</h2>}
-      {current && total > 0 && (
+      {planned && current && total > 0 && (
         <>
           <div role="img" aria-label={`${done} tours faits sur ${total}`} className="mt-3 flex gap-1">
             {Array.from({ length: total }, (_, i) => (
@@ -86,7 +87,7 @@ export function WhatIf({ wall }: { wall: WallData }) {
         {wall.lap.whatIfs.map((o, k) => (
           // Stopping earlier makes the next stint longer: the fuel to add is for the laps from there to the plan's next change.
           <OptionColumn key={k} title={WHEN[k]!} option={o}
-            fuel={next ? nextStopFuel(plan, state.car, { id: next.id, startLap: lap + k, lapsCount: next.endLap - (lap + k) }, data.activeFuelCons, lap) : null} />
+            fuel={!planned ? undefined : next ? nextStopFuel(plan, state.car, { id: next.id, startLap: lap + k, lapsCount: next.endLap - (lap + k) }, data.activeFuelCons, lap) : null} />
         ))}
       </div>
       <p className="mt-1 text-xs text-fg-3">Écarts à la sortie des stands. Un rival dont l’arrêt probable tombe avant compte avec son arrêt.</p>

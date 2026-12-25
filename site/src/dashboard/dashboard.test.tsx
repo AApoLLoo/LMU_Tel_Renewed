@@ -1,8 +1,8 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { DEMO_MEMBERS, demoSnapshot } from '../live/demo'
 import { createLiveStore } from '../live/store'
-import type { SiteEvent } from '../protocol'
+import type { SiteEvent, Snapshot } from '../protocol'
 import { indicatorText } from './indicator'
 import { DashboardShell } from './DashboardShell'
 import type { DashboardValue } from './context'
@@ -76,4 +76,52 @@ test('a_friend_s_session_is_only_read', async () => {
   await screen.findByRole('tab', { name: 'Direct', selected: true })
   expect(screen.queryByRole('tab', { name: 'Stratégie' })).toBeNull()
   expect(editStrategy).not.toHaveBeenCalled()
+})
+
+/** A tab of a garage that is visited: no plan and no members come with it. */
+async function visited(tab: string, over: Partial<Snapshot> = {}) {
+  cleanup()
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(20_000), strategy: { version: 0, plan: {}, edited_by: null }, ...over }, Date.now())
+  localStorage.setItem('nmfs.prefs', JSON.stringify({ tab }))
+  render(<MemoryRouter><DashboardShell value={{ store, team: { id: 'Vortex', role: null }, members: [], editStrategy: () => {}, readOnly: true }} /></MemoryRouter>)
+  await waitFor(() => expect(document.querySelector('main')!.textContent).not.toBe(''))
+  return store.getState()
+}
+
+test('a_visit_shows_no_plan', async () => {
+  const s = await visited('wall')
+  const card = within(await screen.findByTestId('what-if'))
+  // Where they would come out is measured; when they mean to stop is not known.
+  expect(card.getByText('Et si on rentre ?')).toBeTruthy()
+  expect(card.getAllByText(/^P\d+$/)).toHaveLength(3)
+  expect(document.body.textContent).not.toMatch(/arrêt prévu|arrêt dans|Relais à venir|jusqu'à|marge|objectif|arrêt en moins|tours faits|hors de portée|undercut|À portée/)
+  // The band: the runs with who drove them, the last one up to now.
+  const band = within(screen.getByLabelText('La course'))
+  expect(band.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(s.stints.map((r, i) => `Relais ${i + 1} · ${r.driver}`))
+  const last = band.getAllByRole('button').at(-1)!
+  const now = parseFloat(screen.getByTestId('race-summary').style.left)
+  expect(parseFloat(last.style.left) + parseFloat(last.style.width)).toBeCloseTo(now, 0)
+})
+
+test('a_visit_blames_no_plan_for_worn_tyres', async () => {
+  // Worn out within a few laps: at home, the plan is told off for keeping them.
+  const laps = demoSnapshot(20_000).laps.map((l) => ({ ...l, tyre_wear: l.tyre_wear.map((w) => w && 1 - (1 - w) * 5.5) as typeof l.tyre_wear }))
+  await visited('analysis', { laps })
+  await screen.findByText('Usure par tour')
+  expect(screen.queryByText(/Le plan garde ces pneus/)).toBeNull()
+  await visited('wall', { laps })
+  await screen.findByTestId('what-if')
+  expect(screen.queryByText(/Pneus : il en manque/)).toBeNull()
+})
+
+test('a_visit_advises_nothing_under_caution', async () => {
+  const field = demoSnapshot(20_000).field!
+  const over = { field: { ...field, session: { ...field.session, yellow_flag_state: 4, game_phase: 6 } } }
+  await visited('wall', over)
+  await screen.findByTestId('what-if')
+  expect(screen.queryByRole('button', { name: 'Rentrer ce tour' })).toBeNull()
+  await visited('control', over)
+  await screen.findByText('Drapeaux')
+  expect(screen.queryByText(/^Neutralisation · /)).toBeNull()
 })

@@ -44,6 +44,8 @@ export interface LapReading {
 
 export interface WallData {
   state: LiveState
+  /** False in a visit: their plan stays with them, so nothing here comes from one. */
+  planned: boolean
   plan: RacePlan
   edit: ReturnType<typeof useStrategy>['edit']
   undo: () => void
@@ -114,6 +116,18 @@ function readLap(state: LiveState, history: RaceHistory, data: StrategyData, cur
   }
 }
 
+/** What is known without a plan: the runs with who drove them, and what a lap really burns. */
+const ranOnly = (d: StrategyData, state: LiveState): StrategyData => ({
+  ...d,
+  fuelSaving: undefined,
+  activeFuelCons: state.averages.fuel_per_lap ?? 0,
+  targetFuelCons: state.averages.fuel_per_lap ?? 0,
+  stints: d.stints.filter((s) => s.isDone || s.isCurrent).map((s) => {
+    const driver = s.isDone && state.stints[s.id]?.driver
+    return driver ? { ...s, driverId: driver, driver: { ...s.driver, user: driver } } : s
+  }),
+})
+
 /** Recomputes only when `key` changes, the way useStamped keeps its stamps. */
 function useOncePer<T>(key: string, compute: () => T): T {
   const [kept, setKept] = useState<{ key: string; value: T } | null>(null)
@@ -124,14 +138,15 @@ function useOncePer<T>(key: string, compute: () => T): T {
 }
 
 export function useWall(): WallData | null {
-  const { store, members, editStrategy } = useDashboard()
+  const { store, members, editStrategy, readOnly = false } = useDashboard()
   const state = useSampled(store)
   const { plan, edit, undo } = useStrategy(store, editStrategy)
   const history = useRaceHistory(store)
   const now = useNow(500)
   const team = { members }
   const input = strategyInputs(state, plan, team)
-  const data = input && calculateStrategy(input)
+  const all = input && calculateStrategy(input)
+  const data = all && readOnly ? ranOnly(all, state) : all
   const next = data?.stints.find((s) => s.isNext)
   const myLap = state.field?.vehicles.find((v) => v.is_player)?.laps
   const lap = useOncePer(`${myLap}|${history.lastLap}|${state.fieldHistory.stops.length}|${next?.startLap}`, () =>
@@ -142,10 +157,10 @@ export function useWall(): WallData | null {
   const session = state.field?.session
   const wear = tyreWear(wearFromLaps(state.laps))
   return {
-    state, plan, edit, undo, data, input, history, now,
+    state, planned: !readOnly, plan, edit, undo, data, input, history, now,
     current: data.stints.find((s) => s.isCurrent),
     next, lap,
-    span: (s) => stintBounds(s, state.stints),
+    span: (s) => (readOnly && s.isCurrent ? { from: stintBounds(s, state.stints).from, to: input.currentLap } : stintBounds(s, state.stints)),
     changeAt: (s) => clockAtLap({
       lap: stintBounds(s, state.stints).from, currentLap: input.currentLap, laps: state.laps, lapTime: data.activeLapTime, now,
       intoLapS: intoLapSeconds(state.car?.lap_distance_m, session?.track_length_m, data.activeLapTime),
@@ -153,9 +168,9 @@ export function useWall(): WallData | null {
     driverColor: (user) => input.drivers.find((d) => d.user === user)?.color ?? '#7a8296',
     stale: isStale(state.lastDataAt, now),
     drive: calculateDriveTime(driveInputs(state, plan, team)).rows,
-    cautionCall: caution ? calculateCautionPit(caution) : undefined,
+    cautionCall: caution && !readOnly ? calculateCautionPit(caution) : undefined,
     rainCall: rain ? calculateRainCall(rain) : undefined,
     trackLimits: trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty),
-    tyreShortfall: tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap),
+    tyreShortfall: readOnly ? null : tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap),
   }
 }

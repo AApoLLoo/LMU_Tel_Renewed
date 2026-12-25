@@ -33,12 +33,13 @@ const forecastOf = (kind: SessionKind, f: { practice: ForecastNode[]; qualify: F
   kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
 
 export default function ControlView() {
-  const { store, members } = useDashboard()
+  const { store, members, readOnly } = useDashboard()
   const state = useSampled(store)
   const session = state.field?.session ?? null
   const me = state.field?.vehicles.find((v) => v.is_player)
   const plan = parsePlan(state.strategy.plan)
-  const caution = cautionInputs(state, plan, { members })
+  // Weighed against the plan: a visit has none.
+  const caution = readOnly ? null : cautionInputs(state, plan, { members })
   const cautionCall = caution ? calculateCautionPit(caution) : undefined
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined

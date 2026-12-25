@@ -12,7 +12,7 @@ import CarTelemetry from './analysis/CarTelemetry'
 import { DriverPaceCard, SectorsCard, TyreDegCard, TyreWearCard } from './strategy/AlertCards'
 
 export default function AnalysisView() {
-  const { store, members, editStrategy } = useDashboard()
+  const { store, members, editStrategy, readOnly } = useDashboard()
   const state = useSampled(store)
   const { plan } = useStrategy(store, editStrategy)
   const input = strategyInputs(state, plan, { members })
@@ -24,7 +24,7 @@ export default function AnalysisView() {
         <DriverPaceCard rows={driverPace(state.laps)} />
         <SectorsCard rows={driverSectors(state.laps)} />
         <TyreDegCard stints={splitTyreStints(state.laps, state.car?.tyres.compound[0] ?? null)} />
-        <TyreWearCard wear={wear} shortfall={data && input ? tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap) : null} />
+        <TyreWearCard wear={wear} shortfall={data && input && !readOnly ? tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap) : null} />
       </div>
       <CarTelemetry />
     </div>

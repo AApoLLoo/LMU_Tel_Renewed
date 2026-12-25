@@ -17,13 +17,13 @@ const BAR_LAPS = 8
 /** Bars cover the target plus or minus this share, so a few percent over it shows. */
 const BAR_RANGE = 0.15
 
-/** One bar per lap against a target line; over the target in amber. */
-function Bars({ label, testId, values, target, unit }: { label: string; testId: string; values: { lap: number; v: number }[]; target: number; unit: (v: number) => string }) {
+/** One bar per lap against a target line, or the average when no plan sets a target; over it in amber. */
+function Bars({ label, testId, values, target, planned, unit }: { label: string; testId: string; values: { lap: number; v: number }[]; target: number; planned: boolean; unit: (v: number) => string }) {
   const lo = target * (1 - BAR_RANGE)
   const h = (v: number) => `${Math.min(100, Math.max(4, ((v - lo) / (target * 2 * BAR_RANGE)) * 100))}%`
   return (
     <div className="mt-3">
-      <div className="flex justify-between text-xs text-fg-3"><span>{label}</span><span>objectif {unit(target)}</span></div>
+      <div className="flex justify-between text-xs text-fg-3"><span>{label}</span><span>{planned ? 'objectif' : 'moyenne'} {unit(target)}</span></div>
       <div className="relative mt-1 flex h-10 items-end gap-1">
         <i className="absolute inset-x-0 border-t border-dashed border-fg-2" style={{ bottom: h(target) }} aria-hidden />
         {values.map((x) => (
@@ -36,12 +36,12 @@ function Bars({ label, testId, values, target, unit }: { label: string; testId: 
 }
 
 export function FuelCard({ wall }: { wall: WallData }) {
-  const { state, plan, data, input, current, next } = wall
+  const { state, planned, plan, data, input, current, next } = wall
   const fuelL = state.car?.fuel_l ?? null
   const cons = data.activeFuelCons
   const capacity = state.car?.fuel_capacity_l || plan.race.tank_l
   const stopLap = next?.startLap ?? data.totalLaps
-  const m = fuelL !== null && cons > 0 ? fuelMargin({ fuelL, fuelPerLap: cons, lapsToStop: Math.max(0, stopLap - input.currentLap) }) : null
+  const m = planned && fuelL !== null && cons > 0 ? fuelMargin({ fuelL, fuelPerLap: cons, lapsToStop: Math.max(0, stopLap - input.currentLap) }) : null
   const recent = state.laps.filter((l) => !l.pit_lap).slice(-BAR_LAPS)
   const fuelBars = recent.flatMap((l) => (l.fuel_used == null ? [] : [{ lap: l.lap, v: l.fuel_used }]))
   const veBars = data.activeVECons > 0 ? recent.flatMap((l) => (vePercent(l.ve_used) == null ? [] : [{ lap: l.lap, v: vePercent(l.ve_used)! }])) : []
@@ -65,9 +65,9 @@ export function FuelCard({ wall }: { wall: WallData }) {
             <span className={TONE[m.level].text}>marge {m.marginLaps.toFixed(1)} tours</span>
           </div>
         </>
-      ) : <p className="mt-2 text-xs text-fg-3">{WAITING}</p>}
-      {fuelBars.length > 0 && fuelTarget > 0 && <Bars label="Carburant par tour" testId="fuel-bar" values={fuelBars} target={fuelTarget} unit={(v) => liters(v, 2)} />}
-      {veBars.length > 0 && veTarget > 0 && <Bars label="Énergie par tour" testId="ve-bar" values={veBars} target={veTarget} unit={(v) => percent(v, 1)} />}
+      ) : planned && <p className="mt-2 text-xs text-fg-3">{WAITING}</p>}
+      {fuelBars.length > 0 && fuelTarget > 0 && <Bars label="Carburant par tour" testId="fuel-bar" values={fuelBars} target={fuelTarget} planned={planned} unit={(v) => liters(v, 2)} />}
+      {veBars.length > 0 && veTarget > 0 && <Bars label="Énergie par tour" testId="ve-bar" values={veBars} target={veTarget} planned={planned} unit={(v) => percent(v, 1)} />}
     </section>
   )
 }

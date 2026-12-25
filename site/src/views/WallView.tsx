@@ -92,7 +92,7 @@ export default function WallView() {
   const { state } = wall
   return (
     <div className="enter flex flex-col gap-4">
-      <DecisionBanner wall={wall} />
+      {wall.planned && <DecisionBanner wall={wall} />}
       {wall.stale && state.lastDataAt !== null
         ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
         : <Calls items={calls} />}
@@ -113,7 +113,7 @@ export default function WallView() {
           <Threats wall={wall} />
         </div>
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <UpcomingStints wall={wall} selected={selected} onSelect={select} />
+          {wall.planned && <UpcomingStints wall={wall} selected={selected} onSelect={select} />}
           <Trends wall={wall} />
         </div>
       </div>

@@ -26,7 +26,7 @@ export function Threats({ wall }: { wall: WallData }) {
               <tr key={r.v.id} className="border-t border-line align-top">
                 <td className="py-1.5 pr-2" title={r.v.vehicle}>
                   {r.v.driver || r.v.vehicle}
-                  <div className={`text-xs ${READING[r.threat].tone}`}>{READING[r.threat].text}</div>
+                  {wall.planned && <div className={`text-xs ${READING[r.threat].tone}`}>{READING[r.threat].text}</div>}
                 </td>
                 <td className="py-1.5 text-right font-mono">{r.gapS > 0 ? '+' : '−'}{Math.abs(r.gapS).toFixed(1)} s</td>
                 <td className="py-1.5 text-right font-mono text-fg-2">{r.lapsSinceStop ?? WAITING} t.</td>
@@ -38,7 +38,7 @@ export function Threats({ wall }: { wall: WallData }) {
           </tbody>
         </table>
       ) : <p className="mt-2 text-xs text-fg-3">Aucun rival de la classe en piste</p>}
-      <p className="mt-2 text-xs text-fg-3">Écart positif : le rival est devant. À portée : moins d’un arrêt plus 5 s.</p>
+      <p className="mt-2 text-xs text-fg-3">Écart positif : le rival est devant.{wall.planned && ' À portée : moins d’un arrêt plus 5 s.'}</p>
     </section>
   )
 }

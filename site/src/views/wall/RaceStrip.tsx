@@ -160,7 +160,7 @@ export function RaceStrip({ wall, selected, onSelect }: { wall: WallData; select
           <div className="font-mono text-fg-2">
             {end && todAt(fromLap(hs!.from)) ? `${todAt(fromLap(hs!.from))} → ${todAt(fromLap(hs!.to))} · ` : ''}tours {hs!.from + 1}–{hs!.to}
           </div>
-          {!hovered.isDone && <div className="text-fg-2">{hovered.fuel} · {tyreChange(hovered.tyres) === 0 ? 'pneus gardés' : `${tyreChange(hovered.tyres)} pneus`}</div>}
+          {wall.planned && !hovered.isDone && <div className="text-fg-2">{hovered.fuel} · {tyreChange(hovered.tyres) === 0 ? 'pneus gardés' : `${tyreChange(hovered.tyres)} pneus`}</div>}
           {rain.some((r) => r.from < fromLap(hs!.to) && r.to > fromLap(hs!.from)) && <div className="text-rain">Pluie probable</div>}
         </div>
       )}
