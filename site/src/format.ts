@@ -65,6 +65,17 @@ export const kpa = (p: N) => unit(p, 0, 'kPa')
 export const seconds = (s: N, digits = 1) => unit(s, digits, 's')
 export const kmh = (v: N) => unit(v, 0, 'km/h')
 
+/** "hier à 21:40" */
+export function momentText(ms: number, now: number): string {
+  const at = new Date(ms)
+  const midnight = (days: number) => {
+    const d = new Date(now)
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days).getTime()
+  }
+  const day = ms >= midnight(0) ? "aujourd'hui" : ms >= midnight(1) ? 'hier' : `le ${at.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`
+  return `${day} à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+}
+
 export const SESSION_KIND: Record<string, string> = { race: 'Course', practice: 'Essais', qualify: 'Qualifications', warmup: 'Warm-up' }
 /** A session in a list to choose from. */
 export const sessionName = (s: TraceSession, live: string | null) =>

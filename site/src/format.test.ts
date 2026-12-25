@@ -30,6 +30,14 @@ test('missing values wait', () => {
   expect(f.WAITING).toBe('—')
 })
 
+test('a_moment_is_told_from_today', () => {
+  const at = (day: number, h: number) => new Date(2026, 11, day, h, 5).getTime()
+  const now = at(25, 9)
+  expect(f.momentText(at(25, 1), now)).toBe("aujourd'hui à 01:05")
+  expect(f.momentText(at(24, 23), now)).toBe('hier à 23:05')
+  expect(f.momentText(at(12, 21), now)).toBe('le 12/12 à 21:05')
+})
+
 test('speed_in_kmh', () => {
   expect(f.kmh(287.6)).toBe('288 km/h')
   expect(f.kmh(null)).toBe(f.WAITING)

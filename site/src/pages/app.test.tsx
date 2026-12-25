@@ -1,38 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
-import { AuthProvider } from '../api/auth'
-import { AppRoutes } from '../App'
-import { mockFetch, type Call } from '../test/fetch'
-import { socketFactory } from '../test/socket'
-
-const base = 'http://server.test'
-
-function Where() {
-  return <span data-testid="where">{useLocation().pathname}</span>
-}
-
-function renderApp(path: string, sockets = socketFactory()) {
-  render(
-    <AuthProvider base={base}>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes makeSocket={sockets.make} />
-        <Where />
-      </MemoryRouter>
-    </AuthProvider>,
-  )
-  return sockets
-}
-
-const where = () => screen.getByTestId('where').textContent
-const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
-
-type Routes = Record<string, [number, unknown] | ((body: unknown) => [number, unknown])>
-function server(routes: Routes, me = { username: 'max', is_admin: false }): Call[] {
-  return mockFetch((method, path, body) => {
-    const r = routes[`${method} ${path}`] ?? (path === '/api/me' ? [200, me] : [404, { error: 'introuvable' }])
-    return typeof r === 'function' ? r(body) : r
-  })
-}
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { base, renderApp, server, type, where, type Routes } from '../test/app'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.unstubAllGlobals())

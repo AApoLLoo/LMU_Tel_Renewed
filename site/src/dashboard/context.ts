@@ -69,6 +69,8 @@ export interface DashboardValue {
   opened?: LapPair | null
   /** A friend's session: their plan stays with them, and nothing is written. */
   readOnly?: boolean
+  /** Those that have something to show; all of them when absent. */
+  tabs?: TabId[]
 }
 
 export const DashboardContext = createContext<DashboardValue | null>(null)

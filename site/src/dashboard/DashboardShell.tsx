@@ -81,7 +81,7 @@ function FinishBar({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-export function DashboardShell({ value, actions }: { value: DashboardValue; actions?: ReactNode }) {
+export function DashboardShell({ value, actions, banner }: { value: DashboardValue; actions?: ReactNode; banner?: ReactNode }) {
   const [prefs, setPrefs] = usePrefs()
   const [opened, setOpened] = useState<LapPair | null>(null)
   const openTab = useCallback((next: TabId, laps: LapPair | null = null) => {
@@ -89,15 +89,16 @@ export function DashboardShell({ value, actions }: { value: DashboardValue; acti
     setPrefs({ tab: next })
   }, [setPrefs])
   const shared = useMemo<DashboardValue>(() => ({ ...value, opened, openTab, openLaps: (pair) => openTab('traces', pair) }), [value, opened, openTab])
-  const tabs = value.readOnly ? TABS.filter((t) => t.id !== 'stints') : TABS
-  const tab = tabs.some((t) => t.id === prefs.tab) ? prefs.tab : 'wall'
+  const tabs = TABS.filter((t) => (value.tabs?.includes(t.id) ?? true) && !(value.readOnly && t.id === 'stints'))
+  const tab = tabs.some((t) => t.id === prefs.tab) ? prefs.tab : tabs[0]!.id
   const View = VIEWS[tab]
   return (
     <DashboardContext.Provider value={shared}>
       <WallProvider>
         <div className="flex min-h-screen flex-col">
           <Header tabs={tabs} tab={tab} onTab={openTab} actions={actions} />
-          <RaceBand />
+          {banner}
+          {tabs.some((t) => t.id === 'wall') && <RaceBand />}
           {tab !== 'recap' && <FinishBar onOpen={() => openTab('recap')} />}
           <main className="enter flex w-full min-w-0 flex-1 flex-col gap-4 p-4">
             <Suspense fallback={<Loading className="p-4" />}>
