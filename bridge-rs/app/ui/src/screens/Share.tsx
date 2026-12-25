@@ -56,7 +56,7 @@ export default function Share({ info, name: known, onChanged }: Props) {
     const ready = name.trim() !== "" && !busy;
     return (
       <div className="flex min-h-full flex-col gap-4 p-4">
-        <p className="text-fg-2">Montre ta session à des amis, et regarde la leur. Vos PC se relient directement : aucune donnée ne passe par un serveur.</p>
+        <p className="text-fg-2">Montre ta session à des amis, et regarde la leur. Vos PC se relient directement, sans serveur entre vous.</p>
         <label className="field">
           Ton nom, vu par tes amis
           <input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
@@ -82,7 +82,7 @@ export default function Share({ info, name: known, onChanged }: Props) {
         {messages}
         <p className="mt-auto text-xs text-fg-3">
           Tes amis voient ta dernière séance et les suivantes : télémétrie, tours, plateau. Ils ne voient ni tes anciennes séances, ni ta stratégie, et ne peuvent rien modifier. Pour vous trouver, vos PC passent par un point de rendez-vous
-          public, qui voit vos adresses IP.
+          public, qui voit vos adresses IP. Si la liaison directe se coupe, des données chiffrées peuvent y passer quelques secondes ; il ne peut pas les lire.
         </p>
       </div>
     );
