@@ -51,6 +51,7 @@ pub async fn start(c: EmbeddedConfig) -> anyhow::Result<Embedded> {
 
 async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
     let user_id = local_leader(&db, &c.username, &c.team_id).await?;
+    crate::hub::team::check(&db, &c.team_id).await?;
     let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, c.port)).await {
         Ok(l) => l,
         Err(_) => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,

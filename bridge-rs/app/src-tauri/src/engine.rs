@@ -25,7 +25,6 @@ const FRAME_WAIT: Duration = Duration::from_millis(200);
 /// Without a new frame for this long, the game is considered gone and the source is reopened.
 const NO_FRAMES: Duration = Duration::from_secs(2);
 const QUEUE_MAX_BYTES: u64 = 500 * 1024 * 1024;
-const QUEUE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const REST_POLL: Duration = Duration::from_millis(100);
 const DEBUG_DUMP: Duration = Duration::from_secs(3);
 
@@ -110,7 +109,7 @@ impl Engine {
         let hello = Hello { protocol_version: PROTOCOL_VERSION, bridge_version: env!("CARGO_PKG_VERSION").into(), team_id: team_id.clone(), token: p.token.clone() };
         let link = spawn_link(ws_url(&p.config.server_url), hello, p.username.clone(), log.clone());
 
-        let queue = Arc::new(Mutex::new(LapQueue::open(p.laps_dir.clone(), QUEUE_MAX_BYTES, QUEUE_MAX_AGE)));
+        let queue = Arc::new(Mutex::new(LapQueue::open(p.laps_dir.clone(), QUEUE_MAX_BYTES)));
         if let Some(e) = queue.lock().unwrap().last_error() {
             log.error(format!("Enregistrement des tours désactivé : {e}"));
         }

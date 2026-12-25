@@ -78,6 +78,16 @@ it("online_without_token_shows_login", async () => {
   expect(await screen.findByRole("button", { name: "Bridge" })).toBeTruthy();
 });
 
+it("online_address_can_be_set_before_signing_in", async () => {
+  boot = { ...online, logged_in: false };
+  render(<App />);
+  await screen.findByRole("button", { name: "Se connecter" });
+  fireEvent.change(screen.getByLabelText("Adresse du serveur"), { target: { value: "https://equipe.fr" } });
+  await click("Appliquer");
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, serverUrl: "https://equipe.fr", siteUrl: "y" });
+  expect(screen.getByRole("button", { name: "Se connecter" })).toBeTruthy();
+});
+
 it("switching_to_online_without_account_asks_to_sign_in", async () => {
   boot = solo;
   render(<App />);

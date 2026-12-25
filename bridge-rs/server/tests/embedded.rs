@@ -106,6 +106,25 @@ async fn corrupt_db_is_reported_and_kept() {
     assert_eq!(std::fs::read(path).unwrap(), junk);
 }
 
+/// Damage in the middle of the file: without this check the bridge would be refused without end.
+#[tokio::test]
+async fn damage_inside_the_db_is_reported() {
+    let dir = temp_dir();
+    let c = config(dir.path(), 0);
+    let path = c.db_path.clone();
+    start(c).await.unwrap().stop().await;
+    let db = fbt_server::db::connect(&path).await.unwrap();
+    // The table and its index: an empty table is read through its index alone.
+    let pages: Vec<(i64, i64)> = sqlx::query_as("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE tbl_name = 'chat_messages'").fetch_all(&db).await.unwrap();
+    db.close().await;
+    let mut bytes = std::fs::read(&path).unwrap();
+    for (page, size) in pages {
+        bytes[((page - 1) * size) as usize..(page * size) as usize].fill(0x55);
+    }
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(start(config(dir.path(), 0)).await.is_err());
+}
+
 #[tokio::test]
 async fn stop_releases_port_and_file() {
     let dir = temp_dir();

@@ -33,7 +33,7 @@ async fn uploader_retries_then_deletes() {
         .mount(&server)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30, Duration::from_secs(3600))));
+    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30)));
     q.lock().unwrap().push(&lap(1)).unwrap();
     let (_tx, rx) = watch::channel(Some("jwt".to_string()));
     let task = tokio::spawn(run_uploader(q.clone(), ServerApi::new(&server.uri()), rx, LogSink::discard()));
@@ -47,8 +47,8 @@ async fn uploader_survives_restart() {
     let server = MockServer::start().await;
     Mock::given(method("POST")).and(path("/api/laps")).respond_with(ResponseTemplate::new(200)).mount(&server).await;
     let dir = tempfile::tempdir().unwrap();
-    LapQueue::open(dir.path().into(), 1 << 30, Duration::from_secs(3600)).push(&lap(7)).unwrap();
-    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30, Duration::from_secs(3600))));
+    LapQueue::open(dir.path().into(), 1 << 30).push(&lap(7)).unwrap();
+    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30)));
     let (_tx, rx) = watch::channel(Some("jwt".to_string()));
     let task = tokio::spawn(run_uploader(q.clone(), ServerApi::new(&server.uri()), rx, LogSink::discard()));
     assert!(wait_empty(&q).await);
@@ -62,7 +62,7 @@ async fn uploader_stops_on_unauthorized() {
     let server = MockServer::start().await;
     Mock::given(method("POST")).and(path("/api/laps")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
     let dir = tempfile::tempdir().unwrap();
-    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30, Duration::from_secs(3600))));
+    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30)));
     q.lock().unwrap().push(&lap(1)).unwrap();
     let (_tx, rx) = watch::channel(Some("jwt".to_string()));
     let done = tokio::time::timeout(Duration::from_secs(3), run_uploader(q.clone(), ServerApi::new(&server.uri()), rx, LogSink::discard())).await;
@@ -81,7 +81,7 @@ async fn rejected_lap_is_dropped_and_next_sent() {
         .await;
     Mock::given(method("POST")).and(path("/api/laps")).respond_with(ResponseTemplate::new(201)).mount(&server).await;
     let dir = tempfile::tempdir().unwrap();
-    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30, Duration::from_secs(3600))));
+    let q = Arc::new(Mutex::new(LapQueue::open(dir.path().into(), 1 << 30)));
     q.lock().unwrap().push(&lap(1)).unwrap();
     q.lock().unwrap().push(&lap(2)).unwrap();
     let (_tx, rx) = watch::channel(Some("jwt".to_string()));

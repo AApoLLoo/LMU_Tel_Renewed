@@ -1,13 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
+import type { Config } from "../bindings/Config";
 import { invokeMock } from "../test-utils";
 import Login from "./Login";
+
+const config: Config = { mode: "online", team_id: null, team_label: null, username: null, record_laps: true, debug: false, server_url: "https://a", site_url: "https://s" };
 
 beforeEach(() => invokeMock.mockReset());
 
 it("shows the server error and clears the password", async () => {
   invokeMock.mockRejectedValueOnce("Mauvais mot de passe");
-  render(<Login onLoggedIn={() => {}} onSolo={() => {}} />);
+  render(<Login config={config} onChanged={() => {}} onLoggedIn={() => {}} onSolo={() => {}} />);
   fireEvent.change(screen.getByLabelText("Pseudo"), { target: { value: "Max" } });
   const pw = screen.getByLabelText("Mot de passe") as HTMLInputElement;
   fireEvent.change(pw, { target: { value: "secret" } });

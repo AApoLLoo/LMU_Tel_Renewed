@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, errorText } from "../api";
 import type { BootState } from "../bindings/BootState";
 import type { Mode } from "../bindings/Mode";
+import Addresses from "./Addresses";
 
 type Props = {
   boot: BootState;
@@ -36,8 +37,6 @@ function Switch({ label, help, on, onToggle }: { label: string; help: string; on
 export default function Settings({ boot, update, onChanged, onModeChanged, onInstall, onChangeTeam, onBack }: Props) {
   const [recordLaps, setRecordLaps] = useState(boot.config.record_laps);
   const [debug, setDebug] = useState(boot.config.debug);
-  const [serverUrl, setServerUrl] = useState(boot.config.server_url);
-  const [siteUrl, setSiteUrl] = useState(boot.config.site_url);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,9 +46,11 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onIns
     try {
       await api.setOptions(next.recordLaps, next.debug, next.serverUrl, next.siteUrl);
       onChanged();
+      return true;
     } catch (e) {
       revert();
       setError(errorText(e));
+      return false;
     }
   }
   async function changeMode(mode: Mode) {
@@ -113,30 +114,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onIns
             <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
           </button>
         </section>}
-        {!solo && <details className="text-xs text-fg-3">
-          <summary className="ml-1 cursor-pointer">Avancé · adresses du serveur et du site</summary>
-          <div className="mt-3 flex flex-col gap-3">
-            <label className="field">
-              <span>Adresse du serveur</span>
-              <input value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} spellCheck={false} />
-            </label>
-            <label className="field">
-              <span>Adresse du site</span>
-              <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} spellCheck={false} />
-            </label>
-            <button
-              className="btn h-10"
-              onClick={() =>
-                apply({ recordLaps, debug, serverUrl, siteUrl }, () => {
-                  setServerUrl(saved.serverUrl);
-                  setSiteUrl(saved.siteUrl);
-                })
-              }
-            >
-              Appliquer
-            </button>
-          </div>
-        </details>}
+        {!solo && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ recordLaps, debug, serverUrl, siteUrl }, () => {})} />}
         {error && (
           <p role="alert" className="rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs">
             {error}

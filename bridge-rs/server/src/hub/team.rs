@@ -670,6 +670,11 @@ impl TeamTask {
     }
 }
 
+/// Whether the team's stored state can be read: when it cannot, its task refuses every client.
+pub async fn check(db: &SqlitePool, team_id: &str) -> sqlx::Result<()> {
+    TeamTask::new(team_id, db.clone(), Timings::default(), Weak::new()).load().await
+}
+
 async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {
     let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
         .bind(session)

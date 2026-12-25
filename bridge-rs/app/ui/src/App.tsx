@@ -144,7 +144,7 @@ export default function App() {
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {screen === "loading" && <p className="p-6 text-fg-3">Démarrage…</p>}
         {boot?.solo.kind === "failed" && screen === "solo_error" && <SoloError message={boot.solo.message} onChanged={modeChanged} />}
-        {screen === "login" && <Login onLoggedIn={() => refresh()} onSolo={modeChanged} />}
+        {screen === "login" && boot && <Login config={boot.config} onLoggedIn={() => refresh()} onSolo={modeChanged} onChanged={() => refresh("login")} />}
         {screen === "teams" && <TeamPicker
             onChosen={() => {
               setUnfolded(false);

@@ -25,19 +25,18 @@ pub enum QueueError {
 pub struct LapQueue {
     dir: PathBuf,
     max_bytes: u64,
-    max_age: Duration,
     error: Option<String>,
 }
 
 impl LapQueue {
     /// Never fails: an unusable folder disables the queue and is reported by `last_error`.
-    pub fn open(dir: PathBuf, max_bytes: u64, max_age: Duration) -> Self {
+    pub fn open(dir: PathBuf, max_bytes: u64) -> Self {
         let error = match fs::create_dir_all(&dir) {
             Ok(()) if dir.is_dir() => None,
             Ok(()) => Some(format!("{} is not a folder", dir.display())),
             Err(e) => Some(format!("cannot create {}: {e}", dir.display())),
         };
-        Self { dir, max_bytes, max_age, error }
+        Self { dir, max_bytes, error }
     }
 
     pub fn last_error(&self) -> Option<String> {
@@ -82,17 +81,11 @@ impl LapQueue {
         let _ = fs::remove_file(path);
     }
 
-    /// Drops files older than the age cap, then the oldest ones above the size cap. Returns how many were dropped.
-    pub fn enforce_limits(&mut self, now: SystemTime) -> usize {
-        let mut entries = self.entries();
+    /// Drops the oldest files above the size cap. Returns how many were dropped. No age cap: laps wait
+    /// as long as the user stays in the other mode.
+    pub fn enforce_limits(&mut self) -> usize {
+        let entries = self.entries();
         let mut dropped = 0;
-        entries.retain(|(p, _, t)| {
-            let expired = now.duration_since(*t).is_ok_and(|age| age > self.max_age);
-            if expired && fs::remove_file(p).is_ok() {
-                dropped += 1;
-            }
-            !expired
-        });
         let mut total: u64 = entries.iter().map(|e| e.1).sum();
         for (p, size, _) in entries {
             if total <= self.max_bytes {
@@ -119,7 +112,7 @@ pub async fn run_uploader(queue: Arc<Mutex<LapQueue>>, api: ServerApi, mut token
         };
         let (pending, dropped) = {
             let mut q = queue.lock().unwrap();
-            (q.pending(), q.enforce_limits(SystemTime::now()))
+            (q.pending(), q.enforce_limits())
         };
         if dropped > 0 {
             log.warn(format!("File d'attente pleine : {dropped} tour(s) d'analyse supprimé(s)"));
@@ -167,7 +160,7 @@ mod tests {
     #[test]
     fn queue_push_then_pending() {
         let dir = tempfile::tempdir().unwrap();
-        let mut q = LapQueue::open(dir.path().to_path_buf(), 1 << 30, Duration::from_secs(3600));
+        let mut q = LapQueue::open(dir.path().to_path_buf(), 1 << 30);
         q.push(&lap(1)).unwrap();
         q.push(&lap(2)).unwrap();
         let p = q.pending();
@@ -181,19 +174,19 @@ mod tests {
     #[test]
     fn queue_limits_drop_oldest() {
         let dir = tempfile::tempdir().unwrap();
-        let mut q = LapQueue::open(dir.path().to_path_buf(), u64::MAX, Duration::from_secs(3600));
+        let mut q = LapQueue::open(dir.path().to_path_buf(), u64::MAX);
         q.push(&lap(1)).unwrap();
         let size = std::fs::metadata(&q.pending()[0]).unwrap().len();
         q.push(&lap(2)).unwrap();
         q.push(&lap(3)).unwrap();
-        let mut q = LapQueue::open(dir.path().to_path_buf(), size * 2, Duration::from_secs(7 * 86400));
-        assert_eq!(q.enforce_limits(SystemTime::now()), 1);
+        let mut q = LapQueue::open(dir.path().to_path_buf(), size * 2);
+        assert_eq!(q.enforce_limits(), 1);
         assert!(q.pending()[0].to_string_lossy().contains("00002"));
 
         let old = &q.pending()[0];
         std::fs::File::options().write(true).open(old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(8 * 86400)).unwrap();
-        assert_eq!(q.enforce_limits(SystemTime::now()), 1);
-        assert_eq!(q.pending().len(), 1);
+        assert_eq!(q.enforce_limits(), 0, "a lap waits for its mode as long as it takes");
+        assert_eq!(q.pending().len(), 2);
     }
 
     #[test]
@@ -201,7 +194,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("not_a_dir");
         std::fs::write(&file, b"x").unwrap();
-        let mut q = LapQueue::open(file, 1 << 30, Duration::from_secs(60));
+        let mut q = LapQueue::open(file, 1 << 30);
         assert!(q.push(&lap(1)).is_err());
         assert!(q.last_error().is_some());
         assert!(q.pending().is_empty());

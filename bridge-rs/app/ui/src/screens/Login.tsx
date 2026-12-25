@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { api, errorText } from "../api";
+import type { Config } from "../bindings/Config";
+import Addresses from "./Addresses";
 
-export default function Login({ onLoggedIn, onSolo }: { onLoggedIn: () => void; onSolo: () => void }) {
+export default function Login({ config, onLoggedIn, onSolo, onChanged }: { config: Config; onLoggedIn: () => void; onSolo: () => void; onChanged: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -19,6 +21,18 @@ export default function Login({ onLoggedIn, onSolo }: { onLoggedIn: () => void; 
     } finally {
       setPassword("");
       setBusy(false);
+    }
+  }
+
+  async function applyAddresses(serverUrl: string, siteUrl: string) {
+    setError(null);
+    try {
+      await api.setOptions(config.record_laps, config.debug, serverUrl, siteUrl);
+      onChanged();
+      return true;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
     }
   }
 
@@ -65,6 +79,7 @@ export default function Login({ onLoggedIn, onSolo }: { onLoggedIn: () => void; 
           Utiliser l'appli seul, sans compte
         </button>
       </div>
+      <Addresses config={config} onApply={applyAddresses} />
       <p className="mt-auto text-xs text-fg-3">Pas de compte ? Crée-le sur le site, à côté.</p>
     </form>
   );

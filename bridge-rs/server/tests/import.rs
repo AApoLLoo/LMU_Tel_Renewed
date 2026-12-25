@@ -35,7 +35,11 @@ async fn users(app: &TestApp) -> i64 {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn import_replays_export() {
-    let app = TestApp::spawn().await;
+    // The fixture's lap is old: the cleanup at start must not take its samples.
+    let app = TestApp::spawn_with(|v| {
+        v.insert("LAP_SAMPLES_RETENTION_DAYS", "0".into());
+    })
+    .await;
     let dir = temp_dir();
     assert_eq!(import(&app.db, &write(dir.path(), &export())).await.unwrap(), 11);
 
