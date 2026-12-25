@@ -330,8 +330,8 @@ async fn two_copies_that_differ_are_a_choice() {
     assert_eq!(send_lap(&lea, 3).await, 201);
 
     let max = again(&pcs, 1, "Max", Some(&lea)).await;
-    let s = until(&max, "a choice", |s| s.other.is_some()).await;
-    assert_eq!((s.role, s.other.as_ref().unwrap().name.as_str()), (Role::Host, "Léa"));
+    let s = until(&max, "a choice", |s| s.other.is_some() && s.role == Role::Host).await;
+    assert_eq!(s.other.as_ref().unwrap().name, "Léa");
     until(&lea, "a choice too", |s| s.other.is_some()).await;
     max.follow(&s.other.unwrap().id).await.unwrap();
     let s = until(&max, "following", |s| s.role == Role::Member).await;

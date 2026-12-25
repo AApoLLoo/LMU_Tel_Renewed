@@ -265,6 +265,78 @@ async fn a_host_that_leaves_hands_over_at_once() {
     host(&[&b, &c]).await.says("sans a").await.unwrap();
 }
 
+/// Without a pause: a change of voters lasts a few milliseconds here.
+async fn at_once(what: &str, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !ok() {
+        assert!(Instant::now() < end, "never: {what}");
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_said_replaceable_can_be_lost_at_once() {
+    let table = Table::new();
+    let a = table.hosts("a").await;
+    let b = table.copies("b", &a).await;
+    let c = table.copies("c", &a).await;
+    at_once("a can be replaced", || a.replica.can_be_replaced()).await;
+    table.net.cut.lock().unwrap().insert("a".into());
+    host(&[&b, &c]).await.says("sans a").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_host_that_comes_back_does_not_disturb_the_new_one() {
+    // Between two PCs that ask for the same turn, the greater number wins: the old host has it here.
+    let (table, a, b, c) = loop {
+        let table = Table::new();
+        let a = table.hosts("a").await;
+        let b = table.copies("b", &a).await;
+        let c = table.copies("c", &a).await;
+        if a.replica.id() > b.replica.id().max(c.replica.id()) {
+            break (table, a, b, c);
+        }
+    };
+    until("a can be replaced", async || a.replica.can_be_replaced()).await;
+    let dir = a.off().await;
+    let new = host(&[&b, &c]).await;
+    new.says("sans a").await.unwrap();
+    let a = table.sits("a", dir).await;
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        assert!(new.replica.serves(), "the race stopped when the old host came back");
+        sleep(Duration::from_millis(20)).await;
+    }
+    same_copies(&[new, &a]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_that_leaves_while_the_voters_change_hands_over() {
+    let table = Table::new();
+    let a = table.hosts("a").await;
+    let b = table.copies("b", &a).await;
+    let c = table.copies("c", &a).await;
+    at_once("the voters change", || a.replica.voters().len() > 1).await;
+    assert!(a.replica.hand_over().await);
+    a.off().await;
+    host(&[&b, &c]).await.says("sans a").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_voters_cut_midway_is_finished() {
+    let table = Table::new();
+    let a = table.hosts("a").await;
+    let _b = table.copies("b", &a).await;
+    let _c = table.copies("c", &a).await;
+    at_once("the voters change", || a.replica.voters().len() > 1).await;
+    a.tending.abort();
+    until("the change is finished", async || {
+        a.replica.tend().await;
+        a.replica.can_be_replaced()
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_pcs_do_not_need_each_other() {
     let table = Table::new();

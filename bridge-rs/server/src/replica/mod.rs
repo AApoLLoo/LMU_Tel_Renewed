@@ -164,6 +164,8 @@ impl Replica {
             snapshot_policy: SnapshotPolicy::Never,
             max_in_snapshot_log_to_keep: u64::MAX,
             enable_pre_vote: Some(true),
+            // A host that comes back would ask for the votes at once, and make the new one step down.
+            enable_leader_restore: Some(false),
             ..Config::default()
         };
         let config = Arc::new(config.validate()?);
@@ -236,6 +238,14 @@ impl Replica {
 
     pub fn voters(&self) -> Vec<NodeId> {
         self.raft.metrics().borrow_watched().membership_config.voter_ids().collect()
+    }
+
+    /// Each group whose majority is needed. A change of voters takes two steps: until the second one
+    /// is confirmed, the race needs the majority of the old voters and that of the new ones.
+    fn groups(&self) -> Vec<BTreeSet<NodeId>> {
+        let m = self.raft.metrics().borrow_watched().clone();
+        let (now, confirmed) = (m.membership_config.get_joint_config(), m.committed_membership_config.get_joint_config());
+        now.iter().chain(confirmed).cloned().collect()
     }
 
     /// The PCs of the race, this one included.
@@ -334,7 +344,8 @@ impl Replica {
         }
         let voters = self.voters();
         let want = choose(self.id, &voters, &self.present());
-        let change = if want != voters.iter().copied().collect() {
+        // Also a change that stopped after its first step.
+        let change = if self.groups().iter().any(|g| *g != want) {
             tracing::info!(from = voters.len(), to = want.len(), "the voting PCs change");
             self.raft.change_membership(want, true)
         } else {
@@ -354,17 +365,27 @@ impl Replica {
 
     /// Whether another PC would take over if this leader was lost now.
     pub fn can_be_replaced(&self) -> bool {
-        let voters = self.voters();
         let present = self.present();
-        let left = voters.iter().filter(|v| **v != self.id && present.contains(v)).count();
-        left > voters.len() / 2
+        let left = |g: &BTreeSet<NodeId>| g.iter().filter(|v| **v != self.id && present.contains(v)).count();
+        self.groups().iter().all(|g| left(g) > g.len() / 2)
     }
 
     /// Leader: makes the most up to date of the other voting PCs lead. False if none can.
     pub async fn hand_over(&self) -> bool {
-        let (voters, present) = (self.voters(), self.present());
-        let to = self.others().into_iter().filter(|o| voters.contains(&o.0) && present.contains(&o.0)).max_by_key(|o| o.2);
-        let Some((to, ..)) = to else { return false };
+        let end = Instant::now() + Duration::from_secs(2);
+        let to = loop {
+            let (voters, present) = (self.voters(), self.present());
+            let to = self.others().into_iter().filter(|o| voters.contains(&o.0) && present.contains(&o.0)).max_by_key(|o| o.2);
+            let Some((to, ..)) = to else { return false };
+            if self.can_be_replaced() {
+                break to;
+            }
+            // The voters are changing: without this PC, the others would stay without a host.
+            if Instant::now() > end {
+                return false;
+            }
+            sleep(Duration::from_millis(20)).await;
+        };
         if self.raft.trigger().transfer_leader(to).await.is_err() {
             return false;
         }

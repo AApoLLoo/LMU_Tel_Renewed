@@ -1,6 +1,6 @@
 //! The team race as a mode of the app: ways in and out, restarts, and a space of its own.
 
-use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
+use fbt_bridge_lib::auth_store::MemoryStore;
 use fbt_bridge_lib::commands::{Core, SoloState};
 use fbt_bridge_lib::config::Mode;
 use fbt_bridge_lib::shell::Space;

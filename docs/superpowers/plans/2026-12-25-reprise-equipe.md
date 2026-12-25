@@ -23,6 +23,9 @@
 - **Votants : 1, 3 ou 5.** Sous 3 PC présents, l'hôte vote seul et la course ne s'arrête pas quand un membre part. Le nombre suit les présents, en continu.
 - **L'ancien hôte qui revient ne reprend pas la main** : il suit le nouveau. Pas d'hôte attitré dans cette étape.
 - **Copies divergentes :** l'ancienne est gardée à part, après confirmation.
+- **Bascule en 7 s environ, pas en 2 :** battement toutes les 500 ms, élection après 2 à 4 s de silence, pour qu'une box chargée ne fasse pas changer d'hôte pour rien.
+- **Le changement de votants se fait en deux étapes.** La reprise n'est annoncée prête qu'une fois la seconde confirmée, et un hôte qui quitte l'attend (2 s au plus).
+- **Le code de n'importe quel PC ouvre la course.** Les jetons de connexion sont signés avec l'identifiant de la course : ils restent valables chez le nouvel hôte.
 
 ## Points à surveiller
 
@@ -57,15 +60,15 @@
 
 **Produit :** `Race::{open, join, resume, leave, end, restart, new_code, state}`, `origin`, `pass()`.
 
-- [ ] Points 3 et 5, `the_race_goes_on_when_the_host_dies`, `a_host_that_quits_hands_over`, `two_pcs_do_not_need_each_other`, et les tests de l'étape 2 adaptés. Commit.
+- [x] Points 3 et 5, `the_race_goes_on_when_the_host_dies`, `a_host_that_quits_hands_over`, `two_pcs_do_not_need_each_other`, et les tests de l'étape 2 adaptés. Commit.
 
 ### Task 4 : l'appli et l'écran
 
 **Fichiers :** `commands.rs`, `team_keys.rs`, `config.rs`, `lib.rs`, `server/src/guest.rs`, `ui/src/screens/Team.tsx`, `App.tsx`, `api.ts`, `tests/team_mode.rs`.
 
-- [ ] État de la reprise (active, ou pourquoi pas), « Quitter » pour l'hôte sans terminer, « Repartir de ma copie », copie divergente à confirmer, consulter après la course en lecture seule. Commit.
+- [x] État de la reprise (active, ou pourquoi pas), « Quitter » pour l'hôte sans terminer, « Repartir de ma copie », copie divergente à confirmer, consulter après la course en lecture seule. Commit.
 
 ### Task 5 : bout en bout
 
-- [ ] Trois PC simulés par le vrai rendez-vous, l'hôte coupé en roulant, écrans regardés ; suites complètes, README.
+- [x] Trois PC simulés par le vrai rendez-vous, l'hôte coupé en roulant, écrans regardés ; suites complètes, README.
 - [ ] Installateur construit, installé et vérifié.

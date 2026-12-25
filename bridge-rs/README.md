@@ -31,9 +31,11 @@ Réglages → Mode:
 
 - **Seul** (default): the app runs `fbt-server` itself, on `127.0.0.1` only (port 47800, or any free one), serves the site from it and signs in with a local account. Data: `%APPDATA%\FBT Bridge\solo\fbt.db`. No Internet needed.
 - **Course en équipe**: one driver's PC hosts the race, up to 15 others join it with the code of the « Équipe » tab
-  (direct links, iroh, encrypted). Everybody drives, sees and edits the same race. The host's PC must stay on: if it
-  stops, the others wait for its return and keep their laps until then; no other PC takes over yet. Data, on the host only:
-  `%APPDATA%\FBT Bridge\equipe\fbt.db`. Design: `docs/superpowers/specs/2026-12-25-trois-modes-design.md`.
+  (direct links, iroh, encrypted). Everybody drives, sees and edits the same race. Every PC keeps a full
+  copy of the race and the PCs vote (Raft, `server/src/replica/`). With three PCs or more, another one hosts within about
+  ten seconds when the host stops, with the same code. With two, the other one waits for it, or its driver presses
+  « Repartir de ma copie ». After the race, each PC can still read its copy. All PCs need the same version of the app. Data:
+  `%APPDATA%\FBT Bridge\equipe\fbt.db` and `journal.db`; replaced copies are kept in `equipe\copies`. Design: `docs/superpowers/specs/2026-12-25-trois-modes-design.md`.
 - **Serveur en ligne**: the app sends to `server_url` and shows the site from `site_url` (Réglages → Avancé), with the user's account.
 
 In **Seul**, the « Partage » tab links the PCs of up to 8 friends directly (iroh, encrypted, no telemetry through a server):
