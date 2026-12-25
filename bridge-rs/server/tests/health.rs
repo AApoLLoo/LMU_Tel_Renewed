@@ -1,5 +1,7 @@
 mod common;
 use common::{SITE_ORIGIN, TestApp};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn health_ok_and_migrations_applied() {
@@ -35,6 +37,10 @@ async fn cors_allows_only_site_origin() {
 #[tokio::test(flavor = "multi_thread")]
 async fn body_over_256k_is_413() {
     let app = TestApp::spawn().await;
-    let r = app.http().post(format!("{}/health", app.base)).body(vec![b'x'; 300 * 1024]).send().await.unwrap();
-    assert_eq!(r.status(), 413);
+    // The size alone is announced: the server refuses at once and closes, which cuts off a client still sending.
+    let mut to = TcpStream::connect(app.base.trim_start_matches("http://")).await.unwrap();
+    to.write_all(b"POST /health HTTP/1.1\r\nHost: x\r\nContent-Length: 307200\r\n\r\n").await.unwrap();
+    let mut answer = [0; 12];
+    to.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 413");
 }
