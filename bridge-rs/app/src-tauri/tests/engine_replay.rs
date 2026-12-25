@@ -232,6 +232,38 @@ async fn game_lost_then_back() {
     assert!(pos(GameStatus::NotRunning) < pos(GameStatus::OnTrack), "{seen:?}");
 }
 
+/// Getting into the car is told at once: the server refuses the car's data from someone it does not know to be driving.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_knows_who_drives_before_the_car_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = fbt_server::embedded::start(fbt_server::embedded::EmbeddedConfig {
+        db_path: dir.path().join("fbt.db"),
+        site_dir: dir.path().into(),
+        port: 0,
+        username: "pilote".into(),
+        team_id: "seul".into(),
+    })
+    .await
+    .unwrap();
+    // In the garage until just after a presence went out.
+    let mut b = SnapBuilder::new();
+    b.session(10, false).set_info(|i| i.mInRealtime = false);
+    let mut frames: Vec<Snapshot> = (0..FPS * 5 / 4).map(|_| b.snapshot()).collect();
+    b.set_info(|i| i.mInRealtime = true);
+    frames.extend((0..FPS).map(|_| b.snapshot()));
+    let (log, lines) = LogSink::collect();
+    let mut p = params(server.origin.clone(), dir.path().join("laps"));
+    (p.token, p.username, p.config.team_id) = (server.token.clone(), "pilote".into(), Some("seul".into()));
+    let engine = Engine::start(factory_once(frames), p, log);
+    let mut ui = engine.ui_state();
+    tokio::time::timeout(Duration::from_secs(5), ui.wait_for(|s| s.driver.active_driver.is_some())).await.expect("driving").unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    engine.stop();
+    server.stop().await;
+    let lines: Vec<String> = lines.lock().unwrap().iter().map(|l| l.text.clone()).collect();
+    assert!(!lines.iter().any(|l| l.contains("Un autre pilote")), "{lines:?}");
+}
+
 struct Breaks(ReplaySource, u32);
 
 impl GameSource for Breaks {

@@ -248,6 +248,8 @@ async fn run_track_uploader(mut rx: watch::Receiver<Option<TrackUpload>>, api: S
 struct Live {
     game: GameStatus,
     state: DriverState,
+    /// The state the server was last told.
+    told: Option<DriverState>,
     field: Option<Field>,
     last_lap_time: Option<f64>,
     last_lap_fuel: Option<f64>,
@@ -393,7 +395,9 @@ impl Reader {
         }
 
         let due = sched.due(now);
-        if due.presence {
+        // At once when the driver gets in or out: the server takes the car's data from who drives.
+        if due.presence || live.told != Some(live.state) {
+            live.told = Some(live.state);
             let p = Presence {
                 state: live.state,
                 driver_name: driver_name.clone(),
@@ -401,6 +405,8 @@ impl Reader {
                 session_kind: convert::session_kind(snap.scoring_info().mSession),
             };
             self.send(live, "presence", BridgeMessage::Presence(p));
+        }
+        if due.presence {
             self.send_track(snap);
             self.send_history(snap, &driver_name);
         }
