@@ -3,7 +3,7 @@
 use crate::log::LogSink;
 use crate::rates::{RETRY_MIN, next_retry};
 use futures_util::{SinkExt, StreamExt};
-use protocol::{BridgeMessage, Hello, LapCompleted, RejectReason, ServerMessage, SessionStarted};
+use protocol::{BridgeMessage, Hello, RejectReason, ServerMessage, SessionStarted};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::connect_async;
@@ -52,19 +52,19 @@ enum End {
 }
 
 fn may_send_when_not_active(m: &BridgeMessage) -> bool {
-    matches!(m, BridgeMessage::Presence(_) | BridgeMessage::SessionStarted(_) | BridgeMessage::LapCompleted(_))
+    matches!(m, BridgeMessage::Presence(_) | BridgeMessage::SessionStarted(_) | BridgeMessage::LapCompleted(_) | BridgeMessage::RunStarted(_))
 }
 
-/// Laps kept of a session, the oldest dropped first: hours of driving at any lap length.
-const MAX_KEPT_LAPS: usize = 200;
+/// Laps and run starts kept of a session, the oldest dropped first: hours of driving at any lap length.
+const MAX_KEPT: usize = 200;
 
 /// What survives a disconnection: the last session start with when it was emitted, and the session's
-/// laps. All are sent again on the next connection: the server may have been lost with the last
+/// laps and run starts. All are sent again on the next connection: the server may have been lost with the last
 /// ones, and ignores those it knows.
 #[derive(Default)]
 struct Kept {
     session: Option<(SessionStarted, Instant)>,
-    laps: Vec<LapCompleted>,
+    laps: Vec<BridgeMessage>,
 }
 
 impl Kept {
@@ -75,11 +75,15 @@ impl Kept {
                 self.session = Some((s.clone(), Instant::now()));
                 self.laps.clear();
             }
-            BridgeMessage::LapCompleted(l) => {
-                if self.laps.len() == MAX_KEPT_LAPS {
+            BridgeMessage::LapCompleted(_) | BridgeMessage::RunStarted(_) => {
+                // Back in the garage on the lap that left it: that run never was.
+                if let BridgeMessage::RunStarted(r) = m {
+                    self.laps.retain(|k| !matches!(k, BridgeMessage::RunStarted(k) if k.first_lap == r.first_lap));
+                }
+                if self.laps.len() == MAX_KEPT {
                     self.laps.remove(0);
                 }
-                self.laps.push(l.clone());
+                self.laps.push(m.clone());
             }
             _ => {}
         }
@@ -92,7 +96,7 @@ fn refreshed((s, at): &(SessionStarted, Instant)) -> BridgeMessage {
 }
 
 /// Runs `fut` (a wait while not connected) and keeps reading the queue meanwhile: other messages are
-/// stale and dropped, except a session start and laps. `None` when the
+/// stale and dropped, except a session start, laps and run starts. `None` when the
 /// engine has closed the queue.
 async fn offline<T>(fut: impl std::future::Future<Output = T>, rx: &mut mpsc::Receiver<BridgeMessage>, kept: &mut Kept) -> Option<T> {
     tokio::pin!(fut);
@@ -149,7 +153,7 @@ async fn session(
         }
     };
     let (mut write, mut read) = ws.split();
-    // Same as while offline: what is still queued is stale, except the session start and laps.
+    // Same as while offline: what is still queued is stale, except what is kept.
     while let Ok(m) = rx.try_recv() {
         kept.keep(&m);
     }
@@ -187,7 +191,7 @@ async fn session(
                 }
                 if first {
                     for l in &kept.laps {
-                        let text = serde_json::to_string(&BridgeMessage::LapCompleted(l.clone())).expect("message serializes");
+                        let text = serde_json::to_string(l).expect("message serializes");
                         if write.send(Message::text(text)).await.is_err() {
                             return End::Retry;
                         }

@@ -28,6 +28,17 @@
 
 ---
 
+## Écarts décidés pendant l'exécution
+
+Le code a avancé depuis l'écriture du plan.
+
+- La migration s'appelle `0005_training.sql` et crée les deux tables, `runs` et `tests`.
+- `RunStarted.setup` est une liste de `SetupValue` : le garage était déjà lu. La tâche 6 ne garde que la comparaison.
+- Pas de `Snapshot.runs` : `SiteEvent::RunStarted { session_id, first_lap }` prévient la page, qui relit `/training`. Un ami ne reçoit donc jamais un setup par ce chemin.
+- La note d'une série passe par `PATCH`, déjà autorisé, au lieu de `PUT`.
+- Traverser la voie des stands sans s'arrêter ne commence pas une série.
+- Mesuré dans le jeu : le premier tour de sortie porte le numéro 0 et n'est pas enregistré ; après un arrêt, la voiture sort déjà sur le tour suivant.
+
 ### Task 1 : relever ce que le jeu donne vraiment sur les setups
 
 **Il faut Antoine et le jeu lancé.** Aujourd'hui, on sait lire trois valeurs du garage (`VM_STEER_LOCK`, `VM_FUEL_CAPACITY`, `VM_VIRTUAL_ENERGY`). Le reste est une hypothèse, et aucun fichier `.svm` n'existe sur ce PC. Les tâches 6 et 7 dépendent de cette mesure ; les tâches 2 à 5 n'en dépendent pas.

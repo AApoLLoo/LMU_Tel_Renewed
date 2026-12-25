@@ -325,25 +325,7 @@ impl TeamTask {
         });
         let mut laps = Vec::new();
         if let Some(s) = &session {
-            laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s FROM laps WHERE session_id = $1 ORDER BY lap")
-                .bind(&s.session_id)
-                .fetch_all(&db)
-                .await?
-                .into_iter()
-                .map(|r| LapRecord {
-                    session_id: s.session_id.clone(),
-                    lap: r.get::<i32, _>("lap") as u32,
-                    driver: r.get("driver"),
-                    lap_time: r.get("lap_time"),
-                    fuel_used: r.get("fuel_used"),
-                    ve_used: r.get("ve_used"),
-                    invalidated: r.get("invalidated"),
-                    pit_lap: r.get("pit_lap"),
-                    sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
-                    tyre_wear: [r.get("wear_fl"), r.get("wear_fr"), r.get("wear_rl"), r.get("wear_rr")],
-                    stationary_s: r.get("stationary_s"),
-                })
-                .collect();
+            laps = load_laps(&db, &s.session_id).await?;
         }
         if let Some(s) = &session {
             self.field_history = load_field_history(&db, &s.session_id).await?;
@@ -445,6 +427,12 @@ impl TeamTask {
         let Some(user) = self.bridges.get(&conn).map(|b| b.user.clone()) else { return };
         let changes = match msg {
             BridgeMessage::Hello(_) => return,
+            BridgeMessage::RunStarted(r) => {
+                if self.state.active_driver() == Some(user.as_str()) {
+                    self.run_started(r).await;
+                }
+                return;
+            }
             BridgeMessage::Presence(p) => self.state.presence(&user, &p, now_ms()),
             BridgeMessage::SessionStarted(s) => self.state.session_started(&user, &s, now_ms()),
             BridgeMessage::LapCompleted(l) => self.state.lap_completed(&user, &l),
@@ -655,6 +643,29 @@ impl TeamTask {
         self.save(vec![row]).await
     }
 
+    /// The bridge says its runs again on every connection: one already kept changes nothing.
+    async fn run_started(&mut self, r: RunStarted) {
+        let Some(session) = self.state.current_session(&r.session_id).map(str::to_owned) else { return };
+        let kept = Stmt::new(
+            "INSERT INTO runs (session_id, first_lap, vehicle, class, compound, fuel_l, wetness, setup) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (session_id, first_lap) DO UPDATE SET vehicle = EXCLUDED.vehicle, class = EXCLUDED.class, compound = EXCLUDED.compound,
+             fuel_l = EXCLUDED.fuel_l, wetness = EXCLUDED.wetness, setup = EXCLUDED.setup",
+        )
+        .bind(&session)
+        .bind(r.first_lap)
+        .bind(&r.vehicle)
+        .bind(&r.class)
+        .bind(r.compound.as_deref())
+        .bind(r.fuel_l)
+        .bind(r.wetness)
+        .bind(&serde_json::json!(r.setup));
+        if let Err(e) = self.save(vec![kept]).await {
+            tracing::error!(team = %self.team_id, %session, lap = r.first_lap, "saving run failed: {e}");
+            return;
+        }
+        self.broadcast(&[SiteEvent::RunStarted { session_id: session, first_lap: r.first_lap }]);
+    }
+
     /// Sends to every site; a site whose queue is full (or closed) is dropped.
     fn broadcast(&mut self, events: &[SiteEvent]) {
         self.sites.retain(|conn, s| {
@@ -723,6 +734,29 @@ impl TeamTask {
 /// Whether the team's stored state can be read: when it cannot, its task refuses every client.
 pub async fn check(db: &SqlitePool, team_id: &str) -> sqlx::Result<()> {
     TeamTask::new(team_id, Store::local(db.clone()), Timings::default(), Weak::new()).load().await
+}
+
+pub(crate) async fn load_laps(db: &SqlitePool, session: &str) -> sqlx::Result<Vec<LapRecord>> {
+    let laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s FROM laps WHERE session_id = $1 ORDER BY lap")
+        .bind(session)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|r| LapRecord {
+            session_id: session.into(),
+            lap: r.get::<i32, _>("lap") as u32,
+            driver: r.get("driver"),
+            lap_time: r.get("lap_time"),
+            fuel_used: r.get("fuel_used"),
+            ve_used: r.get("ve_used"),
+            invalidated: r.get("invalidated"),
+            pit_lap: r.get("pit_lap"),
+            sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
+            tyre_wear: [r.get("wear_fl"), r.get("wear_fr"), r.get("wear_rl"), r.get("wear_rr")],
+            stationary_s: r.get("stationary_s"),
+        })
+        .collect();
+    Ok(laps)
 }
 
 async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {

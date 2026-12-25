@@ -1,9 +1,9 @@
 //! Driver state, session changes and lap completion, tracked frame by frame.
 
-use crate::convert::{cstr, finite, scoring_for, session_kind};
+use crate::convert::{compound, cstr, finite, scoring_for, session_kind};
 use lmu_reader::Snapshot;
 use lmu_reader::bindings::VehicleScoringInfoV01;
-use protocol::{DriverState, Field, LapCompleted, SessionKind, SessionStarted};
+use protocol::{DriverState, Field, LapCompleted, RunStarted, SessionKind, SessionStarted};
 use std::collections::HashMap;
 
 /// Below this, a fuel or energy change is treated as noise.
@@ -14,6 +14,8 @@ pub struct RaceEvents {
     pub presence_state: DriverState,
     pub session_started: Option<SessionStarted>,
     pub lap_completed: Option<LapCompleted>,
+    /// Without its setup, which comes from the game's REST API.
+    pub run_started: Option<RunStarted>,
 }
 
 /// Beyond this lap distance, the first lap seen started before the bridge was watching.
@@ -52,6 +54,8 @@ pub struct RaceTracker {
     session: Option<(i32, String)>,
     lap: Option<LapState>,
     pending: Option<PendingLap>,
+    /// Stopped in the pits since the last run: leaving them starts another one.
+    stopped_in_pits: bool,
     /// Session clock (`mCurrentET`) of the previous frame.
     last_et: Option<f64>,
 }
@@ -79,7 +83,7 @@ fn kind_tag(k: SessionKind) -> &'static str {
 
 impl RaceTracker {
     pub fn new(team_id: String) -> Self {
-        Self { team_id, session: None, lap: None, pending: None, last_et: None }
+        Self { team_id, session: None, lap: None, pending: None, stopped_in_pits: false, last_et: None }
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -91,10 +95,14 @@ impl RaceTracker {
         let telem = snap.player_index().and_then(|i| snap.telemetry(i));
         let scor = telem.and_then(|t| scoring_for(snap, t.mID));
 
+        let own = scor.is_some_and(|s| s.mIsPlayer && s.mControl == 0);
+        let stopped = telem.is_some_and(|t| {
+            let [vx, vy, vz] = { t.mLocalVel }.xyz();
+            (vx * vx + vy * vy + vz * vz).sqrt() < STOPPED_MS
+        });
         let presence_state = match (telem, scor) {
             (None, _) => DriverState::Spectate,
             (Some(t), s) => {
-                let own = s.is_some_and(|s| s.mIsPlayer && s.mControl == 0);
                 let live = info.mInRealtime || t.mIgnitionStarter > 0;
                 match s {
                     Some(s) if own && live && s.mInPits => DriverState::Pit,
@@ -172,9 +180,8 @@ impl RaceTracker {
                 Some(l) => {
                     l.pit |= in_pits;
                     l.invalid |= t.mLapInvalidated;
-                    let [vx, vy, vz] = { t.mLocalVel }.xyz();
                     let dt = et.zip(self.last_et).map(|(now, prev)| now - prev).filter(|d| *d > 0.0 && *d <= MAX_FRAME_GAP_S);
-                    if in_pits && (vx * vx + vy * vy + vz * vz).sqrt() < STOPPED_MS {
+                    if in_pits && stopped {
                         l.stopped_s += dt.unwrap_or(0.0);
                     }
                     if let Some(n) = scoring_laps {
@@ -188,8 +195,26 @@ impl RaceTracker {
             }
         }
 
+        let mut run_started = None;
+        if let Some((t, s)) = telem.zip(scor) {
+            if s.mInPits {
+                self.stopped_in_pits |= stopped;
+            } else if std::mem::take(&mut self.stopped_in_pits) && own {
+                run_started = Some(RunStarted {
+                    session_id: self.session.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
+                    first_lap: t.mLapNumber.max(0) as u32,
+                    vehicle: cstr(&{ s.mVehicleName }),
+                    class: cstr(&{ s.mVehicleClass }),
+                    compound: compound(&t),
+                    fuel_l: finite(t.mFuel),
+                    wetness: finite(info.mAvgPathWetness),
+                    setup: Vec::new(),
+                });
+            }
+        }
+
         self.last_et = et;
-        RaceEvents { presence_state, session_started, lap_completed }
+        RaceEvents { presence_state, session_started, lap_completed, run_started }
     }
 }
 
@@ -467,6 +492,122 @@ mod tests {
         b.session(10, false);
         let s = t.update(&b.snapshot(), 2).session_started.unwrap();
         assert!(s.session_id.contains("_RACE_"), "{}", s.session_id);
+    }
+
+    /// In the garage the game itself holds the car.
+    fn garage(b: &mut SnapBuilder) {
+        b.in_pits(true).speed_ms(0.0).set_scoring(0, |v| {
+            v.mControl = 1;
+            v.mInGarageStall = true;
+        });
+    }
+
+    /// Out of the garage, along the pit lane: still in the pits.
+    fn pit_lane(b: &mut SnapBuilder) {
+        b.in_pits(true).speed_ms(16.0).set_scoring(0, |v| {
+            v.mControl = 0;
+            v.mInGarageStall = false;
+        });
+    }
+
+    fn name(s: &str) -> impl Iterator<Item = std::os::raw::c_char> {
+        s.bytes().map(|b| b as std::os::raw::c_char)
+    }
+
+    #[test]
+    fn run_starts_when_leaving_pits() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(1, false).lap(0).fuel(86.0).set_info(|i| i.mAvgPathWetness = 0.02);
+        b.set_scoring(0, |v| {
+            v.mVehicleName.iter_mut().zip(name("FBT #59")).for_each(|(a, c)| *a = c);
+            v.mVehicleClass.iter_mut().zip(name("GT3")).for_each(|(a, c)| *a = c);
+        });
+        b.set_telem(0, |v| {
+            v.mFrontTireCompoundName.iter_mut().zip(name("Medium")).for_each(|(a, c)| *a = c);
+            v.mRearTireCompoundName.iter_mut().zip(name("Medium")).for_each(|(a, c)| *a = c);
+        });
+        garage(&mut b);
+        let id = t.update(&b.snapshot(), 1).session_started.unwrap().session_id;
+        b.speed_ms(0.0).set_scoring(0, |v| v.mControl = 0);
+        assert_eq!(t.update(&b.snapshot(), 2).run_started, None, "still in the garage");
+        pit_lane(&mut b);
+        assert_eq!(t.update(&b.snapshot(), 3).run_started, None, "still in the pit lane");
+        b.in_pits(false).speed_ms(50.0).fuel(85.9);
+        assert_eq!(
+            t.update(&b.snapshot(), 4).run_started,
+            Some(RunStarted {
+                session_id: id,
+                first_lap: 0,
+                vehicle: "FBT #59".into(),
+                class: "GT3".into(),
+                compound: Some("Medium".into()),
+                fuel_l: Some(85.9),
+                wetness: Some(0.02),
+                setup: Vec::new(),
+            })
+        );
+        assert_eq!(t.update(&b.snapshot(), 5).run_started, None, "once");
+    }
+
+    #[test]
+    fn run_starts_after_a_stop_on_the_lap_that_leaves_the_pits() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(6).fuel(64.0).speed_ms(50.0);
+        t.update(&b.snapshot(), 1);
+        b.in_pits(true).speed_ms(0.0);
+        t.update(&b.snapshot(), 2);
+        // The box is before the line, the end of the pit lane after it.
+        b.speed_ms(16.0).fuel(80.0).lap(7);
+        t.update(&b.snapshot(), 3);
+        b.in_pits(false);
+        let run = t.update(&b.snapshot(), 4).run_started.unwrap();
+        assert_eq!((run.first_lap, run.fuel_l), (7, Some(80.0)));
+    }
+
+    #[test]
+    fn run_starts_again_after_escape_to_garage() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(1, false).lap(2).fuel(50.0).speed_ms(50.0);
+        t.update(&b.snapshot(), 1);
+        garage(&mut b);
+        t.update(&b.snapshot(), 2);
+        pit_lane(&mut b);
+        b.fuel(20.0);
+        t.update(&b.snapshot(), 3);
+        b.in_pits(false).speed_ms(50.0);
+        let run = t.update(&b.snapshot(), 4).run_started.unwrap();
+        assert_eq!((run.first_lap, run.fuel_l), (2, Some(20.0)));
+    }
+
+    #[test]
+    fn driving_through_pit_lane_is_one_run() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.session(10, false).lap(3).speed_ms(50.0);
+        t.update(&b.snapshot(), 1);
+        pit_lane(&mut b);
+        t.update(&b.snapshot(), 2);
+        b.in_pits(false).speed_ms(50.0);
+        assert_eq!(t.update(&b.snapshot(), 3).run_started, None);
+    }
+
+    #[test]
+    fn only_the_player_car_counts() {
+        let mut t = tracker();
+        let mut b = SnapBuilder::new();
+        b.vehicles(2).session(1, false).lap(1).speed_ms(50.0).set_scoring(1, |v| v.mInPits = true);
+        t.update(&b.snapshot(), 1);
+        b.set_scoring(1, |v| v.mInPits = false);
+        assert_eq!(t.update(&b.snapshot(), 2).run_started, None, "another car");
+        garage(&mut b);
+        t.update(&b.snapshot(), 3);
+        b.in_pits(false).speed_ms(50.0);
+        assert_eq!(t.update(&b.snapshot(), 4).run_started, None, "the game drives it out");
+        b.set_scoring(0, |v| v.mControl = 0);
+        assert_eq!(t.update(&b.snapshot(), 5).run_started, None, "taken over on the track");
     }
 
     #[test]

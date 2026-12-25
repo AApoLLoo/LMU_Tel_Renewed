@@ -97,6 +97,7 @@ async fn guest_cannot_write() {
         ("DELETE", "/api/teams/seul".into()),
         ("POST", "/api/teams".into()),
         ("POST", "/api/laps".into()),
+        ("PATCH", format!("/api/sessions/{LAST}/runs/0")),
         ("POST", "/api/teams/seul/track".into()),
         ("POST", "/api/auth/register".into()),
         ("PATCH", "/api/teams/seul/members/pilote".into()),
@@ -150,6 +151,30 @@ async fn guest_never_gets_strategy_chat_or_hidden_setup() {
     b.send(env()).await;
     let SiteEvent::Env(shown) = s.recv().await else { panic!("only the car's state goes out") };
     assert_eq!(shown.setup.len(), 1);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_sees_the_runs_and_their_setup_only_if_shown() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    drop(drive(&e, OLD).await);
+    let mut b = drive(&e, LAST).await;
+    b.send(BridgeMessage::RunStarted(RunStarted { session_id: LAST.into(), fuel_l: Some(50.0), setup: vec![SetupValue::default()], ..RunStarted::default() })).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let show = Arc::new(AtomicBool::new(false));
+    let door = e.door(Since::LastSession, show.clone()).await.unwrap();
+    let at = serve(&door).await;
+    let runs = async || -> Vec<Run> {
+        let (s, v) = call(&at, "GET", &format!("/api/sessions/{LAST}/training"), &door.token, None).await;
+        assert_eq!(s, 200, "{v}");
+        serde_json::from_value::<Training>(v).unwrap().runs
+    };
+    let hidden = runs().await;
+    assert_eq!((hidden.len(), hidden[0].start.fuel_l, hidden[0].start.setup.len()), (1, Some(50.0), 0));
+    show.store(true, Ordering::Relaxed);
+    assert_eq!(runs().await[0].start.setup.len(), 1);
+    assert_eq!(call(&at, "GET", &format!("/api/sessions/{OLD}/training"), &door.token, None).await.0, 404);
     e.stop().await;
 }
 

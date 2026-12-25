@@ -125,7 +125,7 @@ fn since(s: &AppState) -> i64 {
 }
 
 /// The team of a session, after checking `user` may read it.
-async fn readable_session(s: &AppState, user: &AuthUser, session: &str) -> ApiResult<String> {
+pub(super) async fn readable_session(s: &AppState, user: &AuthUser, session: &str) -> ApiResult<String> {
     let team: Option<String> = sqlx::query_scalar("SELECT team_id FROM sessions WHERE id = $1 AND started_at >= $2").bind(session).bind(since(s)).fetch_optional(&s.db).await?;
     let team = team.ok_or(ApiError::NotFound)?;
     if !can_read(user, membership(&s.db, &team, user.id).await?) {

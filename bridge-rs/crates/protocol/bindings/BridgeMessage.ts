@@ -6,6 +6,7 @@ import type { Hello } from "./Hello";
 import type { LapCompleted } from "./LapCompleted";
 import type { LapHistory } from "./LapHistory";
 import type { Presence } from "./Presence";
+import type { RunStarted } from "./RunStarted";
 import type { SessionStarted } from "./SessionStarted";
 
-export type BridgeMessage = { "t": "hello" } & Hello | { "t": "presence" } & Presence | { "t": "car" } & Car | { "t": "field" } & Field | { "t": "env" } & Env | { "t": "session_started" } & SessionStarted | { "t": "lap_completed" } & LapCompleted | { "t": "lap_history" } & LapHistory;
+export type BridgeMessage = { "t": "hello" } & Hello | { "t": "presence" } & Presence | { "t": "car" } & Car | { "t": "field" } & Field | { "t": "env" } & Env | { "t": "session_started" } & SessionStarted | { "t": "lap_completed" } & LapCompleted | { "t": "lap_history" } & LapHistory | { "t": "run_started" } & RunStarted;

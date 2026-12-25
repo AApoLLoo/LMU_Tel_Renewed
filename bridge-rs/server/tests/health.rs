@@ -13,7 +13,7 @@ async fn health_ok_and_migrations_applied() {
             .await
             .unwrap();
     let names: Vec<_> = tables.into_iter().map(|t| t.0).collect();
-    assert_eq!(names, ["chat_messages", "field_laps", "field_stops", "lap_traces", "laps", "races", "replica", "sessions", "strategies", "team_members", "teams", "track_outlines", "users"]);
+    assert_eq!(names, ["chat_messages", "field_laps", "field_stops", "lap_traces", "laps", "races", "replica", "runs", "sessions", "strategies", "team_members", "teams", "tests", "track_outlines", "users"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

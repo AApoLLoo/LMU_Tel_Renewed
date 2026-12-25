@@ -72,6 +72,15 @@ fn avg3(v: [f64; 3]) -> f64 {
     (v[0] + v[1] + v[2]) / 3.0
 }
 
+/// The tyres on the car, both axles when they differ.
+pub fn compound(t: &TelemInfoV01) -> Option<String> {
+    let (front, rear) = (non_empty(cstr(&{ t.mFrontTireCompoundName })), non_empty(cstr(&{ t.mRearTireCompoundName })));
+    match (front, rear) {
+        (Some(f), Some(r)) if f != r => Some(format!("{f} / {r}")),
+        (f, r) => f.or(r),
+    }
+}
+
 pub fn car(snap: &Snapshot, rest: &RestData, idx: usize) -> Option<Car> {
     let t: TelemInfoV01 = snap.telemetry(idx)?;
     let scor = scoring_for(snap, t.mID);
@@ -276,6 +285,10 @@ fn pit_stop_times(p: &rest::PitStopTimes) -> PitStopTimes {
     }
 }
 
+pub fn setup(rest: &RestData) -> Vec<SetupValue> {
+    rest.setup.iter().map(|s| SetupValue { key: s.key.clone(), value: s.value, min: s.min, max: s.max, text: s.text.clone() }).collect()
+}
+
 pub fn env(rest: &RestData) -> Env {
     Env {
         time_scale: rest.time_scale,
@@ -294,7 +307,7 @@ pub fn env(rest: &RestData) -> Env {
         tyres_available: rest.tyres_available,
         tyres_new: rest.tyres_new,
         compounds: rest.compounds.iter().map(|c| Compound { name: c.name.clone(), optimal_c: c.optimal_c }).collect(),
-        setup: rest.setup.iter().map(|s| SetupValue { key: s.key.clone(), value: s.value, min: s.min, max: s.max, text: s.text.clone() }).collect(),
+        setup: setup(rest),
         contacts: rest.contacts.iter().map(|c| Contact { driver: c.driver.clone(), with: c.with.clone(), at_s: c.at_s }).collect(),
     }
 }

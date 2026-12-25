@@ -96,13 +96,39 @@ async fn presence_only_when_not_active() {
     send(&mut ws, ServerMessage::Welcome { active_driver: Some("Léa".into()) }).await;
     send(&mut ws, ServerMessage::Rejected { reason: RejectReason::NotActiveDriver, message: "Léa roule".into() }).await;
     wait_status(&mut link.status, |s| matches!(s, LinkStatus::PresenceOnly { .. })).await;
-    link.tx.try_send(car()).unwrap();
-    link.tx.try_send(presence()).unwrap();
+    for m in [car(), presence(), BridgeMessage::RunStarted(RunStarted::default())] {
+        link.tx.try_send(m).unwrap();
+    }
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Presence(_)));
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::RunStarted(_)), "for the server to judge, as laps are");
     send(&mut ws, ServerMessage::ActiveDriverChanged { active_driver: Some("Max".into()) }).await;
     wait_status(&mut link.status, |s| matches!(s, LinkStatus::Connected { .. })).await;
     link.tx.try_send(car()).unwrap();
     assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Car(_)));
+}
+
+/// The start of a run is kept like a lap; when the driver goes back to the garage on the lap they left it, only the last start counts.
+#[tokio::test]
+async fn runs_are_sent_again_with_the_laps() {
+    let (url, mut conns) = fake_server().await;
+    let link = spawn_link(url, hello(), "Max".into(), LogSink::discard());
+    let started = BridgeMessage::SessionStarted(SessionStarted { session_id: "fbt_TEST_1".into(), kind: SessionKind::Test, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None });
+    let run = |first_lap, fuel| BridgeMessage::RunStarted(RunStarted { session_id: "fbt_TEST_1".into(), first_lap, fuel_l: Some(fuel), ..RunStarted::default() });
+    let lap = BridgeMessage::LapCompleted(LapCompleted { session_id: "fbt_TEST_1".into(), lap: 1, lap_time: Some(138.4), fuel_used: None, ve_used: None, invalidated: false, pit_lap: false, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None });
+    let mut ws = conns.recv().await.unwrap();
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
+    for m in [started, presence(), run(0, 50.0), lap.clone(), run(2, 40.0), run(2, 20.0)] {
+        link.tx.try_send(m.clone()).unwrap();
+        assert_eq!(next_msg(&mut ws).await, m);
+    }
+    drop(ws);
+    let mut ws = tokio::time::timeout(Duration::from_secs(5), conns.recv()).await.unwrap().unwrap();
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::Hello(_)));
+    assert!(matches!(next_msg(&mut ws).await, BridgeMessage::SessionStarted(_)));
+    link.tx.try_send(presence()).unwrap();
+    for m in [presence(), run(0, 50.0), lap, run(2, 20.0)] {
+        assert_eq!(next_msg(&mut ws).await, m);
+    }
 }
 
 /// The server only knows who drives from the presence: before it, the driver's own data would be refused.

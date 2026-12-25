@@ -361,3 +361,40 @@ async fn replay_real_capture() {
     assert!(got.iter().filter(|t| *t == "car").count() > 20, "few car messages: {got:?}");
     println!("position {:?} fuel {:?} lap {:?} last lap {:?}", s.position, s.fuel_l, s.lap, s.last_lap_time);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_carries_the_last_garage_setup() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let game = MockServer::start().await;
+    let garage = serde_json::json!({"VM_REAR_WING": {"available": true, "minValue": 0, "maxValue": 7, "value": 1, "stringValue": "6.0 deg"}});
+    Mock::given(method("GET")).and(path("/rest/garage/getPlayerGarageData")).respond_with(ResponseTemplate::new(200).set_body_json(garage)).mount(&game).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let got = Arc::new(Mutex::new(Vec::<protocol::RunStarted>::new()));
+    let g = got.clone();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        while let Some(Ok(m)) = ws.next().await {
+            if let Message::Text(t) = m {
+                if let BridgeMessage::RunStarted(r) = serde_json::from_str(&t).unwrap() {
+                    g.lock().unwrap().push(r);
+                }
+            }
+        }
+    });
+    let mut b = SnapBuilder::new();
+    b.session(1, false).lap(0).fuel(50.0).in_pits(true);
+    let mut frames: Vec<Snapshot> = (0..2 * FPS).map(|_| b.snapshot()).collect();
+    b.in_pits(false).speed_ms(50.0);
+    frames.extend((0..FPS / 2).map(|_| b.snapshot()));
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(factory_once(frames), EngineParams { lmu_rest_url: game.uri(), ..params(url, dir.path().into()) }, LogSink::discard());
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    engine.stop();
+    let got = got.lock().unwrap();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0].first_lap, got[0].fuel_l), (0, Some(50.0)));
+    assert_eq!(got[0].setup, [protocol::SetupValue { key: "VM_REAR_WING".into(), value: 1.0, min: 0.0, max: 6.0, text: "6.0 deg".into() }]);
+}

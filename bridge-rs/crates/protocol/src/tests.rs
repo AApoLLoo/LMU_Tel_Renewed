@@ -44,7 +44,29 @@ fn bridge_messages() -> Vec<BridgeMessage> {
             invalidated: false,
             pit_lap: true,
         }),
+        BridgeMessage::RunStarted(run_started()),
     ]
+}
+
+fn run_started() -> RunStarted {
+    RunStarted {
+        session_id: "s".into(),
+        first_lap: 0,
+        vehicle: "FBT #59".into(),
+        class: "GT3".into(),
+        compound: Some("Medium".into()),
+        fuel_l: Some(86.0),
+        wetness: None,
+        setup: vec![SetupValue { key: "VM_REAR_WING".into(), value: 1.0, min: 0.0, max: 6.0, text: "6.0 deg".into() }],
+    }
+}
+
+#[test]
+fn a_run_is_its_start_and_what_is_said_of_it() {
+    let run = Run { start: run_started(), name: "Base".into(), note: String::new(), test_id: None };
+    let v = serde_json::to_value(&run).unwrap();
+    assert_eq!((&v["first_lap"], &v["name"], &v["test_id"]), (&json!(0), &json!("Base"), &Value::Null));
+    assert_eq!(serde_json::from_value::<Run>(v).unwrap(), run);
 }
 
 fn server_messages() -> Vec<ServerMessage> {

@@ -12,7 +12,7 @@ use crate::recorder::LapRecorder;
 use crate::track::{self, SectorLines};
 use lmu_reader::rest::{PastLap, RestData, RestPoller};
 use lmu_reader::{FrameStatus, GameSource, ReaderError, Snapshot};
-use protocol::{BridgeMessage, DriverState, Field, FieldLap, Hello, LapCompleted, LapHistory, PROTOCOL_VERSION, Presence, SessionKind, TrackUpload};
+use protocol::{BridgeMessage, DriverState, Field, FieldLap, Hello, LapCompleted, LapHistory, PROTOCOL_VERSION, Presence, RunStarted, SessionKind, TrackUpload};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -389,6 +389,10 @@ impl Reader {
                 }
             }
             self.send(live, "lap_completed", BridgeMessage::LapCompleted(lap));
+        }
+        if let Some(run) = ev.run_started {
+            let setup = convert::setup(&self.rest.borrow().1);
+            self.send(live, "run_started", BridgeMessage::RunStarted(RunStarted { setup, ..run }));
         }
         if let (true, true, Some(i)) = (self.record_laps, driving, idx) {
             recorder.sample(snap, i);

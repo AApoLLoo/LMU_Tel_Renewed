@@ -1,7 +1,7 @@
 //! Site ↔ server messages (WebSocket `/ws/site`, JSON text frames tagged by `t`).
 //! The server owns the race state; the site displays it and edits the shared strategy.
 
-use crate::bridge::{Car, DriverState, Env, Field, SessionKind};
+use crate::bridge::{Car, DriverState, Env, Field, RunStarted, SessionKind};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -46,6 +46,8 @@ pub enum SiteEvent {
     FieldStop(FieldStop),
     /// Laps to add to the history, from before the bridge was there.
     FieldHistory(FieldHistory),
+    /// A run was recorded: `GET /api/sessions/{id}/training` has it.
+    RunStarted { session_id: String, first_lap: u32 },
     Error { message: String },
 }
 
@@ -148,6 +150,25 @@ pub struct ChatLine {
     pub text: String,
     #[ts(type = "number")]
     pub at_ms: u64,
+}
+
+/// A run out of the pits: how it began, and what the team says of it.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Run {
+    /// Without a vehicle for a run noted in a session recorded before runs were.
+    #[serde(flatten)]
+    pub start: RunStarted,
+    pub name: String,
+    pub note: String,
+    #[ts(type = "number | null")]
+    pub test_id: Option<i64>,
+}
+
+/// `GET /api/sessions/{id}/training`
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct Training {
+    pub laps: Vec<LapRecord>,
+    pub runs: Vec<Run>,
 }
 
 /// A lap completed by any car of the session, seen in the field the active bridge sends.

@@ -16,6 +16,7 @@ pub enum BridgeMessage {
     SessionStarted(SessionStarted),
     LapCompleted(LapCompleted),
     LapHistory(LapHistory),
+    RunStarted(RunStarted),
 }
 
 /// First message on every connection.
@@ -404,6 +405,23 @@ pub struct LapCompleted {
     /// Time stopped in the pit box during the lap, in seconds; `None` when the car did not stop.
     #[serde(default)]
     pub stationary_s: Option<f64>,
+}
+
+/// The car left the pits after stopping there: a run begins.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct RunStarted {
+    pub session_id: String,
+    /// Number the lap in progress will have in `LapCompleted`: the out lap, 0 for the first one of a session.
+    pub first_lap: u32,
+    pub vehicle: String,
+    pub class: String,
+    pub compound: Option<String>,
+    pub fuel_l: Option<f64>,
+    /// Average wetness of the racing line, 0–1.
+    pub wetness: Option<f64>,
+    /// As the garage last had it; empty when it was never read.
+    #[serde(default)]
+    pub setup: Vec<SetupValue>,
 }
 
 /// Laps the game remembers from before the bridge was there; the server keeps those it does not know.

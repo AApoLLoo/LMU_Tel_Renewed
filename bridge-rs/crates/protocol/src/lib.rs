@@ -29,4 +29,5 @@ pub fn export_all(dir: &std::path::Path) {
     LapUpload::export_all_to(dir).expect("export LapUpload");
     SiteRequest::export_all_to(dir).expect("export SiteRequest");
     SiteEvent::export_all_to(dir).expect("export SiteEvent");
+    Training::export_all_to(dir).expect("export Training");
 }

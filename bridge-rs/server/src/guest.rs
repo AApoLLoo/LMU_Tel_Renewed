@@ -76,6 +76,7 @@ impl Guest {
             | SiteEvent::FieldLap(_)
             | SiteEvent::FieldStop(_)
             | SiteEvent::FieldHistory(_)
+            | SiteEvent::RunStarted { .. }
             | SiteEvent::Error { .. }) => Some(e),
         }
     }
@@ -89,6 +90,7 @@ pub(crate) fn routes(state: AppState) -> Router {
         .merge(http::accounts::routes())
         .merge(http::teams::routes())
         .merge(http::laps::routes())
+        .merge(http::training::routes())
         .route("/ws/site", get(ws::site::handler))
         .layer(axum::middleware::from_fn(read_only))
         .with_state(state)
