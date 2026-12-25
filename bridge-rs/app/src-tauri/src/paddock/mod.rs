@@ -2,6 +2,7 @@
 //! the others, as in a team race; none of them hosts anything for the rest.
 
 mod book;
+mod page;
 
 use crate::auth_store::TokenStore;
 use crate::log::{Level, LogSink};
@@ -19,6 +20,7 @@ use axum::{Json, Router};
 use book::{Book, Known, MAX_PCS};
 use iroh::{EndpointAddr, EndpointId};
 use nmfs_server::guest::{Door, VISITS};
+use nmfs_server::race::Pass;
 use nmfs_server::store::now_ms;
 use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, MyGarage, PaddockInfo, PaddockState};
 use serde::{Deserialize, Serialize};
@@ -69,6 +71,11 @@ impl House {
         let way = Way::Here(Router::new().nest(VISITS, door.router));
         House { id: None, way: watch::channel(way).1, token: door.token, team_id: door.team_id }
     }
+
+    /// `way` leads to the host of the race, wherever it is.
+    pub(crate) fn team(way: watch::Receiver<Way>, visit: Pass, garage: String) -> House {
+        House { id: Some(garage), way, token: visit.token, team_id: visit.team_id }
+    }
 }
 
 /// The garage of this PC, and how it was last.
@@ -105,6 +112,8 @@ pub struct Paddock {
     dir: PathBuf,
     keys: Arc<dyn TokenStore>,
     mine: Arc<Mutex<Mine>>,
+    /// What the page of this PC signs in with.
+    page: Mutex<Option<String>>,
     now: Mutex<Now>,
     /// Held while this PC enters or leaves: that takes seconds.
     busy: tokio::sync::Mutex<()>,
@@ -124,11 +133,14 @@ impl Paddock {
     /// `dir` is `%APPDATA%\NMFS`.
     pub fn new(dir: &Path, keys: Arc<dyn TokenStore>) -> Paddock {
         let now = Now { open: false, room: None, problem: None, me: String::new(), rendezvous: true, log: LogSink::discard() };
-        Paddock { dir: dir.into(), keys, mine: Arc::default(), now: Mutex::new(now), busy: Default::default() }
+        Paddock { dir: dir.into(), keys, mine: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
     }
 
     /// Goes back to the Paddock this PC is in, if any. `me` is offered as a name the first time.
     pub async fn open(&self, rendezvous: bool, me: &str, log: LogSink) {
+        if self.now.lock().unwrap().open {
+            return;
+        }
         let _busy = self.busy.lock().await;
         let book = Book::read(&self.dir);
         {
@@ -176,6 +188,8 @@ impl Paddock {
         }
         let keys = TeamKeys::load(&*self.keys)?;
         let room = self.room(&keys, new_secret()?, None, book).await?;
+        // What the page reads at once is right.
+        room.ask_card().await;
         self.keep(keys, room).await
     }
 

@@ -85,6 +85,19 @@ async fn guest_reads_the_last_session_only() {
     e.stop().await;
 }
 
+/// The names of the sessions count in whole seconds.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_session_shows_even_when_seen_at_once() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let door = e.door(Since::LastSession, Arc::default()).await.unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let id = format!("seul_RACE_{now}");
+    trace(&e, &id).await;
+    assert_eq!(call(&serve(&door).await, "GET", &format!("/api/sessions/{id}/laps/1"), &door.token, None).await.0, 200);
+    e.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn guest_cannot_write() {
     let dir = temp_dir();

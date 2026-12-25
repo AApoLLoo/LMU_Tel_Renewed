@@ -1,16 +1,21 @@
 //! The Paddock between PCs, without a rendezvous: here every address is this PC's.
 
+use futures_util::{SinkExt, StreamExt};
 use nmfs_bridge_lib::auth_store::{MemoryStore, TokenStore};
+use nmfs_bridge_lib::commands::Core;
+use nmfs_bridge_lib::config::Mode;
 use nmfs_bridge_lib::log::{LogLine, LogSink};
 use nmfs_bridge_lib::paddock::{House, Paddock};
 use nmfs_bridge_lib::peer::Invite;
+use nmfs_bridge_lib::team::{Race, RaceConfig, Takeover};
 use nmfs_server::embedded::{Embedded, EmbeddedConfig, start};
 use nmfs_server::guest::Since;
-use protocol::{Garage, GarageLevel, PaddockInfo, PaddockState};
-use serde_json::json;
+use protocol::{Garage, GarageLevel, LapSample, LapUpload, PaddockInfo, PaddockState};
+use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
 /// A driver alone, with the app open.
 struct Pc {
@@ -69,26 +74,34 @@ impl Pc {
     }
 
     async fn until(&self, what: &str, ok: impl Fn(&PaddockState) -> bool) -> PaddockState {
-        for _ in 0..300 {
-            let s = self.paddock.state();
-            if ok(&s) {
-                return s;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!("never: {what}: {:?}", self.paddock.state());
+        until(&self.paddock, what, ok).await
     }
 
-    /// Sees these garages, and no other one, as present.
     async fn sees(&self, names: &[&str]) -> Vec<Garage> {
-        let s = self.until(&format!("sees {names:?}"), |s| s.paddock.as_ref().is_some_and(|p| present(p) == names)).await;
-        s.paddock.unwrap().garages
+        sees(&self.paddock, names).await
     }
 
     async fn show(&self, level: &str) {
         let r = reqwest::Client::new().patch(format!("{}/api/teams/seul/garage", self.server.origin)).bearer_auth(&self.server.token).json(&json!({ "level": level })).send().await.unwrap();
         assert_eq!(r.status().as_u16(), 200);
     }
+}
+
+async fn until(paddock: &Paddock, what: &str, ok: impl Fn(&PaddockState) -> bool) -> PaddockState {
+    for _ in 0..300 {
+        let s = paddock.state();
+        if ok(&s) {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("never: {what}: {:?}", paddock.state());
+}
+
+/// Sees these garages, and no other one, as present.
+async fn sees(paddock: &Paddock, names: &[&str]) -> Vec<Garage> {
+    let s = until(paddock, &format!("sees {names:?}"), |s| s.paddock.as_ref().is_some_and(|p| present(p) == names)).await;
+    s.paddock.unwrap().garages
 }
 
 fn present(p: &PaddockInfo) -> Vec<&str> {
@@ -242,5 +255,286 @@ async fn nothing_secret_is_written() {
     for s in secrets {
         assert!(!written.contains(&s) && !log.contains(&s));
     }
+    lea.close().await;
+}
+
+// ---- The whole app ----
+
+/// After the door of the garage: the app names a session when it first sees it.
+const SEEN: &str = "seul_RACE_2000000000";
+
+struct App {
+    core: Core,
+    dir: tempfile::TempDir,
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+impl App {
+    async fn new() -> App {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "<p>le site</p>").unwrap();
+        let (mut core, err) = Core::load(dir.path().into(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
+        assert_eq!(err, None);
+        core.rendezvous = false;
+        core.open_space(dir.path()).await;
+        App { core, dir }
+    }
+
+    async fn create(name: &str) -> App {
+        let app = Self::new().await;
+        app.core.paddock.create(name, "Les potes").await.unwrap();
+        app
+    }
+
+    /// By address: without a rendezvous, the text of a code holds none.
+    async fn join(name: &str, by: &App) -> App {
+        let app = Self::new().await;
+        app.core.paddock.join(name, by.core.paddock.invite().unwrap()).await.unwrap();
+        app
+    }
+
+    async fn open_race(&mut self, name: &str) {
+        self.core.open_race(name, self.dir.path()).await.unwrap();
+    }
+
+    /// Address and token of its page.
+    fn page(&self) -> (String, String) {
+        let (site, token) = self.core.site_session().expect("a space");
+        (site.origin().ascii_serialization(), token.unwrap())
+    }
+
+    async fn ask(&self, method: &str, path: &str, token: &str, body: Option<Value>) -> (u16, Value) {
+        let mut r = reqwest::Client::new().request(method.parse().unwrap(), format!("{}{path}", self.page().0)).bearer_auth(token);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        let r = r.send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// As its own page does.
+    async fn own(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        self.ask(method, path, &self.page().1, body).await
+    }
+
+    async fn drive(&self, session: &str, driver: &str) {
+        let lap = LapUpload { session_id: session.into(), lap: 1, driver_name: driver.into(), lap_time: Some(91.2), invalidated: false, avg_speed_kmh: 180.0, samples: vec![LapSample::default()] };
+        assert_eq!(self.own("POST", "/api/laps", Some(json!(lap))).await.0, 201);
+    }
+
+    async fn until(&self, what: &str, ok: impl Fn(&PaddockState) -> bool) -> PaddockState {
+        until(&self.core.paddock, what, ok).await
+    }
+
+    async fn sees(&self, names: &[&str]) -> Vec<Garage> {
+        sees(&self.core.paddock, names).await
+    }
+
+    /// The only garage it sees, once it can be visited.
+    async fn visited(&self, name: &str) -> (Garage, String) {
+        let s = self.until(&format!("{name} open"), |s| s.paddock.as_ref().is_some_and(|p| present(p) == [name] && p.garages.iter().any(|g| g.name == name && g.visit.is_some()))).await;
+        let g = s.paddock.unwrap().garages.into_iter().find(|g| g.name == name).unwrap();
+        let token = g.visit.clone().unwrap().token;
+        (g, token)
+    }
+
+    /// The live screen of a garage: what it says first.
+    async fn watch(&self, g: &Garage, origin: &str) -> (Socket, Value) {
+        let visit = g.visit.clone().unwrap();
+        let mut req = format!("{}/pc/garages/{}/ws/site", self.page().0.replacen("http", "ws", 1), g.id).into_client_request().unwrap();
+        req.headers_mut().insert("origin", origin.parse().unwrap());
+        let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        ws.send(Message::text(json!({ "t": "hello", "protocol_version": 1, "token": visit.token, "team_id": visit.team_id }).to_string())).await.unwrap();
+        let first = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        (ws, first)
+    }
+
+    async fn close(mut self) {
+        self.core.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_my_page_is_answered() {
+    let app = App::new().await;
+    let (at, token) = app.page();
+    let (status, s) = app.own("PUT", "/pc/paddock", Some(json!({ "me": "Max", "name": "Les potes" }))).await;
+    assert_eq!((status, &s["me"], &s["paddock"]["name"]), (200, &json!("Max"), &json!("Les potes")));
+    let code = s["paddock"]["code"].as_str().unwrap().to_string();
+    assert!(code.starts_with("PADDOCK-"));
+    let http = reqwest::Client::new();
+    for wrong in ["", "faux"] {
+        for verb in ["GET", "PUT", "DELETE"] {
+            let r = http.request(verb.parse().unwrap(), format!("{at}/pc/paddock")).bearer_auth(wrong).json(&json!({ "me": "Eve", "name": "Eve" })).send().await.unwrap();
+            assert_eq!(r.status().as_u16(), 401, "{verb}");
+            assert!(!r.text().await.unwrap().contains(&code[8..]));
+        }
+    }
+    let trap = http.get(format!("{at}/pc/paddock")).bearer_auth(&token).header("host", "piege.test").send().await.unwrap();
+    assert_eq!(trap.status().as_u16(), 421, "a page's own name pointed at this PC");
+    for file in ["config.json", "paddock.json"] {
+        assert!(!std::fs::read_to_string(app.dir.path().join(file)).unwrap_or_default().contains(&code[8..]), "{file}");
+    }
+    assert_eq!(app.own("GET", "/pc/paddock", None).await, (200, s));
+    let (status, e) = app.own("PUT", "/pc/paddock", Some(json!({ "me": "Max", "code": code }))).await;
+    assert!(status == 422 && e["error"].as_str().unwrap().contains("déjà"), "{e}");
+    let (status, s) = app.own("DELETE", "/pc/paddock", None).await;
+    assert_eq!((status, &s["paddock"]), (200, &Value::Null));
+    let (status, e) = app.own("PUT", "/pc/paddock", Some(json!({ "me": "Max", "code": "EQUIPE-abc" }))).await;
+    assert!(status == 422 && e["error"].as_str().unwrap().contains("équipe"), "{e}");
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_visit_reads_and_never_writes() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    max.drive(SEEN, "Max").await;
+    let (g, token) = lea.visited("Max").await;
+    let at = format!("/pc/garages/{}", g.id);
+    let (status, list) = lea.ask("GET", &format!("{at}/api/teams/seul/sessions"), &token, None).await;
+    assert_eq!((status, &list[0]["id"]), (200, &json!(SEEN)));
+    let lap = format!("{at}/api/sessions/{SEEN}/laps/1");
+    assert_eq!(lea.ask("GET", &lap, &token, None).await.1["driver_name"], "Max");
+    assert_eq!(lea.own("GET", &lap, None).await.0, 401, "my own token opens nothing there");
+    assert_eq!(lea.watch(&g, &lea.page().0).await.1["t"], "welcome");
+    assert_eq!(lea.watch(&g, "http://ailleurs.test").await.1["t"], "rejected");
+    for (verb, path) in [("POST", "api/laps"), ("PATCH", "api/teams/seul/garage"), ("DELETE", "api/teams/seul/members/x")] {
+        assert_eq!(lea.ask(verb, &format!("{at}/{path}"), &token, Some(json!({ "level": "open" }))).await.0, 405, "{verb}");
+    }
+    let (status, e) = lea.ask("GET", "/pc/garages/inconnu/api/me", &token, None).await;
+    assert!(status == 404 && e["error"].is_string(), "{e}");
+    max.close().await;
+    lea.close().await;
+}
+
+/// A PC in a team race, and in the Paddock.
+struct Mate {
+    race: Race,
+    paddock: Paddock,
+    _dir: tempfile::TempDir,
+}
+
+impl Mate {
+    /// Hosts, or enters the race and the Paddock of `by`.
+    async fn new(n: u8, name: &str, by: Option<&Mate>) -> Mate {
+        let dir = tempfile::tempdir().unwrap();
+        let config = RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: dir.path().join("equipe"), site_dir: dir.path().into(), extra: Default::default(), port: 0, rendezvous: false, to: by.map(|m| m.race.invite().addr), replace: false, log: LogSink::discard() };
+        let race = if by.is_some() { Race::join(config).await } else { Race::open(config).await }.unwrap();
+        let paddock = Paddock::new(dir.path(), Arc::new(MemoryStore::default()));
+        paddock.settle(race.house().await, None);
+        paddock.open(false, "", LogSink::discard()).await;
+        match by {
+            None => paddock.create(name, "Les potes").await,
+            Some(m) => paddock.join(name, m.paddock.invite().unwrap()).await,
+        }
+        .unwrap();
+        Mate { race, paddock, _dir: dir }
+    }
+
+    async fn send(&self, method: &str, path: &str, body: Value) -> u16 {
+        let token = self.race.pass().await.unwrap().token;
+        reqwest::Client::new().request(method.parse().unwrap(), format!("{}{path}", self.race.origin)).bearer_auth(token).json(&body).send().await.unwrap().status().as_u16()
+    }
+
+    async fn close(self) {
+        self.race.leave().await;
+        self.race.stop().await;
+        self.paddock.close().await;
+    }
+}
+
+/// Alone, among the friends of `by`.
+async fn visitor(name: &str, by: &Mate) -> App {
+    let app = App::new().await;
+    app.core.paddock.join(name, by.paddock.invite().unwrap()).await.unwrap();
+    app
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_garage_for_a_team() {
+    let max = Mate::new(1, "Max", None).await;
+    let lea = Mate::new(2, "Léa", Some(&max)).await;
+    let zoe = visitor("Zoé", &max).await;
+    let s = zoe.until("both PCs", |s| s.paddock.as_ref().is_some_and(|p| p.seen_by == 2 && present(p) == ["Équipe de Max"])).await.paddock.unwrap();
+    assert_eq!((s.garages.len(), s.garages[0].level), (1, GarageLevel::Closed));
+    assert_eq!(lea.send("PATCH", "/api/teams/equipe/garage", json!({ "level": "open" })).await, 403, "the leader's to change");
+    assert_eq!(max.send("PATCH", "/api/teams/equipe/garage", json!({ "level": "open" })).await, 200);
+    let (g, token) = zoe.visited("Équipe de Max").await;
+    assert_eq!(zoe.ask("GET", &format!("/pc/garages/{}/api/teams/equipe/sessions", g.id), &token, None).await.0, 200);
+    for mate in [&max, &lea] {
+        assert_eq!(sees(&mate.paddock, &["Zoé"]).await.len(), 1, "not their own");
+        let s = until(&mate.paddock, "its level", |s| s.paddock.as_ref().unwrap().mine.as_ref().is_some_and(|m| m.level == GarageLevel::Open)).await.paddock.unwrap();
+        assert_eq!((s.mine.unwrap().name.as_str(), s.seen_by), ("Équipe de Max", 1));
+    }
+    zoe.close().await;
+    lea.close().await;
+    max.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_visit_goes_on_when_the_host_stops() {
+    let max = Mate::new(1, "Max", None).await;
+    let lea = Mate::new(2, "Léa", Some(&max)).await;
+    let tom = Mate::new(3, "Tom", Some(&max)).await;
+    let zoe = visitor("Zoé", &max).await;
+    assert_eq!(max.send("PATCH", "/api/teams/equipe/garage", json!({ "level": "open" })).await, 200);
+    let lap = LapUpload { session_id: "equipe_RACE_1765500000".into(), lap: 1, driver_name: "Max".into(), lap_time: Some(91.2), invalidated: false, avg_speed_kmh: 180.0, samples: vec![LapSample::default()] };
+    assert_eq!(max.send("POST", "/api/laps", json!(lap)).await, 201);
+    zoe.until("the whole team", |s| s.paddock.as_ref().is_some_and(|p| p.seen_by == 3)).await;
+    let (g, token) = zoe.visited("Équipe de Max").await;
+    let lap = format!("/pc/garages/{}/api/sessions/equipe_RACE_1765500000/laps/1", g.id);
+    assert_eq!(zoe.ask("GET", &lap, &token, None).await.0, 200);
+    max.race.state().wait_for(|s| s.takeover == Some(Takeover::Ready)).await.unwrap();
+    max.close().await;
+    let since = Instant::now();
+    while zoe.ask("GET", &lap, &token, None).await.0 != 200 {
+        assert!(since.elapsed() < Duration::from_secs(30), "no visit any more");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(zoe.sees(&["Équipe de Max"]).await.len(), 1);
+    zoe.close().await;
+    lea.close().await;
+    tom.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_garage_whatever_the_space() {
+    let mut max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    let (alone, _) = lea.visited("Max").await;
+    let (mut screen, first) = lea.watch(&alone, &lea.page().0).await;
+    assert_eq!(first["t"], "welcome");
+    max.open_race("Max").await;
+    let closed = async { while let Some(Ok(m)) = screen.next().await { if m.is_close() { break } } };
+    tokio::time::timeout(Duration::from_secs(10), closed).await.expect("the visit is over");
+    let garages = lea.sees(&["Équipe de Max"]).await;
+    assert_eq!((garages.len(), garages[0].level, garages[0].id == alone.id), (1, GarageLevel::Closed, false));
+    max.core.leave_race(max.dir.path()).await.unwrap();
+    assert_eq!(lea.visited("Max").await.0.id, alone.id);
+    // Reading the race of before shows nobody anything.
+    max.core.read_copy(None, max.dir.path()).await.unwrap();
+    lea.until("Max closed", |s| s.paddock.as_ref().unwrap().garages[0].level == GarageLevel::Closed).await;
+    assert_eq!(max.own("GET", "/pc/paddock", None).await.0, 200, "from there too");
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn online_mode_leaves_the_links() {
+    let mut max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    lea.sees(&["Max"]).await;
+    let site = max.dir.path().to_path_buf();
+    max.core.set_mode(Mode::Online, &site).await.unwrap();
+    assert_eq!(max.core.paddock.state().paddock, None);
+    assert!(max.core.paddock.create("Max", "Un autre").await.is_err());
+    lea.until("Max away", |s| s.paddock.as_ref().is_some_and(|p| p.garages.iter().any(|g| g.name == "Max" && !g.here))).await;
+    max.core.set_mode(Mode::Solo, &site).await.unwrap();
+    assert_eq!(max.core.paddock.state().paddock.unwrap().name, "Les potes");
+    lea.sees(&["Max"]).await;
+    max.sees(&["Léa"]).await;
+    max.close().await;
     lea.close().await;
 }

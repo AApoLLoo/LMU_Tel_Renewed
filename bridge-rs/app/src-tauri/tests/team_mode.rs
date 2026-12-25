@@ -21,7 +21,7 @@ impl App {
     }
 
     fn at(dir: tempfile::TempDir, keys: Arc<MemoryStore>) -> App {
-        let (mut core, err) = Core::load(dir.path().into(), Arc::new(MemoryStore::default()), keys.clone());
+        let (mut core, err) = Core::load(dir.path().into(), Arc::new(MemoryStore::default()), keys.clone(), Arc::new(MemoryStore::default()));
         assert_eq!(err, None);
         core.rendezvous = false;
         App { core, keys, dir }

@@ -3,6 +3,7 @@
 //! server on this PC, whoever hosts.
 
 use crate::log::{Level, LogSink};
+use crate::paddock::House;
 use crate::peer::mesh::{self, Net, Refusal, Seen};
 use crate::peer::proxy::{self, Way};
 use crate::peer::{CONNECT_WAIT, DIRECT_WAIT, Invite, Kind, LinkState, NOT_DIRECT, RETRY, TICK, clean_name, http};
@@ -306,6 +307,13 @@ impl Race {
     /// The account of this PC. Another one after each new race.
     pub async fn pass(&self) -> Option<Pass> {
         self.inner.seat()?.pass().await
+    }
+
+    /// What the other teams of the Paddock see. `None` once the race is over.
+    pub async fn house(&self) -> Option<House> {
+        let over = self.inner.state.borrow().role == Role::Ended;
+        let seat = self.inner.seat().filter(|_| !over)?;
+        Some(House::team(self.inner.way.subscribe(), seat.visit().await?, seat.garage()))
     }
 
     /// When the first race of this PC's copy was opened.

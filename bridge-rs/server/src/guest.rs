@@ -281,7 +281,8 @@ pub(crate) async fn door(main: &AppState, user_id: i64, username: &str, team_id:
     let (since_ms, visit) = match since {
         Since::Always => (i64::MIN, None),
         Since::LastSession => {
-            let last = sqlx::query_scalar("SELECT COALESCE(max(started_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)) FROM sessions WHERE team_id = $1 AND track <> ''").bind(team_id).fetch_one(&main.db).await?;
+            // Whole seconds, like the names of the sessions.
+            let last = sqlx::query_scalar("SELECT COALESCE(max(started_at), unixepoch() * 1000) FROM sessions WHERE team_id = $1 AND track <> ''").bind(team_id).fetch_one(&main.db).await?;
             (last, Some(Visit::new(team_id, true)))
         }
     };

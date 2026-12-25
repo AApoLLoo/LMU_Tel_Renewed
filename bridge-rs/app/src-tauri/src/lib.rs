@@ -34,6 +34,7 @@ use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 const ACCOUNT_KEY: &str = "nmfs-bridge";
 const TEAM_KEY: &str = "nmfs-bridge-equipe";
+const PADDOCK_KEY: &str = "nmfs-bridge-paddock";
 
 /// The data folder, once what the app kept under its old name is taken over.
 fn data_dir() -> Result<PathBuf, String> {
@@ -82,7 +83,7 @@ pub fn run() {
         Ok(dir) => dir,
         Err(e) => return say(&format!("NMFS n'a pas pu reprendre les données de FBT Bridge, et ne démarre pas pour ne rien perdre.\n\nQuitte FBT Bridge (clic droit sur son icône près de l'heure, puis Quitter), puis relance NMFS.\n\n{e}")),
     };
-    let (core, config_error) = Core::load(dir, Arc::new(KeyringStore::new(ACCOUNT_KEY)), Arc::new(KeyringStore::new(TEAM_KEY)));
+    let (core, config_error) = Core::load(dir, Arc::new(KeyringStore::new(ACCOUNT_KEY)), Arc::new(KeyringStore::new(TEAM_KEY)), Arc::new(KeyringStore::new(PADDOCK_KEY)));
     tauri::Builder::default()
         // Must be first: a second launch only brings the running one forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))

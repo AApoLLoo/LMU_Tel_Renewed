@@ -8,12 +8,14 @@ use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
 use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::setups::{self, Offered};
+use crate::paddock::{House, Paddock};
 use crate::peer::{Invite, Kind, clean_name};
 use crate::share::{SetupFile, Share, ShareConfig, ShareState};
 use crate::solo;
 use crate::strategies;
 use crate::team::{self, Race, RaceConfig, Reading, Role, TeamLink};
 use crate::team_keys::{Joined, TeamKeys};
+use axum::Router;
 use nmfs_server::embedded::Embedded;
 use nmfs_server::guest::Since;
 use nmfs_server::race::Pass;
@@ -138,6 +140,8 @@ pub struct Core {
     here: Option<Here>,
     here_error: String,
     sharing: Option<Sharing>,
+    /// Not held by the lock of `Core`: entering it takes seconds.
+    pub paddock: Arc<Paddock>,
     pub log: LogSink,
     /// False in tests: no PC is looked for on the Internet.
     pub rendezvous: bool,
@@ -159,10 +163,11 @@ fn move_old_laps(laps: &Path) -> std::io::Result<()> {
 
 impl Core {
     /// `dir` is `%APPDATA%\NMFS`. The second value is a read error, for the logs.
-    pub fn load(dir: PathBuf, tokens: Arc<dyn TokenStore>, team_keys: Arc<dyn TokenStore>) -> (Core, Option<String>) {
+    pub fn load(dir: PathBuf, tokens: Arc<dyn TokenStore>, team_keys: Arc<dyn TokenStore>, paddock_keys: Arc<dyn TokenStore>) -> (Core, Option<String>) {
         let (config, err) = Config::load(&dir);
         let moved = move_old_laps(&dir.join("laps")).map_err(|e| format!("Tours en attente non repris : {e}"));
-        let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), sharing: None, log: LogSink::discard(), rendezvous: true };
+        let paddock = Arc::new(Paddock::new(&dir, paddock_keys));
+        let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), sharing: None, paddock, log: LogSink::discard(), rendezvous: true };
         (core, err.or(moved.err()))
     }
 
@@ -171,20 +176,49 @@ impl Core {
     pub async fn open_space(&mut self, site_dir: &Path) {
         self.close_space().await;
         let opened = match self.config.mode {
-            Mode::Online => return,
-            Mode::Solo => solo::start(&self.dir, site_dir).await.map(Here::Solo),
+            Mode::Online => return self.paddock.close().await,
+            Mode::Solo => solo::start(&self.dir, site_dir, self.extra()).await.map(Here::Solo),
             Mode::Team => self.back_in_race(site_dir).await,
         };
         match opened {
-            Ok(here) => self.here = Some(here),
+            Ok(here) => self.enter(here).await,
             Err(e) => self.here_error = e,
         }
+    }
+
+    /// Before the app quits.
+    pub async fn close(&mut self) {
+        let paddock = self.paddock.clone();
+        tokio::join!(self.close_space(), paddock.close());
+    }
+
+    /// What the app itself answers at this PC's address, whatever the space.
+    fn extra(&self) -> Router {
+        strategies::router(&self.dir).merge(self.paddock.router())
+    }
+
+    async fn enter(&mut self, here: Here) {
+        self.here = Some(here);
+        self.settle().await;
+        self.paddock.open(self.rendezvous, &self.config.share_name, self.log.clone()).await;
+    }
+
+    /// After each change of what answers here: the Paddock shows it, and answers the page signed in to it.
+    pub async fn settle(&self) {
+        let house = match &self.here {
+            Some(Here::Solo(server)) => server.door(Since::LastSession, Arc::default()).await.map(House::alone).inspect_err(|e| self.log.log(Level::Warn, format!("Paddock : ton garage reste fermé : {e:#}"))).ok(),
+            Some(Here::Race(race, _)) => race.house().await,
+            Some(Here::Reading(_)) | None => None,
+        };
+        self.paddock.settle(house, self.local().map(|l| l.1.into()));
     }
 
     /// In a race, another PC takes over; this one may come back.
     pub async fn close_space(&mut self) {
         self.stop_share().await;
-        match self.here.take() {
+        let here = self.here.take();
+        self.settle().await;
+        match here {
             None => {}
             Some(Here::Solo(server)) => server.stop().await,
             Some(Here::Race(race, _)) => {
@@ -239,7 +273,7 @@ impl Core {
             name: name.into(),
             dir: self.team_dir(),
             site_dir: site_dir.into(),
-            extra: strategies::router(&self.dir),
+            extra: self.extra(),
             port: team::PORT,
             rendezvous: self.rendezvous,
             to: invite.filter(|i| !own(i)).map(|i| i.addr),
@@ -271,7 +305,7 @@ impl Core {
         }
         let here = Self::in_race(race).await?;
         self.close_space().await;
-        self.here = Some(here);
+        self.enter(here).await;
         Ok(())
     }
 
@@ -309,7 +343,7 @@ impl Core {
         };
         match opened.await {
             Ok(here) => {
-                self.here = Some(here);
+                self.enter(here).await;
                 Ok(())
             }
             Err(e) => {
@@ -387,9 +421,9 @@ impl Core {
         };
         let pc = team::pc_id(&TeamKeys::load(&*self.team_keys)?.key);
         self.close_space().await;
-        match Reading::open(&file, &pc, site_dir, strategies::router(&self.dir), team::PORT).await {
+        match Reading::open(&file, &pc, site_dir, self.extra(), team::PORT).await {
             Ok(copy) => {
-                self.here = Some(Here::Reading(copy));
+                self.enter(Here::Reading(copy)).await;
                 Ok(())
             }
             Err(e) => {
@@ -423,17 +457,20 @@ impl Core {
 
     /// The race goes on in a new one, where this PC has another account. True when it is now in use.
     pub async fn follow_account(&mut self) -> bool {
-        let Some(Here::Race(race, used)) = &mut self.here else { return false };
+        let Some(Here::Race(race, used)) = &self.here else { return false };
         if race.id().is_none_or(|id| id == used.race) {
             return false;
         }
-        match Account::of(race).await {
-            Some(new) => {
-                *used = new;
-                true
-            }
-            None => false,
-        }
+        self.renew().await
+    }
+
+    /// Takes the account that the race gives now. False when it has none.
+    async fn renew(&mut self) -> bool {
+        let Some(Here::Race(race, used)) = &mut self.here else { return false };
+        let Some(new) = Account::of(race).await else { return false };
+        *used = new;
+        self.settle().await;
+        true
     }
 
     /// What a new share needs. It starts without this lock: linking takes seconds.
@@ -524,14 +561,8 @@ impl Core {
 
     /// The server refused the token. True when the race has given a newer one, now in use.
     pub async fn token_refused(&mut self) -> bool {
-        if let Some(Here::Race(race, used)) = &mut self.here {
-            return match Account::of(race).await {
-                Some(new) => {
-                    *used = new;
-                    true
-                }
-                None => false,
-            };
+        if let Some(Here::Race(..)) = self.here {
+            return self.renew().await;
         }
         match self.config.mode {
             Mode::Online => self.logout(),
@@ -713,7 +744,7 @@ pub fn site_dir(app: &AppHandle) -> PathBuf {
 pub async fn quit(app: AppHandle) {
     stop_engine(&app);
     let state = app.state::<AppState>();
-    let close = async { state.core.lock().await.close_space().await };
+    let close = async { state.core.lock().await.close().await };
     // A server that does not answer must not keep the app open.
     let _ = tokio::time::timeout(std::time::Duration::from_secs(6), close).await;
     app.exit(0);
@@ -839,7 +870,9 @@ pub fn follow_race(app: &AppHandle, core: &Core) {
             if core.team_link().is_none_or(|l| !l.same_channel(&link)) {
                 return;
             }
-            if core.follow_account().await || over {
+            let moved = core.follow_account().await;
+            if moved || over {
+                core.settle().await;
                 restart_engine(&app, &core);
                 open_site(&app, &core);
             }

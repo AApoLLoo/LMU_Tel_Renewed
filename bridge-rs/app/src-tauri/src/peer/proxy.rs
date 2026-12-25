@@ -45,7 +45,7 @@ fn unreachable() -> Response {
 }
 
 /// A request of my own page, at `origin`, becomes one for the inside of a link.
-fn inside(req: &mut Request, origin: &HeaderValue) {
+pub(crate) fn inside(req: &mut Request, origin: &HeaderValue) {
     let headers = req.headers_mut();
     headers.insert(header::HOST, HeaderValue::from_static(HOST));
     // Another page's origin goes through as it is, and is refused at the other end.
@@ -62,7 +62,7 @@ async fn forward(link: &Link, origin: &HeaderValue, mut req: Request) -> Respons
     http::send(&conn, req).await.map_or_else(|_| unreachable(), as_data)
 }
 
-fn as_data(mut res: Response) -> Response {
+pub(crate) fn as_data(mut res: Response) -> Response {
     if res.status() != StatusCode::SWITCHING_PROTOCOLS {
         // Nothing the other PC sends is ever run as a page.
         res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
