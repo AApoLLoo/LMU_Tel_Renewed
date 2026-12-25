@@ -1,5 +1,5 @@
-//! Who this PC is in the team races, and how to enter the last one. All of it is secret: it stays
-//! in Windows Credential Manager.
+//! Who this PC is in the team races or in the Paddock, and how to go back. All of it is secret: it
+//! stays in Windows Credential Manager.
 
 use crate::auth_store::TokenStore;
 use crate::team::new_secret;
@@ -38,7 +38,7 @@ impl TeamKeys {
     }
 
     pub fn save(&self, store: &dyn TokenStore) -> Result<(), String> {
-        store.set(&serde_json::to_string(self).expect("keys serialize")).map_err(|e| format!("Impossible de garder les clés de l'équipe : {e}"))
+        store.set(&serde_json::to_string(self).expect("keys serialize")).map_err(|e| format!("Impossible de garder les clés de liaison sur ce PC : {e}"))
     }
 }
 

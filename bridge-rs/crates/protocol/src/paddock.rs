@@ -44,3 +44,56 @@ pub struct GarageCard {
     /// `None` when closed, or when nobody drives.
     pub live: Option<GarageLive>,
 }
+
+/// What opens another garage, through this PC.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct GarageVisit {
+    pub token: String,
+    pub team_id: String,
+}
+
+/// Another garage of the Paddock.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Garage {
+    pub id: String,
+    pub name: String,
+    /// One of its PCs answers.
+    pub here: bool,
+    /// Away because the two connections do not let each other through.
+    pub no_direct: bool,
+    #[ts(type = "number")]
+    pub seen_ms: i64,
+    pub level: GarageLevel,
+    pub live: Option<GarageLive>,
+    /// `None` when there is nothing to visit.
+    pub visit: Option<GarageVisit>,
+}
+
+/// The garage of this PC, as the others see it.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct MyGarage {
+    pub team_id: String,
+    pub name: String,
+    pub level: GarageLevel,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct PaddockInfo {
+    pub name: String,
+    /// To send to other teams. Empty until the rendezvous answers.
+    pub code: String,
+    /// PCs of other garages that are here now.
+    pub seen_by: u32,
+    pub mine: Option<MyGarage>,
+    /// Those who drive, those who are here, then the others.
+    pub garages: Vec<Garage>,
+}
+
+/// `GET /pc/paddock`, answered by the app itself.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct PaddockState {
+    /// The driver's name.
+    pub me: String,
+    pub paddock: Option<PaddockInfo>,
+    pub problem: Option<String>,
+}

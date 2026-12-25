@@ -33,4 +33,5 @@ pub fn export_all(dir: &std::path::Path) {
     SiteEvent::export_all_to(dir).expect("export SiteEvent");
     Training::export_all_to(dir).expect("export Training");
     PracticeTest::export_all_to(dir).expect("export PracticeTest");
+    PaddockState::export_all_to(dir).expect("export PaddockState");
 }

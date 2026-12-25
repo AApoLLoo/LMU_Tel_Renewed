@@ -10,6 +10,7 @@ pub mod lap_queue;
 pub mod link;
 pub mod log;
 pub mod old_name;
+pub mod paddock;
 pub mod peer;
 pub mod race;
 pub mod rates;

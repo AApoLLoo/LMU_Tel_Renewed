@@ -158,7 +158,7 @@ pub struct RaceConfig {
 
 pub fn new_secret<const N: usize>() -> Result<[u8; N], String> {
     let mut secret = [0; N];
-    getrandom::fill(&mut secret).map_err(|e| format!("Course en équipe impossible : {e}"))?;
+    getrandom::fill(&mut secret).map_err(|e| format!("Liaison impossible : {e}"))?;
     Ok(secret)
 }
 

@@ -397,6 +397,13 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
         }
     }
 
+    /// It left: it is neither linked nor called any more.
+    pub fn dismiss(&self, id: EndpointId) {
+        if let Some(p) = self.peers.lock().unwrap().remove(&id) {
+            p.lines.iter().for_each(|l| close(&l.conn, 0));
+        }
+    }
+
     /// Says nothing more: the others see a PC that died.
     pub fn cut(&self) {
         self.tasks.lock().unwrap().abort_all();
