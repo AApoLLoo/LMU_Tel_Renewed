@@ -95,6 +95,19 @@ PROXY_MODE="cloudflare-proxy"
 Dans les deux cas, `SITE_ORIGIN` est l'adresse du site, et le site appelle le serveur par le nom
 public choisi.
 
+## Reprendre les données d'un serveur PostgreSQL
+
+Les versions d'avant SQLite gardaient tout dans PostgreSQL. La dernière à savoir le lire est celle du
+commit `e284a6d` : `fbt-server export export.jsonl` écrit toutes les données dans un fichier, sans rien
+modifier. Avec la version actuelle et une base neuve, serveur arrêté :
+
+```sh
+fbt-server import export.jsonl
+```
+
+Tout est repris, ou rien : un fichier incomplet ou une base déjà remplie donnent une erreur. Le fichier
+contient les empreintes des mots de passe : l'effacer ensuite.
+
 ## Premier administrateur
 
 Créer son compte depuis le site, puis sur le VPS :

@@ -9,6 +9,7 @@ pub mod db;
 pub mod embedded;
 pub mod error;
 pub mod hub;
+pub mod import;
 pub mod retention;
 pub mod http;
 pub mod session_id;

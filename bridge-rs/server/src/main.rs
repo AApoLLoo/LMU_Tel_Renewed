@@ -12,6 +12,8 @@ struct Cli {
 enum Command {
     /// Lance le serveur (par défaut).
     Serve,
+    /// Remplit une base vide avec l'export d'un serveur PostgreSQL.
+    Import { fichier: std::path::PathBuf },
     /// Administration des comptes.
     Admin {
         #[command(subcommand)]
@@ -39,6 +41,12 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let action = match cli.command {
         None | Some(Command::Serve) => return fbt_server::serve(config).await,
+        Some(Command::Import { fichier }) => {
+            let db = fbt_server::db::connect(&config.db_path).await?;
+            let rows = fbt_server::import::import(&db, &fichier).await?;
+            println!("{rows} lignes reprises");
+            return Ok(());
+        }
         Some(Command::Admin { action }) => action,
     };
     let db = fbt_server::db::connect(&config.db_path).await?;
