@@ -7,7 +7,7 @@ import App from "./App";
 const online: BootState = {
   logged_in: true,
   team: ["fbt", "FBT 24h"],
-  config: { mode: "online", team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max" },
+  config: { mode: "online", team_id: "fbt", team_label: "FBT 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max" },
   solo: { kind: "off" },
   version: "0.1.0",
 };
@@ -158,4 +158,29 @@ it("shows_why_an_update_cannot_install_from_the_bar", async () => {
   expect(await screen.findByText("Mise à jour impossible pendant que tu roules")).toBeTruthy();
   expect(invokeMock).toHaveBeenCalledWith("install_update");
   expect(lastPanel()).toEqual({ open: true });
+});
+
+it("share_tab_is_for_the_solo_mode", async () => {
+  boot = solo;
+  const peers = [{ id: "p1", name: "Léa", link: "direct", rtt_ms: 5, setups: [] }];
+  const info = { state: { code: "NMFS-a", peers }, show_setup: false, offered: [], my_setups: [], viewing: "p1" };
+  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_share" ? info : null));
+  render(<App />);
+  expect(await screen.findByText("Session de Léa")).toBeTruthy();
+  await click("Revenir à moi");
+  expect(invokeMock).toHaveBeenCalledWith("share_view", { friend: null });
+  await act(async () => emit("share", { code: "NMFS-a", peers: [] }));
+  expect(screen.queryByText("Session de Léa")).toBeNull();
+  await click("Bridge");
+  await click("Partage");
+  expect(screen.getByLabelText("Code du partage")).toBeTruthy();
+  await act(async () => emit("share", null));
+  expect(screen.getByRole("button", { name: "Partager ma session" })).toBeTruthy();
+});
+
+it("no_share_tab_online", async () => {
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await click("Bridge");
+  expect(screen.queryByRole("button", { name: "Partage" })).toBeNull();
 });

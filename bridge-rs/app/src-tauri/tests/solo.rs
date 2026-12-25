@@ -4,6 +4,7 @@ use fbt_bridge_lib::auth_store::{MemoryStore, TokenStore};
 use fbt_bridge_lib::commands::{Core, SoloState, check_mode_change};
 use fbt_bridge_lib::config::Mode;
 use fbt_bridge_lib::engine::UiState;
+use fbt_bridge_lib::share::{Share, ShareConfig};
 use protocol::DriverState;
 use std::path::Path;
 use std::sync::Arc;
@@ -143,5 +144,38 @@ async fn broken_database_is_reported_then_retried() {
     assert!(!db.exists());
     core.open_space(dir.path()).await;
     assert_eq!(core.boot_state().solo, SoloState::Ready);
+    core.close_space().await;
+}
+
+/// Sharing belongs to the solo space: it needs its server, and ends with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn sharing_lives_and_ends_with_the_solo_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut core, _) = load(dir.path());
+    let begin = async |core: &Core, name: &str| core.share_config(name, dir.path(), fbt_bridge_lib::log::LogSink::discard()).await;
+    assert!(begin(&core, "Max").await.is_err(), "no server yet");
+    core.open_space(dir.path()).await;
+    assert!(core.share_info().state.is_none());
+
+    let (config, options) = begin(&core, "Max").await.unwrap();
+    let share = Share::start(ShareConfig { rendezvous: false, ..config }).await.unwrap();
+    core.install_share(share, options, "Max").await.unwrap();
+    assert_eq!(load(dir.path()).0.boot_state().config.share_name, "Max", "kept for the next time");
+    let info = core.share_info();
+    assert!(info.state.unwrap().code.starts_with("NMFS-"));
+    assert!(!info.show_setup && info.offered.is_empty(), "nothing about the setup goes out by itself");
+    core.share_options(true, vec!["Monza/a.svm".into()]).unwrap();
+    assert_eq!((core.share_info().show_setup, core.share_info().offered), (true, vec!["Monza/a.svm".to_string()]));
+
+    let (config, options) = begin(&core, "Max").await.unwrap();
+    let second = Share::start(ShareConfig { rendezvous: false, ..config }).await.unwrap();
+    assert!(core.install_share(second, options, "Max").await.is_err(), "one at a time");
+
+    assert!(core.view_friend(Some("inconnu".into())).is_err());
+    assert!(core.site_session().unwrap().0.path().ends_with("/equipe/seul"));
+
+    core.set_mode(Mode::Online, dir.path()).await.unwrap();
+    assert!(core.share_info().state.is_none());
+    assert!(begin(&core, "Max").await.is_err(), "the online mode has its own team");
     core.close_space().await;
 }

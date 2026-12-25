@@ -31,6 +31,8 @@ pub struct Config {
     pub server_url: String,
     /// The team site, shown beside the bridge.
     pub site_url: String,
+    /// The name friends see in a shared session.
+    pub share_name: String,
 }
 
 impl Default for Config {
@@ -44,6 +46,7 @@ impl Default for Config {
             debug: false,
             server_url: DEFAULT_SERVER_URL.into(),
             site_url: DEFAULT_SITE_URL.into(),
+            share_name: String::new(),
         }
     }
 }

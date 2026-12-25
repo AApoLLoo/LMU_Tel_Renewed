@@ -13,6 +13,7 @@ pub mod race;
 pub mod rates;
 pub mod recorder;
 pub mod share;
+pub mod setups;
 pub mod shell;
 pub mod solo;
 pub mod track;
@@ -55,7 +56,13 @@ pub fn run() {
             commands::set_mode,
             commands::retry_solo,
             commands::set_panel,
-            commands::reload_site
+            commands::reload_site,
+            commands::share_start,
+            commands::share_stop,
+            commands::get_share,
+            commands::share_options,
+            commands::share_view,
+            commands::share_save_setup
         ])
         .setup(move |app| {
             shell::build_window(app)?;

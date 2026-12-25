@@ -162,3 +162,20 @@ test('a_new_lap_keeps_the_view_and_a_failed_change_says_so', async () => {
   fireEvent.change(select, { target: { value: b } })
   expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeTruthy()
 })
+
+test('on_a_friends_screen_my_own_sessions_are_marked', async () => {
+  const samples = demoTraces(createLiveStore())
+  const session = { kind: 'race', track: 'Demo Circuit', started_at_ms: 0, laps: 1 }
+  const lap = { lap: 1, driver_name: 'x', lap_time: 100, invalidated: false, avg_speed_kmh: 190, sample_count: 1, has_samples: true }
+  setup({
+    ...samples,
+    sessions: () => Promise.resolve([{ ...session, id: 'seul_RACE_1' }, { ...session, id: 'moi~seul_RACE_1', mine: true }]),
+    laps: (id) => Promise.resolve([{ ...lap, driver_name: id.startsWith('moi~') ? 'Moi' : 'Léa' }]),
+  }, false)
+  const pick = (await screen.findByLabelText('Séance de référence')) as HTMLSelectElement
+  const label = (id: string) => [...pick.options].find((o) => o.value === id)!.textContent!
+  expect(label('moi~seul_RACE_1')).toMatch(/^Moi · /)
+  expect(label('seul_RACE_1')).not.toMatch(/Moi/)
+  fireEvent.change(pick, { target: { value: 'moi~seul_RACE_1' } })
+  await waitFor(() => expect((screen.getByLabelText('Tour de référence') as HTMLSelectElement).textContent).toContain('Moi'))
+})

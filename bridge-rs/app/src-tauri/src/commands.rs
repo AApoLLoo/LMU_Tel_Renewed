@@ -7,8 +7,11 @@ use crate::config::{Config, DEFAULT_SITE_URL, Mode};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
 use crate::shell::{apply_layout, open_site, site_start};
+use crate::setups::{self, Offered};
+use crate::share::{Invite, SetupFile, Share, ShareConfig, ShareState};
 use crate::solo;
 use fbt_server::embedded::Embedded;
+use fbt_server::guest::Since;
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
 use serde::Serialize;
@@ -38,6 +41,34 @@ pub struct BootState {
     pub version: String,
 }
 
+/// The share as the bridge's page shows it.
+#[derive(Serialize, TS, Debug, Clone, PartialEq)]
+pub struct ShareInfo {
+    /// `None` while nothing is shared.
+    pub state: Option<ShareState>,
+    pub show_setup: bool,
+    /// Setup files offered to the friends.
+    pub offered: Vec<String>,
+    /// My setup files; `None` when the game is not found on this PC.
+    pub my_setups: Option<Vec<SetupFile>>,
+    /// The friend whose dashboard is open.
+    pub viewing: Option<String>,
+}
+
+/// What friends may see beyond the telemetry; changes at once.
+#[derive(Clone, Default)]
+pub struct ShareOptions {
+    show_setup: Arc<AtomicBool>,
+    offered: Offered,
+}
+
+struct Sharing {
+    share: Share,
+    options: ShareOptions,
+    viewing: Option<String>,
+}
+
+const NOT_SHARING: &str = "Aucun partage en cours";
 const EXPIRED: &str = "Session expirée, reconnecte-toi";
 
 fn readable(e: ApiError) -> String {
@@ -63,6 +94,7 @@ pub struct Core {
     config: Config,
     solo: Option<Embedded>,
     solo_error: String,
+    sharing: Option<Sharing>,
 }
 
 /// Laps queued before the modes existed were meant for the server of the settings, now the online one.
@@ -84,7 +116,7 @@ impl Core {
     pub fn load(dir: PathBuf, tokens: Arc<dyn TokenStore>) -> (Core, Option<String>) {
         let (config, err) = Config::load(&dir);
         let moved = move_old_laps(&dir.join("laps")).map_err(|e| format!("Tours en attente non repris : {e}"));
-        (Core { dir, tokens, config, solo: None, solo_error: "Démarrage en cours".into() }, err.or(moved.err()))
+        (Core { dir, tokens, config, solo: None, solo_error: "Démarrage en cours".into(), sharing: None }, err.or(moved.err()))
     }
 
     /// Starts this PC's own server in solo mode; only stops it in online mode. A failure is
@@ -100,9 +132,81 @@ impl Core {
     }
 
     pub async fn close_space(&mut self) {
+        self.stop_share().await;
         if let Some(server) = self.solo.take() {
             server.stop().await;
         }
+    }
+
+    /// What a new share needs. It starts without this lock: linking takes seconds.
+    pub async fn share_config(&self, name: &str, site_dir: &Path, log: LogSink) -> Result<(ShareConfig, ShareOptions), String> {
+        let server = self.solo.as_ref().ok_or("Le partage direct marche en mode Seul")?;
+        let options = ShareOptions::default();
+        let door = |since, show| async move { server.door(since, show).await.map_err(|e| format!("Partage impossible : {e}")) };
+        let config = ShareConfig {
+            name: name.into(),
+            friends: door(Since::LastSession, options.show_setup.clone()).await?,
+            mine: door(Since::Always, Arc::default()).await?,
+            files: setups::router(setups::game_dir().unwrap_or_default(), options.offered.clone()),
+            site_dir: site_dir.into(),
+            rendezvous: true,
+            log,
+        };
+        Ok((config, options))
+    }
+
+    pub async fn install_share(&mut self, share: Share, options: ShareOptions, name: &str) -> Result<(), String> {
+        if self.sharing.is_some() || self.solo.is_none() {
+            share.stop().await;
+            return Err("Un partage est déjà ouvert, ou le mode a changé".into());
+        }
+        self.sharing = Some(Sharing { share, options, viewing: None });
+        self.config.share_name = name.trim().into();
+        self.save()
+    }
+
+    pub async fn stop_share(&mut self) {
+        if let Some(s) = self.sharing.take() {
+            s.share.stop().await;
+        }
+    }
+
+    pub fn share_info(&self) -> ShareInfo {
+        let s = self.sharing.as_ref();
+        ShareInfo {
+            state: s.map(|s| s.share.state().borrow().clone()),
+            show_setup: s.is_some_and(|s| s.options.show_setup.load(Ordering::Relaxed)),
+            offered: s.map(|s| s.options.offered.lock().unwrap().iter().cloned().collect()).unwrap_or_default(),
+            my_setups: setups::game_dir().map(|d| setups::list(&d)),
+            viewing: s.and_then(|s| s.viewing.clone()),
+        }
+    }
+
+    pub fn share_options(&mut self, show_setup: bool, offered: Vec<String>) -> Result<(), String> {
+        let s = self.sharing.as_ref().ok_or(NOT_SHARING)?;
+        s.options.show_setup.store(show_setup, Ordering::Relaxed);
+        *s.options.offered.lock().unwrap() = offered.into_iter().collect();
+        Ok(())
+    }
+
+    /// Opens a friend's dashboard, or mine again with `None`.
+    pub fn view_friend(&mut self, id: Option<String>) -> Result<(), String> {
+        let s = self.sharing.as_mut().ok_or(NOT_SHARING)?;
+        if id.as_ref().is_some_and(|id| s.share.view(id).is_none()) {
+            return Err("Ce pilote n'est plus dans le partage".into());
+        }
+        s.viewing = id;
+        Ok(())
+    }
+
+    /// The friend being watched left: back to my own dashboard. True when it was the case.
+    fn leave_lost_view(&mut self) -> bool {
+        let Some(s) = self.sharing.as_mut() else { return false };
+        let lost = s.viewing.as_ref().is_some_and(|id| s.share.view(id).is_none());
+        if lost {
+            s.viewing = None;
+        }
+        lost
     }
 
     pub async fn set_mode(&mut self, mode: Mode, site_dir: &Path) -> Result<(), String> {
@@ -194,6 +298,9 @@ impl Core {
     /// The page the site opens on, and the token that signs it in. `None` when this PC's own
     /// server, which serves it, is not running.
     pub fn site_session(&self) -> Option<(Url, Option<String>)> {
+        if let Some(v) = self.sharing.as_ref().and_then(|s| s.share.view(s.viewing.as_ref()?)) {
+            return Some((site_start(&Url::parse(&v.origin).ok()?, true, Some(&v.team_id)), Some(v.token)));
+        }
         let token = self.token();
         let (address, team) = match self.config.mode {
             Mode::Online => (&self.config.site_url, self.config.team_id.as_deref()),
@@ -233,6 +340,7 @@ pub fn export_ui_bindings(dir: &Path) {
     BootState::export_all_to(dir).expect("export BootState");
     Lineup::export_all_to(dir).expect("export Lineup");
     LogLine::export_all_to(dir).expect("export LogLine");
+    ShareInfo::export_all_to(dir).expect("export ShareInfo");
 }
 
 // ---- Tauri glue ----
@@ -359,6 +467,76 @@ pub async fn retry_solo(app: AppHandle, state: State<'_, AppState>) -> Result<()
     restart_engine(&app, &core);
     open_site(&app, &core);
     Ok(())
+}
+
+/// Opens a share, or joins the one of `code`.
+#[tauri::command]
+pub async fn share_start(app: AppHandle, state: State<'_, AppState>, name: String, code: Option<String>) -> Result<(), String> {
+    let invite = code.map(|c| Invite::decode(&c)).transpose()?;
+    let (config, options) = state.core.lock().await.share_config(&name, &site_dir(&app), app_log(&app)).await?;
+    let share = Share::start(config).await?;
+    if let Some(invite) = invite
+        && let Err(e) = share.join(invite).await
+    {
+        share.stop().await;
+        return Err(e);
+    }
+    let mut changes = share.state();
+    state.core.lock().await.install_share(share, options, &name).await?;
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Ends with the share.
+        while changes.changed().await.is_ok() {
+            let now = changes.borrow_and_update().clone();
+            let state = app2.state::<AppState>();
+            let mut core = state.core.lock().await;
+            if core.leave_lost_view() {
+                open_site(&app2, &core);
+            }
+            drop(core);
+            let _ = app2.emit("share", Some(now));
+        }
+        let _ = app2.emit("share", None::<ShareState>);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn share_stop(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let mut core = state.core.lock().await;
+    let away = core.share_info().viewing.is_some();
+    core.stop_share().await;
+    if away {
+        open_site(&app, &core);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_share(state: State<'_, AppState>) -> Result<ShareInfo, String> {
+    Ok(state.core.lock().await.share_info())
+}
+
+#[tauri::command]
+pub async fn share_options(state: State<'_, AppState>, show_setup: bool, offered: Vec<String>) -> Result<(), String> {
+    state.core.lock().await.share_options(show_setup, offered)
+}
+
+#[tauri::command]
+pub async fn share_view(app: AppHandle, state: State<'_, AppState>, friend: Option<String>) -> Result<(), String> {
+    let mut core = state.core.lock().await;
+    core.view_friend(friend)?;
+    open_site(&app, &core);
+    Ok(())
+}
+
+/// Saves a friend's setup in the game, always as a new file; returns its name there.
+#[tauri::command]
+pub async fn share_save_setup(state: State<'_, AppState>, friend: String, id: String) -> Result<String, String> {
+    let core = state.core.lock().await;
+    let (from, file, bytes) = core.sharing.as_ref().ok_or(NOT_SHARING)?.share.setup(&friend, &id).await?;
+    let dir = setups::game_dir().ok_or("Le Mans Ultimate est introuvable sur ce PC")?;
+    setups::save_new(&dir, &from, &file, &bytes)
 }
 
 #[tauri::command]

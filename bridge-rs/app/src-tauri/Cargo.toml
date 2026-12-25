@@ -35,6 +35,8 @@ hyper-util = { version = "0.1", features = ["tokio", "service"] }
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
 data-encoding = "2"
+# Where Steam, then the game, are installed.
+winreg = "0.56"
 getrandom = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 

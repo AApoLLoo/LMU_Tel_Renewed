@@ -7,7 +7,7 @@ import Settings from "./Settings";
 const boot: BootState = {
   logged_in: true,
   team: ["fbt", "FBT #24"],
-  config: { mode: "online", team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s" },
+  config: { mode: "online", team_id: "fbt", team_label: "FBT #24", username: "Max", record_laps: true, debug: false, server_url: "https://a", site_url: "https://s", share_name: "" },
   solo: { kind: "off" },
   version: "0.4.2",
 };

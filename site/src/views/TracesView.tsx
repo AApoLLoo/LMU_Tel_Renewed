@@ -33,7 +33,7 @@ function LapPicker({ what, sessions, track, current, live, laps, value, onSessio
       <select aria-label={what === 'comparé' ? 'Séance du tour' : 'Séance de référence'} className={field} value={value?.session ?? current ?? ''} onChange={(e) => onSession(e.target.value)}>
         {sorted.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.id === live ? 'Séance en cours' : `${KIND[s.kind] ?? s.kind} · ${s.track} · ${new Date(s.started_at_ms).toLocaleDateString('fr-FR')}`}
+            {s.id === live ? 'Séance en cours' : `${s.mine ? 'Moi · ' : ''}${KIND[s.kind] ?? s.kind} · ${s.track} · ${new Date(s.started_at_ms).toLocaleDateString('fr-FR')}`}
           </option>
         ))}
       </select>

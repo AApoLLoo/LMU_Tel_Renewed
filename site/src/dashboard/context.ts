@@ -5,7 +5,7 @@ import type { LapUpload, TeamRole } from '../protocol'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
 
-export interface TraceSession { id: string; kind: string; track: string; started_at_ms: number; laps: number }
+export interface TraceSession { id: string; kind: string; track: string; started_at_ms: number; laps: number; /** On a friend's screen: one of my own sessions. */ mine?: boolean }
 
 /** Where recorded lap traces come from: the server, or the demo's. */
 export interface TraceSource {

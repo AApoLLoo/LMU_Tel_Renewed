@@ -12,4 +12,8 @@ username: string | null, record_laps: boolean, debug: boolean, server_url: strin
 /**
  * The team site, shown beside the bridge.
  */
-site_url: string, };
+site_url: string, 
+/**
+ * The name friends see in a shared session.
+ */
+share_name: string, };

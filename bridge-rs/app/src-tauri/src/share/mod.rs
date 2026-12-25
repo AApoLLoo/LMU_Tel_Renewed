@@ -285,7 +285,7 @@ impl Share {
             (conn, p.card.clone(), file)
         };
         let path = format!("/partage/setup?id={}", url_encode(id));
-        let bytes = http::get(&conn, &path, &card.token, SETUP_LIMIT).await.map_err(|_| gone())?;
+        let bytes = tokio::time::timeout(CONNECT_WAIT, http::get(&conn, &path, &card.token, SETUP_LIMIT)).await.map_err(|_| "Ce pilote ne répond pas")?.map_err(|_| gone())?;
         Ok((card.name, file, bytes.to_vec()))
     }
 
