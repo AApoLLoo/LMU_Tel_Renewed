@@ -1,5 +1,6 @@
 //! HTTP errors: a status and a French message as `{"error": "..."}`.
 
+use crate::store::StoreError;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -25,6 +26,9 @@ pub enum ApiError {
     Gone(String),
     #[error("Trop de tentatives, réessaie dans une minute")]
     TooManyRequests,
+    /// The race has no host for the moment.
+    #[error("{}", StoreError::Unavailable)]
+    Unavailable,
     #[error("Erreur interne du serveur")]
     Internal(#[source] anyhow::Error),
 }
@@ -40,6 +44,7 @@ impl ApiError {
             ApiError::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Gone(_) => StatusCode::GONE,
             ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -48,6 +53,15 @@ impl ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(e: sqlx::Error) -> Self {
         ApiError::Internal(e.into())
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(e: StoreError) -> Self {
+        match e {
+            StoreError::Unavailable => ApiError::Unavailable,
+            StoreError::Db(e) => e.into(),
+        }
     }
 }
 

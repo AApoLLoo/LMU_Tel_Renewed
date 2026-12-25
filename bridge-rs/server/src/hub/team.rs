@@ -5,10 +5,11 @@ use super::field_history::{FieldEvent, FieldTracker};
 use super::state::{Change, RaceState};
 use crate::session_id::{kind_str, parse_kind};
 use protocol::*;
-use sqlx::{SqlitePool, Row};
+use crate::store::{Stmt, Store, StoreError, now_ms as now};
+use sqlx::{Row, SqlitePool};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub type ConnId = u64;
@@ -61,7 +62,7 @@ enum TeamCmd {
 }
 
 struct Inner {
-    db: SqlitePool,
+    store: Store,
     timings: Timings,
     teams: Mutex<HashMap<String, mpsc::Sender<TeamCmd>>>,
 }
@@ -73,12 +74,12 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn new(db: SqlitePool) -> Self {
-        Self::with_timings(db, Timings::default())
+    pub fn new(store: Store) -> Self {
+        Self::with_timings(store, Timings::default())
     }
 
-    pub fn with_timings(db: SqlitePool, timings: Timings) -> Self {
-        Self { inner: Arc::new(Inner { db, timings, teams: Mutex::default() }) }
+    pub fn with_timings(store: Store, timings: Timings) -> Self {
+        Self { inner: Arc::new(Inner { store, timings, teams: Mutex::default() }) }
     }
 
     pub fn team(&self, team_id: &str) -> TeamHandle {
@@ -88,7 +89,7 @@ impl Hub {
             _ => {
                 let (tx, rx) = mpsc::channel(256);
                 teams.insert(team_id.to_owned(), tx.clone());
-                let task = TeamTask::new(team_id, self.inner.db.clone(), self.inner.timings, Arc::downgrade(&self.inner));
+                let task = TeamTask::new(team_id, self.inner.store.clone(), self.inner.timings, Arc::downgrade(&self.inner));
                 tokio::spawn(task.run(rx, tx.downgrade()));
                 tx
             }
@@ -181,10 +182,8 @@ fn empty_snapshot() -> Snapshot {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    now() as u64
 }
-
-
 
 struct BridgeConn {
     user: String,
@@ -199,7 +198,9 @@ struct SiteConn {
 
 struct TeamTask {
     team_id: String,
-    db: SqlitePool,
+    store: Store,
+    /// This PC no longer hosts the race: what it holds in memory may be ahead of what is kept.
+    out_of_race: bool,
     timings: Timings,
     hub: Weak<Inner>,
     state: RaceState,
@@ -219,10 +220,11 @@ struct TeamTask {
 }
 
 impl TeamTask {
-    fn new(team_id: &str, db: SqlitePool, timings: Timings, hub: Weak<Inner>) -> Self {
+    fn new(team_id: &str, store: Store, timings: Timings, hub: Weak<Inner>) -> Self {
         Self {
             team_id: team_id.into(),
-            db,
+            store,
+            out_of_race: false,
             timings,
             hub,
             state: RaceState::new(team_id),
@@ -254,11 +256,20 @@ impl TeamTask {
             tokio::select! {
                 cmd = rx.recv() => match cmd {
                     Some(TeamCmd::Stop) | None => return,
-                    Some(cmd) => self.handle(cmd).await,
+                    Some(cmd) => {
+                        self.handle(cmd).await;
+                        // Everyone reconnects, and sends again what was not kept.
+                        if self.out_of_race {
+                            return;
+                        }
+                    }
                 },
                 _ = tick.tick() => {
                     let changes = self.state.expire(now_ms());
                     self.apply(changes).await;
+                    if self.out_of_race {
+                        return;
+                    }
                     if !self.bridges.is_empty() || !self.sites.is_empty() {
                         idle_since = None;
                     } else if idle_since.get_or_insert_with(Instant::now).elapsed() >= self.timings.idle_stop && self.unregister_if_unused(&rx, &me) {
@@ -291,11 +302,12 @@ impl TeamTask {
     /// The last live session: a row without a track was made by a trace upload under another
     /// bridge's own id, never announced as the team's session.
     async fn load(&mut self) -> sqlx::Result<()> {
+        let db = self.store.db().clone();
         let session = sqlx::query(
             "SELECT id, kind, track, started_at AS ms FROM sessions WHERE team_id = $1 AND track <> '' ORDER BY started_at DESC LIMIT 1",
         )
         .bind(&self.team_id)
-        .fetch_optional(&self.db)
+        .fetch_optional(&db)
         .await?
         .map(|r| SessionSummary {
             session_id: r.get("id"),
@@ -307,7 +319,7 @@ impl TeamTask {
         if let Some(s) = &session {
             laps = sqlx::query("SELECT lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s FROM laps WHERE session_id = $1 ORDER BY lap")
                 .bind(&s.session_id)
-                .fetch_all(&self.db)
+                .fetch_all(&db)
                 .await?
                 .into_iter()
                 .map(|r| LapRecord {
@@ -326,11 +338,11 @@ impl TeamTask {
                 .collect();
         }
         if let Some(s) = &session {
-            self.field_history = load_field_history(&self.db, &s.session_id).await?;
+            self.field_history = load_field_history(&db, &s.session_id).await?;
         }
         let ttl = self.timings.presence_ttl.as_millis() as u64;
         self.state = RaceState::restore(&self.team_id, session, laps).with_ttl(ttl);
-        if let Some(r) = sqlx::query("SELECT version, plan, edited_by FROM strategies WHERE team_id = $1").bind(&self.team_id).fetch_optional(&self.db).await? {
+        if let Some(r) = sqlx::query("SELECT version, plan, edited_by FROM strategies WHERE team_id = $1").bind(&self.team_id).fetch_optional(&db).await? {
             self.strategy = StrategyDoc { version: r.get("version"), plan: r.get("plan"), edited_by: r.get("edited_by") };
         }
         let rows = sqlx::query(
@@ -338,7 +350,7 @@ impl TeamTask {
         )
         .bind(&self.team_id)
         .bind(CHAT_HISTORY as i64)
-        .fetch_all(&self.db)
+        .fetch_all(&db)
         .await?;
         self.chat = rows.into_iter().rev().map(|r| ChatLine { from: r.get("author"), text: r.get("text"), at_ms: r.get::<i64, _>("ms") as u64 }).collect();
         Ok(())
@@ -514,9 +526,15 @@ impl TeamTask {
         }
     }
 
-    async fn save_session(&self, s: &SessionSummary) -> sqlx::Result<()> {
+    async fn save(&mut self, batch: Vec<Stmt>) -> Result<(), StoreError> {
+        let saved = self.store.write(batch).await.map(drop);
+        self.out_of_race |= matches!(saved, Err(StoreError::Unavailable));
+        saved
+    }
+
+    async fn save_session(&mut self, s: &SessionSummary) -> Result<(), StoreError> {
         // A row made by an analysis lap upload (Task 9) has no track yet: complete it.
-        sqlx::query(
+        let row = Stmt::new(
             "INSERT INTO sessions (id, team_id, kind, track, started_at) VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (id) DO UPDATE SET track = EXCLUDED.track, kind = EXCLUDED.kind WHERE sessions.track = ''",
         )
@@ -524,10 +542,8 @@ impl TeamTask {
         .bind(&self.team_id)
         .bind(kind_str(s.kind))
         .bind(&s.track)
-        .bind(s.started_at_ms as i64)
-        .execute(&self.db)
-        .await
-        .map(drop)
+        .bind(s.started_at_ms as i64);
+        self.save(vec![row]).await
     }
 
     /// Every car's new laps and stops in this field: kept, stored, sent to the sites.
@@ -575,11 +591,11 @@ impl TeamTask {
     }
 
     /// In one transaction: a full grid crossing the line costs one disk write, not sixty.
-    async fn save_field(&self, session: &str, events: &[FieldEvent]) -> sqlx::Result<()> {
-        let mut tx = self.db.begin().await?;
-        for e in events {
-            match e {
-                FieldEvent::Lap(l) => sqlx::query(
+    async fn save_field(&mut self, session: &str, events: &[FieldEvent]) -> Result<(), StoreError> {
+        let rows = events
+            .iter()
+            .map(|e| match e {
+                FieldEvent::Lap(l) => Stmt::new(
                     "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT DO NOTHING",
                 )
                 .bind(session)
@@ -592,27 +608,23 @@ impl TeamTask {
                 .bind(l.pit)
                 .bind(l.sectors_s[0])
                 .bind(l.sectors_s[1])
-                .bind(l.sectors_s[2])
-                .execute(&mut *tx)
-                .await?,
-                FieldEvent::Stop(st) => sqlx::query("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
+                .bind(l.sectors_s[2]),
+                FieldEvent::Stop(st) => Stmt::new("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
                     .bind(session)
                     .bind(st.vehicle_id)
                     .bind(&st.vehicle)
                     .bind(st.lap as i32)
                     .bind(st.pit_in_s)
-                    .bind(st.pit_out_s)
-                    .execute(&mut *tx)
-                    .await?,
-            };
-        }
-        tx.commit().await
+                    .bind(st.pit_out_s),
+            })
+            .collect();
+        self.save(rows).await
     }
 
-    async fn save_lap(&self, l: &LapRecord) -> sqlx::Result<()> {
-        sqlx::query(
-            "INSERT INTO laps (session_id, lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+    async fn save_lap(&mut self, l: &LapRecord) -> Result<(), StoreError> {
+        let row = Stmt::new(
+            "INSERT INTO laps (session_id, lap, driver, lap_time, fuel_used, ve_used, invalidated, pit_lap, sector1, sector2, sector3, wear_fl, wear_fr, wear_rl, wear_rr, stationary_s, recorded_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
              ON CONFLICT DO NOTHING",
         )
         .bind(&l.session_id)
@@ -631,9 +643,8 @@ impl TeamTask {
         .bind(l.tyre_wear[2])
         .bind(l.tyre_wear[3])
         .bind(l.stationary_s)
-        .execute(&self.db)
-        .await
-        .map(drop)
+        .bind(now());
+        self.save(vec![row]).await
     }
 
     /// Sends to every site; a site whose queue is full (or closed) is dropped.
@@ -655,17 +666,16 @@ impl TeamTask {
             return Err(EditError::Conflict(self.strategy.clone()));
         }
         let doc = StrategyDoc { version: base_version + 1, plan, edited_by: Some(user) };
-        let saved = sqlx::query(
-            "INSERT INTO strategies (team_id, version, plan, edited_by) VALUES ($1, $2, $3, $4)
-             ON CONFLICT (team_id) DO UPDATE SET version = EXCLUDED.version, plan = EXCLUDED.plan, edited_by = EXCLUDED.edited_by, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)",
+        let row = Stmt::new(
+            "INSERT INTO strategies (team_id, version, plan, edited_by, updated_at) VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (team_id) DO UPDATE SET version = EXCLUDED.version, plan = EXCLUDED.plan, edited_by = EXCLUDED.edited_by, updated_at = EXCLUDED.updated_at",
         )
         .bind(&self.team_id)
         .bind(doc.version)
         .bind(&doc.plan)
-        .bind(&doc.edited_by)
-        .execute(&self.db)
-        .await;
-        if let Err(e) = saved {
+        .bind(doc.edited_by.as_deref())
+        .bind(now());
+        if let Err(e) = self.save(vec![row]).await {
             tracing::error!(team = %self.team_id, "saving strategy failed: {e}");
             return Err(EditError::Conflict(self.strategy.clone()));
         }
@@ -685,18 +695,14 @@ impl TeamTask {
         if self.last_chat.get(&user).is_some_and(|t| t.elapsed() < CHAT_INTERVAL) {
             return Err("Un message par seconde maximum".into());
         }
-        let row = sqlx::query("INSERT INTO chat_messages (team_id, author, text) VALUES ($1, $2, $3) RETURNING at AS ms")
-            .bind(&self.team_id)
-            .bind(&user)
-            .bind(&text)
-            .fetch_one(&self.db)
-            .await
-            .map_err(|e| {
-                tracing::error!(team = %self.team_id, "saving chat failed: {e}");
-                "Message non enregistré".to_owned()
-            })?;
+        let at = now();
+        let row = Stmt::new("INSERT INTO chat_messages (team_id, author, text, at) VALUES ($1, $2, $3, $4)").bind(&self.team_id).bind(&user).bind(&text).bind(at);
+        self.save(vec![row]).await.map_err(|e| {
+            tracing::error!(team = %self.team_id, "saving chat failed: {e}");
+            "Message non enregistré".to_owned()
+        })?;
         self.last_chat.insert(user.clone(), Instant::now());
-        let line = ChatLine { from: user, text, at_ms: row.get::<i64, _>("ms") as u64 };
+        let line = ChatLine { from: user, text, at_ms: at as u64 };
         if self.chat.len() == CHAT_HISTORY {
             self.chat.pop_front();
         }
@@ -708,7 +714,7 @@ impl TeamTask {
 
 /// Whether the team's stored state can be read: when it cannot, its task refuses every client.
 pub async fn check(db: &SqlitePool, team_id: &str) -> sqlx::Result<()> {
-    TeamTask::new(team_id, db.clone(), Timings::default(), Weak::new()).load().await
+    TeamTask::new(team_id, Store::local(db.clone()), Timings::default(), Weak::new()).load().await
 }
 
 async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {

@@ -1,6 +1,7 @@
 mod common;
 use common::*;
 use fbt_server::hub::{EditError, Hub, SiteOut, Timings};
+use fbt_server::store::Store;
 use protocol::*;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
@@ -13,7 +14,7 @@ async fn setup() -> (TestApp, Hub) {
     let app = TestApp::spawn().await;
     let max = register(&app, "max").await;
     create_team(&app, &max, "fbt", None).await;
-    let hub = Hub::with_timings(app.db.clone(), timings());
+    let hub = Hub::with_timings(Store::local(app.db.clone()), timings());
     (app, hub)
 }
 
@@ -81,7 +82,7 @@ async fn laps_persist_and_reload_after_restart() {
         _ => unreachable!(),
     };
 
-    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let hub2 = Hub::with_timings(Store::local(app.db.clone()), timings());
     let (so, _s) = site_out();
     let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
     assert_eq!(snap.session.as_ref().unwrap().session_id, "fbt_RACE_1000");
@@ -120,7 +121,7 @@ async fn lap_sectors_survive_a_restart() {
     site.wait(|e| matches!(e, SiteEvent::Lap(l) if l.lap == 1)).await;
     site.wait(|e| matches!(e, SiteEvent::Averages(_))).await;
 
-    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let hub2 = Hub::with_timings(Store::local(app.db.clone()), timings());
     let (so, _s) = site_out();
     let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
     assert_eq!(snap.laps[0].sectors_s, sectors);
@@ -230,7 +231,7 @@ async fn chat_rate_limited_and_history_reloaded() {
     assert!(team.chat("lea".into(), "encore".into()).await.is_err(), "1 message per second");
     assert!(team.chat("max".into(), "x".repeat(1001)).await.is_err(), "too long");
     assert!(team.chat("max".into(), "   ".into()).await.is_err(), "empty");
-    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let hub2 = Hub::with_timings(Store::local(app.db.clone()), timings());
     let (so, _s) = site_out();
     let (_, snap) = hub2.team("fbt").site_join("x".into(), so).await;
     assert_eq!(snap.chat.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["box box"]);
@@ -290,7 +291,7 @@ async fn slow_site_is_dropped_others_continue() {
 async fn unreadable_database_refuses_clients() {
     // A task that could not load its state must not serve (and later overwrite) an empty one.
     let db = sqlx::sqlite::SqlitePoolOptions::new().acquire_timeout(Duration::from_millis(300)).connect_lazy("sqlite:/no/such/folder/fbt.db").unwrap();
-    let hub = Hub::with_timings(db, timings());
+    let hub = Hub::with_timings(Store::local(db), timings());
     let (so, mut site) = site_out();
     hub.team("fbt").site_join("lea".into(), so).await;
     let closed = tokio::time::timeout(Duration::from_secs(3), async { while site.events.recv().await.is_some() {} }).await;
@@ -312,7 +313,7 @@ async fn restart_ignores_a_session_row_made_by_a_trace_upload() {
     // Another driver's bridge uploaded a trace under its own id: a newer row with no track.
     sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ('fbt_RACE_2000', 'fbt', 'race', (unixepoch() + 3600) * 1000)").execute(&app.db).await.unwrap();
 
-    let hub2 = Hub::with_timings(app.db.clone(), timings());
+    let hub2 = Hub::with_timings(Store::local(app.db.clone()), timings());
     let (so, _s) = site_out();
     let (_, snap) = hub2.team("fbt").site_join("lea".into(), so).await;
     assert_eq!(snap.session.unwrap().session_id, "fbt_RACE_1000");

@@ -4,6 +4,7 @@ use crate::AppState;
 use crate::auth::{self, AuthUser};
 use crate::client_ip::client_ip;
 use crate::error::{ApiError, ApiResult};
+use crate::store::{Stmt, now_ms};
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -40,14 +41,11 @@ async fn register(State(s): State<AppState>, Json(c): Json<Credentials>) -> ApiR
         return Err(ApiError::BadRequest("Le mot de passe doit faire au moins 8 caractères".into()));
     }
     let password_hash = hash(c.password).await?;
-    let row: Option<(i64,)> = sqlx::query_as(
-        "INSERT INTO users (username, password_hash) VALUES ($1, $2) ON CONFLICT (lower(username)) DO NOTHING RETURNING id",
-    )
-    .bind(&username)
-    .bind(&password_hash)
-    .fetch_optional(&s.db)
-    .await?;
-    let (id,) = row.ok_or_else(|| ApiError::Conflict("Ce pseudo est déjà pris".into()))?;
+    let account = Stmt::new("INSERT INTO users (username, password_hash, created_at) VALUES ($1, $2, $3) ON CONFLICT (lower(username)) DO NOTHING");
+    if s.store.write(vec![account.bind(&username).bind(password_hash).bind(now_ms())]).await? == [0] {
+        return Err(ApiError::Conflict("Ce pseudo est déjà pris".into()));
+    }
+    let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE lower(username) = lower($1)").bind(&username).fetch_one(&s.db).await?;
     tracing::info!(user = %username, "account created");
     Ok((StatusCode::CREATED, Json(session_body(&s, id, &username))))
 }

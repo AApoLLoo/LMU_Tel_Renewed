@@ -4,6 +4,7 @@ use crate::auth;
 use crate::config::{Config, ProxyMode};
 use crate::guest::{self, Door, ORIGIN, Since};
 use crate::AppState;
+use crate::store::{Stmt, Store, StoreError, now_ms};
 use axum::Router;
 use protocol::TeamRole;
 use anyhow::Context;
@@ -75,12 +76,13 @@ pub async fn start(c: EmbeddedConfig) -> anyhow::Result<Embedded> {
 }
 
 async fn open(c: EmbeddedConfig, db: SqlitePool) -> anyhow::Result<Embedded> {
+    let store = Store::local(db.clone());
     let user_id = match &c.host {
         Some(h) => {
-            create_team(&db, &c.team_id).await?;
-            enroll(&db, &c.team_id, &h.pc, &c.username, TeamRole::Leader).await?
+            create_team(&store, &c.team_id).await?;
+            enroll(&store, &c.team_id, &h.pc, &c.username, TeamRole::Leader).await?
         }
-        None => local_leader(&db, &c.username, &c.team_id).await?,
+        None => local_leader(&store, &c.username, &c.team_id).await?,
     };
     crate::hub::team::check(&db, &c.team_id).await?;
     let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, c.port)).await {
@@ -113,36 +115,39 @@ pub(crate) fn new_secret() -> anyhow::Result<Vec<u8>> {
 }
 
 /// Creates what is missing, and returns the account's id.
-async fn local_leader(db: &SqlitePool, username: &str, team_id: &str) -> sqlx::Result<i64> {
-    create_team(db, team_id).await?;
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("INSERT INTO users (username, password_hash) VALUES ($1, $2) ON CONFLICT (lower(username)) DO NOTHING").bind(username).bind(NO_PASSWORD).execute(&mut *tx).await?;
-    let (id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE lower(username) = lower($1)").bind(username).fetch_one(&mut *tx).await?;
-    sqlx::query("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'leader') ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'leader'").bind(team_id).bind(id).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(id)
+async fn local_leader(store: &Store, username: &str, team_id: &str) -> Result<i64, StoreError> {
+    create_team(store, team_id).await?;
+    let batch = vec![
+        Stmt::new("INSERT INTO users (username, password_hash, created_at) VALUES ($1, $2, $3) ON CONFLICT (lower(username)) DO NOTHING").bind(username).bind(NO_PASSWORD).bind(now_ms()),
+        Stmt::new("INSERT INTO team_members (team_id, user_id, role) SELECT $1, id, 'leader' FROM users WHERE lower(username) = lower($2) ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'leader'").bind(team_id).bind(username),
+    ];
+    store.write(batch).await?;
+    Ok(sqlx::query_scalar("SELECT id FROM users WHERE lower(username) = lower($1)").bind(username).fetch_one(store.db()).await?)
 }
 
-async fn create_team(db: &SqlitePool, team_id: &str) -> sqlx::Result<()> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("INSERT INTO teams (id, password_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(team_id).bind(NO_PASSWORD).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO strategies (team_id, version, plan) VALUES ($1, 0, '{}') ON CONFLICT DO NOTHING").bind(team_id).execute(&mut *tx).await?;
-    tx.commit().await
+async fn create_team(store: &Store, team_id: &str) -> Result<(), StoreError> {
+    let now = now_ms();
+    let batch = vec![
+        Stmt::new("INSERT INTO teams (id, password_hash, created_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING").bind(team_id).bind(NO_PASSWORD).bind(now),
+        Stmt::new("INSERT INTO strategies (team_id, version, plan, updated_at) VALUES ($1, 0, '{}', $2) ON CONFLICT DO NOTHING").bind(team_id).bind(now),
+    ];
+    store.write(batch).await.map(drop)
 }
 
 /// The account of the PC `pc`, created or renamed as needed, in the team. A name known from
 /// another PC is the same driver, who changed PC.
-async fn enroll(db: &SqlitePool, team_id: &str, pc: &str, name: &str, role: TeamRole) -> sqlx::Result<i64> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let other: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE lower(username) = lower($1) AND pc IS NOT $2").bind(name).bind(pc).fetch_optional(&mut *tx).await?;
+async fn enroll(store: &Store, team_id: &str, pc: &str, name: &str, role: TeamRole) -> Result<i64, StoreError> {
+    let w = store.lock().await;
+    let other: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE lower(username) = lower($1) AND pc IS NOT $2").bind(name).bind(pc).fetch_optional(store.db()).await?;
+    let mut batch = Vec::new();
     if let Some(other) = other {
-        sqlx::query("UPDATE users SET pc = NULL WHERE pc = $1").bind(pc).execute(&mut *tx).await?;
-        sqlx::query("UPDATE users SET pc = $1 WHERE id = $2").bind(pc).bind(other).execute(&mut *tx).await?;
+        batch.push(Stmt::new("UPDATE users SET pc = NULL WHERE pc = $1").bind(pc));
+        batch.push(Stmt::new("UPDATE users SET pc = $1 WHERE id = $2").bind(pc).bind(other));
     }
-    let id: i64 = sqlx::query_scalar("INSERT INTO users (username, password_hash, pc) VALUES ($1, $2, $3) ON CONFLICT (pc) DO UPDATE SET username = excluded.username RETURNING id").bind(name).bind(NO_PASSWORD).bind(pc).fetch_one(&mut *tx).await?;
-    sqlx::query("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT (team_id, user_id) DO UPDATE SET role = excluded.role").bind(team_id).bind(id).bind(crate::teams::role_str(role)).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(id)
+    batch.push(Stmt::new("INSERT INTO users (username, password_hash, pc, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (pc) DO UPDATE SET username = excluded.username").bind(name).bind(NO_PASSWORD).bind(pc).bind(now_ms()));
+    batch.push(Stmt::new("INSERT INTO team_members (team_id, user_id, role) SELECT $1, id, $3 FROM users WHERE pc = $2 ON CONFLICT (team_id, user_id) DO UPDATE SET role = excluded.role").bind(team_id).bind(pc).bind(crate::teams::role_str(role)));
+    w.write(batch).await?;
+    Ok(sqlx::query_scalar("SELECT id FROM users WHERE pc = $1").bind(pc).fetch_one(store.db()).await?)
 }
 
 impl Embedded {
@@ -173,8 +178,8 @@ pub struct Members {
 
 impl Members {
     /// Whoever calls has checked that the PC knows the team's code, and that no PC there has its name.
-    pub async fn enroll(&self, pc: &str, name: &str) -> sqlx::Result<Pass> {
-        let id = enroll(&self.state.db, &self.team_id, pc, name, TeamRole::Member).await?;
+    pub async fn enroll(&self, pc: &str, name: &str) -> Result<Pass, StoreError> {
+        let id = enroll(&self.state.store, &self.team_id, pc, name, TeamRole::Member).await?;
         Ok(Pass { token: auth::issue(&self.state.config, id, name), username: name.into(), team_id: self.team_id.clone() })
     }
 

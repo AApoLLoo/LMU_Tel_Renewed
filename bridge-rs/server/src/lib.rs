@@ -15,6 +15,7 @@ pub mod retention;
 pub mod http;
 pub mod session_id;
 pub mod site_files;
+pub mod store;
 pub mod teams;
 pub mod ws;
 
@@ -34,7 +35,9 @@ pub const BODY_LIMIT: usize = 256 * 1024;
 
 #[derive(Clone)]
 pub struct AppState {
+    /// To read. Every write goes through `store`.
     pub db: SqlitePool,
+    pub store: store::Store,
     pub config: Arc<Config>,
     pub limiter: Arc<client_ip::LoginLimiter>,
     pub hub: hub::Hub,
@@ -85,7 +88,8 @@ pub async fn spawn(config: Config) -> anyhow::Result<(SocketAddr, tokio::task::J
 }
 
 fn state(db: SqlitePool, config: Config) -> AppState {
-    AppState { hub: hub::Hub::new(db.clone()), db, config: Arc::new(config), limiter: Arc::default(), guest: None }
+    let store = store::Store::local(db.clone());
+    AppState { hub: hub::Hub::new(store.clone()), db, store, config: Arc::new(config), limiter: Arc::default(), guest: None }
 }
 
 /// Serves in a background task; aborting it closes the port.

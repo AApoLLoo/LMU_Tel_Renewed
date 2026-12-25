@@ -4,6 +4,7 @@ use crate::AppState;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::session_id;
+use crate::store::{Stmt, now_ms};
 use crate::teams::{can_manage, can_read, membership};
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
@@ -74,18 +75,20 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
         let up = up.clone();
         blocking(move || Ok(gzip(&up.samples)?)).await?
     };
-    let mut tx = s.db.begin().await?;
+    let w = s.store.lock().await;
+    if sqlx::query("SELECT 1 FROM lap_traces WHERE session_id = $1 AND lap = $2").bind(&up.session_id).bind(lap).fetch_optional(&s.db).await?.is_some() {
+        return Ok(StatusCode::OK);
+    }
+    let now = now_ms();
     // The bridge may have been offline for the whole session: the live task never created it.
-    sqlx::query("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING")
+    let session = Stmt::new("INSERT INTO sessions (id, team_id, kind, started_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING")
         .bind(&up.session_id)
         .bind(&team)
         .bind(session_id::kind_str(kind))
-        .bind(i64::try_from(unix.saturating_mul(1000)).unwrap_or(i64::MAX))
-        .execute(&mut *tx)
-        .await?;
-    let inserted = sqlx::query(
-        "INSERT INTO lap_traces (session_id, lap, uploaded_by, driver_name, lap_time, invalidated, avg_speed_kmh, sample_count, samples_gz)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (session_id, lap) DO NOTHING",
+        .bind(i64::try_from(unix.saturating_mul(1000)).unwrap_or(i64::MAX));
+    let trace = Stmt::new(
+        "INSERT INTO lap_traces (session_id, lap, uploaded_by, driver_name, lap_time, invalidated, avg_speed_kmh, sample_count, samples_gz, received_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(&up.session_id)
     .bind(lap)
@@ -96,25 +99,24 @@ async fn upload(State(s): State<AppState>, user: AuthUser, Json(up): Json<LapUpl
     .bind(up.avg_speed_kmh)
     .bind(sample_count)
     .bind(samples_gz)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    .bind(now);
+    let mut batch = vec![session, trace];
     // The fastest valid lap draws the circuit: a lap through the pit lane is never the fastest.
-    if let (1, false, Some(lap_time)) = (inserted, up.invalidated, up.lap_time.filter(|t| *t > 0.0)) {
-        sqlx::query(
-            "INSERT INTO track_outlines (team_id, track, lap_time, points)
-             SELECT team_id, track, $2, $3 FROM sessions WHERE id = $1 AND track <> ''
-             ON CONFLICT (team_id, track) DO UPDATE SET lap_time = EXCLUDED.lap_time, points = EXCLUDED.points, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    if let (false, Some(lap_time)) = (up.invalidated, up.lap_time.filter(|t| *t > 0.0)) {
+        let drawn = Stmt::new(
+            "INSERT INTO track_outlines (team_id, track, lap_time, points, updated_at)
+             SELECT team_id, track, $2, $3, $4 FROM sessions WHERE id = $1 AND track <> ''
+             ON CONFLICT (team_id, track) DO UPDATE SET lap_time = EXCLUDED.lap_time, points = EXCLUDED.points, updated_at = EXCLUDED.updated_at
              WHERE EXCLUDED.lap_time < track_outlines.lap_time",
         )
         .bind(&up.session_id)
         .bind(lap_time)
-        .bind(outline(&up.samples))
-        .execute(&mut *tx)
-        .await?;
+        .bind(&outline(&up.samples))
+        .bind(now);
+        batch.push(drawn);
     }
-    tx.commit().await?;
-    Ok(if inserted == 1 { StatusCode::CREATED } else { StatusCode::OK })
+    w.write(batch).await?;
+    Ok(StatusCode::CREATED)
 }
 
 /// A friend sees no session older than this.
@@ -235,19 +237,19 @@ async fn game_track(State(s): State<AppState>, user: AuthUser, Path(team): Path<
     if up.track.is_empty() || up.track.len() > 200 || !(3..=5000).contains(&up.points.len()) || up.pit.len() > 5000 {
         return Err(ApiError::Unprocessable("Circuit illisible".into()));
     }
-    sqlx::query(
-        "INSERT INTO track_outlines (team_id, track, lap_time, points, pit, sector2_m, sector3_m) VALUES ($1, $2, 0, $3, $4, $5, $6)
+    let circuit = Stmt::new(
+        "INSERT INTO track_outlines (team_id, track, lap_time, points, pit, sector2_m, sector3_m, updated_at) VALUES ($1, $2, 0, $3, $4, $5, $6, $7)
          ON CONFLICT (team_id, track) DO UPDATE SET lap_time = 0, points = EXCLUDED.points, pit = EXCLUDED.pit,
-         sector2_m = COALESCE(EXCLUDED.sector2_m, sector2_m), sector3_m = COALESCE(EXCLUDED.sector3_m, sector3_m), updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)",
+         sector2_m = COALESCE(EXCLUDED.sector2_m, sector2_m), sector3_m = COALESCE(EXCLUDED.sector3_m, sector3_m), updated_at = EXCLUDED.updated_at",
     )
     .bind(&team)
     .bind(&up.track)
-    .bind(json!(up.points))
-    .bind(json!(up.pit))
+    .bind(&json!(up.points))
+    .bind(&json!(up.pit))
     .bind(up.sectors_m.map(|s| s[0]))
     .bind(up.sectors_m.map(|s| s[1]))
-    .execute(&s.db)
-    .await?;
+    .bind(now_ms());
+    s.store.write(vec![circuit]).await?;
     Ok(StatusCode::OK)
 }
 
@@ -256,7 +258,7 @@ async fn delete_session(State(s): State<AppState>, user: AuthUser, Path(session)
     if !can_manage(&user, membership(&s.db, &team, user.id).await?) {
         return Err(ApiError::Forbidden);
     }
-    sqlx::query("DELETE FROM sessions WHERE id = $1").bind(&session).execute(&s.db).await?;
+    s.store.write(vec![Stmt::new("DELETE FROM sessions WHERE id = $1").bind(&session)]).await?;
     tracing::info!(%session, by = %user.username, "session deleted");
     Ok(Json(json!({ "ok": true })).into_response())
 }
