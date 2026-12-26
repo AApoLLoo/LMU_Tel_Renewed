@@ -8,7 +8,7 @@ import { MySetups, type Offer } from './Setups'
 
 const LEVELS: { id: GarageLevel; label: string; shows: string }[] = [
   { id: 'closed', label: 'Fermé', shows: "Les autres voient ton garage, et rien de ce qui s'y passe." },
-  { id: 'timing', label: 'Discret', shows: 'Les autres voient ce que le classement du jeu montre à tous : places, tours, arrêts. Ni carburant, ni pneus.' },
+  { id: 'timing', label: 'Discret', shows: 'Les autres voient ce que le classement du jeu montre à tous : places, tours, arrêts, voitures sur la carte. Ni carburant, ni pneus.' },
   { id: 'open', label: 'Ouvert', shows: 'Les autres voient ton tableau de bord depuis ta dernière séance. Jamais la stratégie, le chat ni les anciennes séances.' },
 ]
 

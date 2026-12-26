@@ -1,6 +1,6 @@
 # Essai à deux : la fiche
 
-Pour vérifier NMFS avec un ami, chacun chez soi. Compter 45 minutes. Une case qui ne passe pas : fais
+Pour vérifier NMFS avec un ami, chacun chez soi. Compter 50 minutes. Une case qui ne passe pas : fais
 un **Rapport de panne** (panneau de gauche, onglet Journal) sur **les deux PC**, tout de suite, et note
 l'heure.
 
@@ -17,11 +17,14 @@ l'heure.
 - [ ] Un message « Pas de liaison directe possible » ? Allumez tous les deux **Relais de secours**
       (Réglages), attendez une minute. La carte de l'ami doit dire « Relié par relais ».
 - [ ] Ferme NMFS (icône près de l'heure, Quitter), rouvre-le : tu retrouves le Paddock sans le code.
+- [ ] Propose une course dans **Calendrier**. Ton ami reçoit une notification Windows, répond « Je viens », et
+      tu vois sa réponse. L'heure est la bonne chez les deux.
+- [ ] Envoie une stratégie au Paddock (Stratégie, **Mes stratégies**). Ton ami la charge.
 
 ## 2. En piste, chacun de son côté (10 min)
 
 - [ ] Ton ami roule en essais, garage **Ouvert**. Tu le visites : position, carburant et carte bougent.
-- [ ] Il passe en **Discret** : tu ne vois plus que les temps. En **Fermé** : plus rien.
+- [ ] Il passe en **Discret** : tu ne vois plus que les places, les temps et la carte. En **Fermé** : plus rien.
 - [ ] Il finit un tour propre, le laisse en défi. Tu le vois, et tu peux comparer avec un des tiens.
 
 ## 3. La course en équipe (15 min)
@@ -34,6 +37,8 @@ séance d'essais.
 - [ ] Le pilote roule : l'autre voit la voiture sur le mur, avec moins d'une seconde de retard.
 - [ ] L'autre change la longueur d'un relais : le pilote voit le changement.
 - [ ] Changement de pilote : le nom change sur le mur dans la minute.
+- [ ] Après l'arrivée : Résumé, **Revoir**. La course se rejoue sur les deux PC, avec le bon ordre d'arrivée.
+- [ ] **Image** : la place, les arrêts et le meilleur tour sont ceux de l'écran du jeu.
 
 ## 4. Le PC qui héberge tombe (5 min)
 

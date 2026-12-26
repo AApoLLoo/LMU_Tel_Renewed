@@ -3291,7 +3291,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "lmu-reader"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bindgen",
  "futures",
@@ -3763,7 +3763,7 @@ dependencies = [
 
 [[package]]
 name = "nmfs-bridge"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "data-encoding",
@@ -3801,7 +3801,7 @@ dependencies = [
 
 [[package]]
 name = "nmfs-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

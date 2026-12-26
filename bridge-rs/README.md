@@ -83,24 +83,12 @@ The build also makes the site the app carries: run `npm ci` in `site/` once.
    TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.fbt-bridge/updater.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm run tauri build
    ```
    Output: `target/release/bundle/nsis/NMFS_<version>_x64-setup.exe` and its `.sig`.
-3. Write `latest.json`:
-   ```json
-   {
-     "version": "<version>",
-     "notes": "…",
-     "pub_date": "2026-12-11T00:00:00Z",
-     "platforms": {
-       "windows-x86_64": {
-         "signature": "<contents of the .sig file>",
-         "url": "https://github.com/AApoLLoo/LMU_Tel_Renewed/releases/download/v<version>/NMFS_<version>_x64-setup.exe"
-       }
-     }
-   }
-   ```
-4. Create the GitHub release `v<version>` and attach the setup exe and `latest.json`
-   (GitHub turns spaces in file names into dots: check the `url` against the uploaded asset).
+   The user's folder stays out of the exe with `RUSTFLAGS="--remap-path-prefix=$(cygpath -w ~/.cargo)=cargo"`.
+3. Merge into `main` and push.
+4. Write what is new in a text file, then `app/publish.sh <that file>`. It pushes the installer and `latest.json` on a branch
+   `publish/v<version>`; `.github/workflows/release.yml` makes the GitHub release from it and removes the branch.
 
-The bridge checks `releases/latest/download/latest.json` at startup, shows a banner, and installs only when
+The bridge checks `releases/latest/download/latest.json` at startup and every 6 hours, shows a banner, and installs only when
 the user clicks « Installer » and is not in the car (driving or in the pits).
 
 ## Validation

@@ -1,0 +1,25 @@
+name: release
+
+# The installer is built and signed on a PC: neither the LMU header nor the signing key is here.
+# `bridge-rs/app/publish.sh` pushes it in `release/`, one commit above main, on a branch of its own.
+on:
+  push:
+    branches:
+      - "publish/**"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          version="${GITHUB_REF_NAME#publish/}"
+          gh release create "$version" release/*.exe release/latest.json --target "$(git rev-parse HEAD~1)" --title "NMFS $version" --notes-file release/notes.md
+          git push origin --delete "$GITHUB_REF_NAME"
