@@ -1,6 +1,6 @@
 // REST client for the team server (accounts, teams, recorded laps).
 import type { SavedStrategy } from '../dashboard/context'
-import type { GarageLevel, LapUpload, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
+import type { BestLap, GarageLevel, GhostList, LapUpload, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
 export function serverUrl(setting: string | undefined, pageOrigin: string): string {
@@ -106,6 +106,13 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     garageSetups: (garage: string) => call<SetupFile[]>('GET', `/pc/garages/${encodeURIComponent(garage)}/setups`),
     /** Always a new file in the game; answers its name there. */
     saveSetup: (garage: string, file: SetupFile) => call<{ name: string }>('PUT', `/pc/garages/${encodeURIComponent(garage)}/setup`, file),
+    /** The laps left in the Paddock. Every change answers with the whole list. */
+    ghosts: () => call<GhostList>('GET', '/pc/paddock/ghosts'),
+    leaveLap: (post: { of: string | null; track: string; class: string; vehicle: string; lap: LapUpload }) => call<GhostList>('PUT', '/pc/paddock/ghosts', post),
+    ghost: (id: string) => call<LapUpload>('GET', `/pc/paddock/ghosts/${encodeURIComponent(id)}`),
+    withdrawLap: (id: string) => call<GhostList>('DELETE', `/pc/paddock/ghosts/${encodeURIComponent(id)}`),
+    /** Mine, by circuit and class. */
+    bests: (teamId: string) => call<BestLap[]>('GET', `${team(teamId)}/bests`),
     /** Its leader only. */
     setGarage: (teamId: string, g: { name?: string; level?: GarageLevel }) => call<{ ok: true }>('PATCH', `${team(teamId)}/garage`, g),
     /** The circuit kept by the server for this session's track, without points when none is known yet; older servers send the outline alone. */

@@ -82,7 +82,7 @@ function Leave({ run, onClose }: { run: Run; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   return (
     <Modal title="Quitter ce Paddock ?" onClose={onClose}>
-      <p className="text-sm text-fg-2">Ton garage disparaît chez les autres. Il te faudra un code pour revenir.</p>
+      <p className="text-sm text-fg-2">Ton garage disparaît chez les autres, et les défis disparaissent d'ici. Il te faudra un code pour revenir.</p>
       <div className="mt-4 flex justify-end gap-3">
         <Button onClick={onClose}>Rester</Button>
         <Button variant="danger" disabled={busy} onClick={async () => {
@@ -148,6 +148,7 @@ export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocke
           <div className="flex flex-wrap gap-2">
             {info.garages.length > 0 && <Link to="/paddock/mur" className={go}>Mur d'écrans</Link>}
             <Link to="/paddock/plans" className={go}>Plans</Link>
+            <Link to="/paddock/defis" className={go}>Défis</Link>
             <Button variant="primary" onClick={() => setAsking('invite')}>Inviter</Button>
             <Button variant="ghost" onClick={() => setAsking('leave')}>Quitter</Button>
           </div>
