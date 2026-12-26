@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'jsdom',
     globals: true,
+    setupFiles: './src/test/setup.ts',
     // Vitest 5's on-disk module cache went stale after a type-check run; the suite is small.
     fsModuleCache: false,
   },

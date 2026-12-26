@@ -1,6 +1,6 @@
 // REST client for the team server (accounts, teams, recorded laps).
 import type { FriendStrategy, NewSetup, SavedStrategy } from '../dashboard/context'
-import type { Agenda, BestLap, DrivenRun, GameSetups, GarageLevel, GaragePc, GhostList, LapUpload, Meeting, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, Storage, TeamRole, Training } from '../protocol'
+import type { Agenda, BestLap, DrivenRun, GameSetups, GarageLevel, GaragePc, GhostList, LapUpload, Meeting, PaddockState, PracticeTest, RaceRecord, Seal, SealedPlan, SeasonSession, SetupFile, Storage, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
 export function serverUrl(setting: string | undefined, pageOrigin: string): string {
@@ -93,6 +93,10 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     storage: (teamId: string) => call<Storage>('GET', `${team(teamId)}/storage`),
     trimStorage: (teamId: string, before_ms: number) => call<Storage>('POST', `${team(teamId)}/storage/trim`, { before_ms }),
     deleteSession: (sessionId: string) => call<{ ok: true }>('DELETE', session(sessionId)),
+    /** Every session of the team, with how it ended. */
+    season: (teamId: string) => call<SeasonSession[]>('GET', `${team(teamId)}/season`),
+    /** All that is kept of one. */
+    race: (sessionId: string) => call<RaceRecord>('GET', `${session(sessionId)}/race`),
     /** Of the team's last race with one: its plan is always readable by the team. */
     seal: (teamId: string) => call<Seal | null>('GET', `${team(teamId)}/seal`),
     sealPlan: (teamId: string, session_id: string, lap: number, plan: SealedPlan) => call<{ ok: true }>('POST', `${team(teamId)}/seal`, { session_id, lap, plan }),

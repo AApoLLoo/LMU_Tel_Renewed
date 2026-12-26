@@ -1,4 +1,5 @@
 import type { FieldLap, FieldStop, LapRecord, RaceRecord } from '../protocol'
+import { demoCircuit, demoRaces, demoSnapshot } from '../live/demo'
 import { judged, momentsOf, replay, type Replay } from './replay'
 
 /** `times`: each lap's; null for a deleted one. Dated unless told otherwise. */
@@ -126,4 +127,27 @@ test('the_key_moments_say_when_to_look', () => {
     ['turn', 3, 469, 'Place perdue face à Pilote 2'],
     ['best', 3, 469, 'Meilleur tour, 1:39.000'],
   ])
+})
+
+test('a_whole_race_comes_out_as_it_was_run', async () => {
+  const races = demoRaces()
+  const [session] = await races.season()
+  const r = replay(await races.load(session!.session_id), demoCircuit())!
+  for (const t of [1000, 5000, 12_000, 21_000]) {
+    const [then, now] = [demoSnapshot(t).field!.vehicles, r.at(t).vehicles]
+    expect(now).toHaveLength(then.length)
+    for (const v of now) {
+      const was = then.find((o) => o.id === v.id)!
+      expect(v.laps).toBe(was.laps)
+      // Two cars side by side may be told the wrong way round until the line.
+      expect(Math.abs(v.class_position! - was.class_position!)).toBeLessThan(2)
+      // The demo's cars go through the pits (the last 5 % of a lap) without slowing; the replay stops them there.
+      expect(Math.abs(v.lap_distance_m! - was.lap_distance_m!)).toBeLessThan(0.055 * 5400)
+    }
+  }
+  const us = r.at(r.to).vehicles.find((v) => v.is_player)!
+  expect([us.position, us.class_position, us.laps]).toEqual([session!.result!.position, session!.result!.class_position, session!.result!.laps])
+  const rivals = judged(r)
+  expect(rivals.length).toBeGreaterThan(1)
+  for (const v of rivals) expect(v.gaps.length).toBeGreaterThan(200)
 })

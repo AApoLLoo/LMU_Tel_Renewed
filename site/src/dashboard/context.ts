@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
-import type { DrivenRun, GameSetups, LapUpload, PracticeTest, Seal, SealedPlan, Storage, TeamRole, Training } from '../protocol'
+import type { DrivenRun, GameSetups, GhostList, LapUpload, PracticeTest, RaceRecord, Seal, SealedPlan, SeasonSession, Storage, TeamRole, Training } from '../protocol'
 import type { TabId } from '../prefs'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
@@ -62,6 +62,13 @@ export interface SealSource {
   open: (sessionId: string) => Promise<unknown>
 }
 
+/** The races kept, to tell them again. */
+export interface RaceSource {
+  /** Every session of the space, with how it ended. */
+  season: () => Promise<SeasonSession[]>
+  load: (sessionId: string) => Promise<RaceRecord>
+}
+
 /** What the sessions weigh. Every answer is the whole of it. */
 export interface StorageSource {
   read: () => Promise<Storage>
@@ -103,6 +110,10 @@ export interface DashboardValue {
   training?: TrainingSource
   /** Every run of the space; a visitor has none of it. */
   driven?: () => Promise<DrivenRun[]>
+  /** A visitor has none of it. */
+  races?: RaceSource
+  /** In the app only, like the Paddock they are left in. */
+  ghosts?: () => Promise<GhostList>
   /** Alone only: a team race is on several PCs. */
   storage?: StorageSource
   /** In the app only: a browser elsewhere has no file of this PC. */

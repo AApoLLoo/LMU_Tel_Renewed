@@ -53,11 +53,18 @@ const modeOf = (kind: SessionKind): StrategySessionMode =>
 
 const me = (field: Field) => field.vehicles.find((v) => v.is_player)
 
+/** The colour of each driver of the lineup; grey for one who left it. */
+export const driverColors = (plan: RacePlan, members: string[]) => (user: string): string => {
+  const i = members.indexOf(user)
+  return plan.drivers[user]?.color ?? (i < 0 ? '#7a8296' : PALETTE[i % PALETTE.length]!)
+}
+
 function driversOf(s: LiveState, plan: RacePlan, team: TeamInfo): Driver[] {
   const driven = drivenSeconds(s.laps)
-  return team.members.map((user, i) => ({
+  const colorOf = driverColors(plan, team.members)
+  return team.members.map((user) => ({
     user,
-    color: plan.drivers[user]?.color ?? PALETTE[i % PALETTE.length]!,
+    color: colorOf(user),
     drivenS: driven[user] ?? 0,
   }))
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import type { DashboardValue } from '../dashboard/context'
-import { DEMO_FINISH_S, DEMO_MEMBERS, DEMO_TEAM, demoCircuit, demoTraces, demoTraining, startDemo } from '../live/demo'
+import { DEMO_FINISH_S, DEMO_MEMBERS, DEMO_TEAM, demoCircuit, demoRaces, demoTraces, demoTraining, startDemo } from '../live/demo'
 import { createLiveStore } from '../live/store'
 import type { RacePlan } from '../strategy/plan'
 
@@ -32,6 +32,7 @@ function DemoRace({ finish }: { finish: boolean }) {
       loadTrack: () => Promise.resolve(demoCircuit()),
       traces: demoTraces(store),
       training: demoTraining(store),
+      races: demoRaces(),
     }),
     [store, editStrategy],
   )

@@ -4,7 +4,7 @@ import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
 import { Chat } from '../dashboard/Chat'
 import { DashboardShell } from '../dashboard/DashboardShell'
-import type { DashboardValue, GameSource, SavedSource, SealSource, StorageSource, TrainingSource } from '../dashboard/context'
+import type { DashboardValue, GameSource, RaceSource, SavedSource, SealSource, StorageSource, TrainingSource } from '../dashboard/context'
 import { traceSource } from '../dashboard/sources'
 import type { WebSocketLike } from '../live/connection'
 import { useLiveStore } from '../live/useLiveStore'
@@ -49,6 +49,7 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
     [client, id],
   )
   const driven = useCallback(() => client.runs(id), [client, id])
+  const races = useMemo<RaceSource>(() => ({ season: () => client.season(id), load: client.race }), [client, id])
   const storage = useMemo<StorageSource | undefined>(() => (isAlone() ? {
     read: () => client.storage(id), trim: (before) => client.trimStorage(id, before),
     // The room of a session comes back once the file is packed again.
@@ -61,8 +62,8 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   const role = lineup?.myRole ?? null
   const me = user?.username
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), me, notify, editStrategy, sendChat, loadTrack, traces, training, driven, storage, saved, game, keepFile, seals }),
-    [store, id, role, members, me, notify, editStrategy, sendChat, loadTrack, traces, training, driven, storage, saved, game, keepFile, seals],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), me, notify, editStrategy, sendChat, loadTrack, traces, training, driven, storage, saved, game, keepFile, seals, races, ghosts: isSolo() ? client.ghosts : undefined }),
+    [store, id, role, members, me, notify, editStrategy, sendChat, loadTrack, traces, training, driven, storage, saved, game, keepFile, seals, races, client],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 

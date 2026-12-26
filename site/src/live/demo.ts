@@ -3,10 +3,12 @@
 // site's demoRace.ts. Strategy edits stay local to the browser.
 import type {
   FieldHistory, FieldLap, FieldStop,
-  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PracticeTest, PresenceEntry, Run, SiteEvent, Snapshot, Stint,
+  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PracticeTest, PresenceEntry, RaceResult, Run, Seal, SeasonSession, SiteEvent, Snapshot, Stint,
 } from '../protocol'
 import type { Lineup, Member } from '../api/client'
-import type { TraceSource, TrainingSource } from '../dashboard/context'
+import type { RaceSource, TraceSource, TrainingSource } from '../dashboard/context'
+import { drivenSeconds } from '../engine/driveTime'
+import { bestLap } from '../engine/recap'
 import type { LiveStore } from './store'
 import type { Circuit } from '../views/map/track'
 import type { RacePlan } from '../strategy/plan'
@@ -98,9 +100,11 @@ const lapTimeOf = (car: number, lap: number, t: number) =>
   CARS[car]![2] * (1 + rainAt(t) * 0.12) + noise(car * 1000 + lap) + TYRE_DEG * ((lap - 1) % stintOf(car))
 
 // Full-course yellow every 25 min, through LMU's phases: pending, pits closed, pits open, resume.
+const YELLOW_EVERY = 1500
+const YELLOW_FOR = 240
 const yellowPhaseAt = (t: number) => {
-  const c = t % 1500
-  return c < 30 ? 1 : c < 90 ? 2 : c < 210 ? 4 : c < 240 ? 6 : 0
+  const c = t % YELLOW_EVERY
+  return c < 30 ? 1 : c < 90 ? 2 : c < 210 ? 4 : c < YELLOW_FOR ? 6 : 0
 }
 
 // Distance covered at mean pace; cars start a few metres apart on the grid.
@@ -567,6 +571,29 @@ export function demoTraces(store: LiveStore): TraceSource {
         avg_speed_kmh: (TRACK_LENGTH / l.lap_time!) * 3.6, samples: demoLapTrace(n, l.driver),
       })
     },
+  }
+}
+
+/** The same race once run, a week ago: to see it again and make its picture. */
+export function demoRaces(): RaceSource {
+  const summary = { session_id: 'demo_KEPT', kind: 'race' as const, track: TRACK_NAME, started_at_ms: Date.now() - 7 * 86_400_000 }
+  const { laps, stints, field, field_history } = demoSnapshot(RACE_SECONDS)
+  const us = field!.vehicles.find((v) => v.is_player)!
+  const result: RaceResult = {
+    finish_status: 1, position: us.position, class_position: us.class_position, cars: CARS.length, class_cars: CARS.filter((c) => c[1] === us.class).length,
+    laps: us.laps, vehicle_id: us.id, vehicle: us.vehicle, class: us.class, ended_at_ms: summary.started_at_ms + RACE_SECONDS * 1000,
+  }
+  const driven = drivenSeconds(laps)
+  const race: SeasonSession = {
+    ...summary, result, best_lap_s: bestLap(laps)?.lap_time ?? null,
+    drivers: DRIVERS.map(({ user }) => ({ driver: user, laps: laps.filter((l) => l.driver === user).length, driven_s: driven[user] ?? 0 })),
+  }
+  // A lap more in each stint than what was run.
+  const stops = stints.slice(0, -2).map((_, i) => (i + 1) * (STINT_LAPS + 1))
+  const seal: Seal = { session_id: summary.session_id, track: TRACK_NAME, at_ms: summary.started_at_ms, lap: 0, opened: true, over: true, plan: { stops, laps: laps.length }, stops: [], laps: laps.length, class_position: us.class_position }
+  return {
+    season: () => Promise.resolve([race]),
+    load: () => Promise.resolve({ session: summary, laps, stints, field: field_history!, cautions: Array.from({ length: RACE_SECONDS / YELLOW_EVERY }, (_, i) => ({ from_s: i * YELLOW_EVERY, to_s: i * YELLOW_EVERY + YELLOW_FOR })), result, plan: DEMO_PLAN, seal }),
   }
 }
 

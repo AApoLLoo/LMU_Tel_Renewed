@@ -29,8 +29,8 @@ const onTrack = (f: Field): TrackPoint[] =>
 
 const Waiting = () => <p className="m-auto p-6 text-sm text-fg-2">En attente des positions des voitures.</p>
 
-/** `compact`: a screen among others, without the legend. */
-export function TrackMap({ compact = false }: { compact?: boolean }) {
+/** `compact`: a screen among others, without the legend. `everyMs`: how often positions come, for cars to slide from one to the next. */
+export function TrackMap({ compact = false, everyMs = 500 }: { compact?: boolean; everyMs?: number }) {
   const { store, loadTrack } = useDashboard()
   const field = useLive(store, (s) => s.field)
   const sessionId = useLive(store, (s) => s.session?.session_id ?? null)
@@ -136,7 +136,7 @@ export function TrackMap({ compact = false }: { compact?: boolean }) {
           return (
             // One dash of the circuit's own line, sliding along it. A new path each half lap: at the line the dash would otherwise run the lap backwards.
             <path key={`trail${v.id}${lap < 0.5 ? 'a' : 'b'}`} data-testid="trail" d={d} pathLength={1} fill="none" stroke={v.is_player ? '#4f86ff' : carClass(v.class).color} strokeOpacity={0.55} strokeWidth={8}
-              strokeDasharray={`${TRAIL} ${1 - TRAIL}`} style={{ strokeDashoffset: TRAIL - lap, transition: 'stroke-dashoffset 500ms linear' }} />
+              strokeDasharray={`${TRAIL} ${1 - TRAIL}`} style={{ strokeDashoffset: TRAIL - lap, transition: `stroke-dashoffset ${everyMs}ms linear` }} />
           )
         })}
         {ordered.map(({ v, at }) => {
@@ -147,10 +147,9 @@ export function TrackMap({ compact = false }: { compact?: boolean }) {
           // Names near the right edge go on the left of the dot, so they are not cut off.
           const left = q.x > box.x + box.w * 0.7
           return (
-            // Positions come twice a second: the dot slides from one to the next.
             <g key={v.id} role="button" tabIndex={0} aria-label={pit ? `${v.driver} (aux stands)` : v.driver} aria-pressed={selected.has(v.id)}
               onClick={() => toggle(v.id)} onKeyDown={(e) => { if (e.key === 'Enter') toggle(v.id) }}
-              className="cursor-pointer transition-transform duration-500 ease-linear" style={{ transform: `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px)` }}>
+              className="cursor-pointer transition-transform ease-linear" style={{ transitionDuration: `${everyMs}ms`, transform: `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px)` }}>
               <circle r={v.is_player ? 15 : 10} fill={pit ? 'none' : color} stroke={pit ? color : v.is_player ? '#4f86ff' : '#04070f'} strokeWidth={v.is_player ? 6 : pit ? 4 : 2} />
               {labelled && (
                 <text x={left ? -26 : 26} y={8} textAnchor={left ? 'end' : 'start'} fontSize={24} fontWeight={600} fill="#f8fafc" stroke="#0a101d" strokeWidth={6} paintOrder="stroke">
