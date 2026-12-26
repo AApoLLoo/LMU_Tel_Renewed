@@ -265,6 +265,7 @@ const SEEN: &str = "seul_RACE_2000000000";
 struct App {
     core: Core,
     dir: tempfile::TempDir,
+    keys: [Arc<MemoryStore>; 3],
 }
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -275,13 +276,38 @@ impl App {
     }
 
     async fn start(rendezvous: bool) -> App {
-        let dir = tempfile::tempdir().unwrap();
+        Self::at(rendezvous, tempfile::tempdir().unwrap(), Default::default()).await
+    }
+
+    async fn at(rendezvous: bool, dir: tempfile::TempDir, keys: [Arc<MemoryStore>; 3]) -> App {
         std::fs::write(dir.path().join("index.html"), "<p>le site</p>").unwrap();
-        let (mut core, err) = Core::load(dir.path().into(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
+        let [a, b, c] = keys.clone();
+        let (mut core, err) = Core::load(dir.path().into(), a, b, c);
         assert_eq!(err, None);
         core.rendezvous = rendezvous;
         core.open_space(dir.path()).await;
-        App { core, dir }
+        App { core, dir, keys }
+    }
+
+    /// Leaves a lap as its page does; answers the status and what is said.
+    async fn leave_lap(&self, of: Option<&str>, time: f64, samples: usize) -> (u16, Value) {
+        let samples = (0..samples).map(|i| LapSample { distance_m: i as f64, speed_kmh: 200.0 + (i as f64 * 0.37).sin(), ..LapSample::default() }).collect();
+        let lap = LapUpload { session_id: SEEN.into(), lap: 7, driver_name: "Compte Steam".into(), lap_time: Some(time), invalidated: false, avg_speed_kmh: 180.0, samples };
+        self.own("PUT", "/pc/paddock/ghosts", Some(json!({ "of": of, "track": "Monza", "class": "LMGT3", "vehicle": "Porsche", "lap": lap }))).await
+    }
+
+    /// The laps it has, once they are `n` and all here.
+    async fn laps(&self, n: usize) -> Vec<Ghost> {
+        let mut l = GhostList { me: String::new(), ghosts: Vec::new(), coming: Vec::new(), problem: None };
+        for _ in 0..300 {
+            l = serde_json::from_value(self.own("GET", "/pc/paddock/ghosts", None).await.1).unwrap();
+            if l.ghosts.len() == n && l.coming.is_empty() {
+                l.ghosts.sort_by(|a, b| a.lap_time_s.total_cmp(&b.lap_time_s));
+                return l.ghosts;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never {n} laps: {l:?}");
     }
 
     async fn create(name: &str) -> App {
@@ -384,6 +410,70 @@ impl App {
     async fn close(mut self) {
         self.core.close().await;
     }
+}
+
+/// Tom comes when Max, who left the challenge, is no longer there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lap_outlives_its_author() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    // More than 2 MB as the page sends it.
+    let (status, list) = max.leave_lap(None, 91.5, 8000).await;
+    assert_eq!((status, &list["ghosts"][0]["name"]), (200, &json!("Max")), "{list}");
+    let challenge = lea.laps(1).await.remove(0);
+    let (status, e) = lea.leave_lap(Some(&challenge.id), 92.0, 50).await;
+    assert_eq!(status, 200, "{e}");
+    assert_eq!(max.laps(2).await[1].name, "Léa");
+    max.close().await;
+    let tom = App::join("Tom", &lea).await;
+    let laps = tom.laps(2).await;
+    assert_eq!(laps.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Max", "Léa"]);
+    let (status, lap) = tom.own("GET", &format!("/pc/paddock/ghosts/{}", challenge.id), None).await;
+    assert_eq!((status, lap["samples"].as_array().unwrap().len(), &lap["driver_name"], &lap["session_id"]), (200, 8000, &json!("Max"), &json!("")));
+    assert_eq!(tom.ask("GET", "/pc/paddock/ghosts", "faux", None).await.0, 401);
+    let (status, e) = tom.own("DELETE", &format!("/pc/paddock/ghosts/{}", challenge.id), None).await;
+    assert!(status == 422 && e["error"].as_str().unwrap().contains("auteur"), "{e}");
+    tom.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawn_lap_stays_withdrawn() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    max.leave_lap(None, 91.5, 50).await;
+    let id = lea.laps(1).await.remove(0).id;
+    let file = lea.dir.path().join(format!("fantomes/{id}.gz"));
+    assert!(file.exists());
+    let App { mut core, dir, keys } = lea;
+    core.close().await;
+    assert_eq!(max.own("DELETE", &format!("/pc/paddock/ghosts/{id}"), None).await.0, 200);
+    // She comes back with it.
+    let lea = App::at(false, dir, keys).await;
+    lea.sees(&["Max"]).await;
+    lea.laps(0).await;
+    max.laps(0).await;
+    assert!(!file.exists());
+    lea.close().await;
+    max.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leaving_forgets_the_laps() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    max.leave_lap(None, 91.5, 50).await;
+    let id = lea.laps(1).await.remove(0).id;
+    assert_eq!(max.own("DELETE", "/pc/paddock", None).await.0, 200);
+    assert!(!max.dir.path().join("fantomes").exists());
+    assert_eq!(max.own("GET", "/pc/paddock/ghosts", None).await.0, 404);
+    // Back again, my lap is still mine to withdraw.
+    max.core.paddock.join("Max", lea.core.paddock.invite().unwrap()).await.unwrap();
+    max.laps(1).await;
+    assert_eq!(max.own("DELETE", &format!("/pc/paddock/ghosts/{id}"), None).await.0, 200);
+    lea.laps(0).await;
+    max.close().await;
+    lea.close().await;
 }
 
 /// The setups of a game, each file holding `text`.

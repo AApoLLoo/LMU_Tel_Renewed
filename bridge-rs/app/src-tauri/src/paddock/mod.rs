@@ -2,6 +2,7 @@
 //! the others, as in a team race; none of them hosts anything for the rest.
 
 mod book;
+mod ghosts;
 mod page;
 
 use crate::auth_store::TokenStore;
@@ -13,19 +14,21 @@ use crate::setups;
 use crate::team::{new_secret, pc_id};
 use crate::team_keys::{Joined, TeamKeys};
 use axum::body::{Body, to_bytes};
-use axum::extract::{Request, State};
+use axum::extract::{Path as Named, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use book::{Book, Known, MAX_PCS};
+use ghosts::Ghosts;
 use iroh::{EndpointAddr, EndpointId};
 use nmfs_server::guest::{Door, VISITS};
 use nmfs_server::race::Pass;
 use nmfs_server::store::now_ms;
-use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, MyGarage, PaddockInfo, PaddockState, Seal, SetupFile};
+use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, Ghost, MyGarage, PaddockInfo, PaddockState, Seal, SetupFile};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -54,6 +57,11 @@ const CARD_LIMIT: usize = 16 * 1024;
 const GOODBYE: Duration = Duration::from_secs(2);
 /// For this long after a departure, another PC may still say that it saw the one that left.
 const GONE_MS: i64 = 60_000;
+
+/// A lap over a slow connection.
+const LAP_WAIT: Duration = Duration::from_secs(60);
+/// Before asking again the same PC for a lap that it did not give.
+const LAP_RETRY: Duration = Duration::from_secs(60);
 
 type Mesh = mesh::Mesh<Says>;
 
@@ -114,6 +122,9 @@ struct Says {
     garage: Shown,
     /// The others it knows, now and then.
     pcs: Vec<Known>,
+    /// What its list of laps comes to. 0 from an app that has none.
+    #[serde(default)]
+    ghosts: u64,
 }
 
 pub struct Paddock {
@@ -232,6 +243,7 @@ impl Paddock {
         // Chosen for the garages of this Paddock.
         self.show_setup.store(false, Ordering::Relaxed);
         room.leave().await;
+        room.ghosts.lock().unwrap().forget();
         Book { me: room.book.lock().unwrap().me.clone(), ..Book::default() }.write(&self.dir)
     }
 
@@ -280,6 +292,8 @@ impl Paddock {
         if me.is_empty() {
             return Err("Indique le nom que les autres verront".into());
         }
+        // Those of a Paddock that this PC did not leave properly are not for this one.
+        Ghosts::read(&self.dir).forget();
         Ok(Book { me, ..Book::default() })
     }
 
@@ -290,7 +304,7 @@ impl Paddock {
         };
         let mesh = Mesh::new(NET, &keys.key, secret, book.me.clone(), rendezvous, log.clone()).await?;
         let to = to.map(|a| mesh.everywhere(a));
-        let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), game: self.game.clone(), book: Mutex::new(book), to, keeper: Mutex::default(), log });
+        let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), game: self.game.clone(), book: Mutex::new(book), ghosts: Mutex::new(Ghosts::read(&self.dir)), to, keeper: Mutex::default(), log });
         // Weak: the links hold what they answer with, and the room holds the links.
         let weak = Arc::downgrade(&room);
         room.mesh.open(Box::new(move |from| weak.upgrade().map(|r| r.routes(from)).unwrap_or_default()));
@@ -314,7 +328,11 @@ impl Paddock {
         {
             let mut now = self.now.lock().unwrap();
             if now.open && now.room.is_none() {
-                *room.keeper.lock().unwrap() = Some(tokio::spawn(room.clone().tend()));
+                let kept = room.clone();
+                let keeper = async move {
+                    tokio::join!(kept.tend(), kept.share());
+                };
+                *room.keeper.lock().unwrap() = Some(tokio::spawn(keeper));
                 let book = room.book.lock().unwrap();
                 (now.me, now.problem) = (book.me.clone(), None);
                 self.show_setup.store(book.show_setup, Ordering::Relaxed);
@@ -335,6 +353,7 @@ struct Room {
     mine: Arc<Mutex<Mine>>,
     game: Arc<OnceLock<PathBuf>>,
     book: Mutex<Book>,
+    ghosts: Mutex<Ghosts>,
     /// The PC whose code was given.
     to: Option<EndpointAddr>,
     keeper: Mutex<Option<JoinHandle<()>>>,
@@ -364,7 +383,7 @@ impl Room {
         }
     }
 
-    async fn tend(self: Arc<Self>) {
+    async fn tend(&self) {
         let list = || self.book.lock().unwrap().list();
         let (mut written, mut at) = (list(), Instant::now());
         loop {
@@ -376,6 +395,44 @@ impl Room {
             }
             sleep(TICK).await;
         }
+    }
+
+    /// Takes the laps that the others have and this PC has not.
+    async fn share(&self) {
+        let mut read: HashMap<EndpointId, u64> = HashMap::new();
+        let mut tried: HashMap<(EndpointId, String), Instant> = HashMap::new();
+        loop {
+            sleep(TICK).await;
+            let there: Vec<_> = self.mesh.seen().into_iter().filter_map(|p| Some((p.id, p.says?.ghosts, self.mesh.conn(p.id)?))).collect();
+            for (id, theirs, conn) in &there {
+                let mine = self.ghosts.lock().unwrap().digest();
+                if !has_news(mine, *theirs, read.get(id).copied()) {
+                    continue;
+                }
+                let Ok(Ok(list)) = timeout(CONNECT_WAIT, http::get(conn, "/paddock/ghosts", ghosts::LIST_LIMIT)).await else { continue };
+                read.insert(*id, *theirs);
+                self.learned(serde_json::from_slice::<Vec<Ghost>>(&list).map_err(|e| e.to_string()).and_then(|l| self.ghosts.lock().unwrap().learn(l, now_ms())));
+            }
+            let missing = self.ghosts.lock().unwrap().missing();
+            tried.retain(|(_, id), at| at.elapsed() < LAP_RETRY && missing.contains(id));
+            for lap in missing {
+                for (id, _, conn) in &there {
+                    if tried.contains_key(&(*id, lap.clone())) {
+                        continue;
+                    }
+                    tried.insert((*id, lap.clone()), Instant::now());
+                    let Ok(Ok(bytes)) = timeout(LAP_WAIT, http::get(conn, &format!("/paddock/ghosts/{lap}"), ghosts::LAP_LIMIT)).await else { continue };
+                    let kept = self.ghosts.lock().unwrap().keep(&lap, &bytes);
+                    if self.learned(kept) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    fn learned(&self, done: Result<(), String>) -> bool {
+        done.map_err(|e| self.log.log(Level::Warn, format!("Défis du Paddock : {e}"))).is_ok()
     }
 
     fn write(&self) {
@@ -521,6 +578,8 @@ impl Room {
             .route("/paddock/leave", post(gone))
             .route("/paddock/setups", get(files))
             .route("/paddock/setup", post(file))
+            .route("/paddock/ghosts", get(ghost_list))
+            .route("/paddock/ghosts/{id}", get(ghost_lap))
             .route(&format!("{VISITS}/{{*rest}}"), any(visit))
             .with_state(at)
     }
@@ -540,7 +599,20 @@ async fn state(State(at): State<At>) -> Json<Says> {
     let whole = at.asked.fetch_add(1, Ordering::Relaxed) % LIST_OUT_OF < LIST_IN;
     let book = at.room.book.lock().unwrap();
     let pcs = if whole { book.pcs.clone() } else { Vec::new() };
-    Json(Says { paddock: book.name.clone(), addr: at.room.mesh.plain_addr(), garage, pcs })
+    Json(Says { paddock: book.name.clone(), addr: at.room.mesh.plain_addr(), garage, pcs, ghosts: at.room.ghosts.lock().unwrap().digest() })
+}
+
+/// Theirs is asked for only when it differs from mine, and once for each change.
+fn has_news(mine: u64, theirs: u64, read: Option<u64>) -> bool {
+    mine != 0 && theirs != 0 && theirs != mine && read != Some(theirs)
+}
+
+async fn ghost_list(State(at): State<At>) -> Json<Vec<Ghost>> {
+    Json(at.room.ghosts.lock().unwrap().all())
+}
+
+async fn ghost_lap(State(at): State<At>, Named(id): Named<String>) -> Result<Vec<u8>, StatusCode> {
+    at.room.ghosts.lock().unwrap().packed(&id).ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn gone(State(at): State<At>) -> StatusCode {
@@ -570,5 +642,20 @@ async fn visit(State(at): State<At>, req: Request) -> Response {
     match way {
         Some(way) => proxy::by(way, req).await,
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_travels_only_when_it_changes() {
+        assert!(has_news(1, 2, None));
+        assert!(!has_news(2, 2, None), "the same list");
+        assert!(!has_news(1, 2, Some(2)), "read already, whatever I kept of it");
+        assert!(has_news(1, 3, Some(2)));
+        assert!(!has_news(1, 0, None), "an older app");
+        assert!(!has_news(0, 2, None), "mine cannot be read");
     }
 }

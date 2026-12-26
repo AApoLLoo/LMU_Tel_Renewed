@@ -183,6 +183,47 @@ async fn track_outline_from_fastest_valid_lap_serves_later_sessions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn my_best_laps_by_track_and_class() {
+    let (app, max, lea, bob) = setup().await;
+    let run = async |session: &str, first_lap: i32, class: &str, vehicle: &str| {
+        sqlx::query("INSERT INTO runs (session_id, first_lap, class, vehicle) VALUES ($1, $2, $3, $4)").bind(session).bind(first_lap).bind(class).bind(vehicle).execute(&app.db).await.unwrap();
+    };
+    let (mans, spa, old) = (SESSION, "nmfs_PRACTICE_1765600000", "nmfs_PRACTICE_1765100000");
+    for (id, track) in [(mans, "Le Mans"), (spa, "Spa"), (old, "Le Mans")] {
+        session_on(&app, id, track).await;
+    }
+    run(mans, 0, "LMGT3", "Porsche").await;
+    run(mans, 4, "Hyper", "Ferrari").await;
+    run(spa, 0, "LMGT3", "BMW").await;
+    run(old, 0, "", "").await;
+    for (who, session, lap, time, invalid) in [
+        (&max, mans, 1, 240.0, false),
+        (&max, mans, 2, 235.0, false),
+        (&max, mans, 3, 230.0, true),
+        (&max, mans, 4, 210.0, false),
+        (&lea, mans, 5, 205.0, false),
+        (&max, spa, 1, 140.0, false),
+        // Its car is not known.
+        (&max, old, 1, 200.0, false),
+    ] {
+        assert_eq!(post_lap(&app, who, timed_lap(session, lap, time, invalid, 50)).await, 201);
+    }
+    let bests = async |token: &str| {
+        let (status, v) = call(&app, "GET", "/api/teams/nmfs/bests", Some(token), None).await;
+        let mut all: Vec<_> = v.as_array().into_iter().flatten().map(|b| format!("{} {} {} {} {} {}", b["track"], b["class"], b["vehicle"], b["session_id"], b["lap"], b["lap_time_s"]).replace('"', "")).collect();
+        all.sort();
+        (status, all)
+    };
+    assert_eq!(bests(&max).await, (200, vec![format!("Le Mans Hyper Ferrari {mans} 4 210.0"), format!("Le Mans LMGT3 Porsche {mans} 2 235.0"), format!("Spa LMGT3 BMW {spa} 1 140.0")]));
+    assert_eq!(bests(&lea).await.1, [format!("Le Mans Hyper Ferrari {mans} 5 205.0")]);
+    assert_eq!(bests(&bob).await.0, 403);
+    // A lap whose samples were cleared has nothing left to compare.
+    let far = SystemTime::now() + Duration::from_secs(365 * 86_400);
+    nmfs_server::retention::sweep(&app.db, 30, far).await.unwrap();
+    assert_eq!(bests(&max).await, (200, vec![]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn track_outline_from_the_game_wins_over_laps() {
     let (app, max, lea, bob) = setup().await;
     session_on(&app, SESSION, "Le Mans").await;

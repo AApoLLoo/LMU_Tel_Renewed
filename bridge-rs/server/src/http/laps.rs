@@ -14,7 +14,7 @@ use axum::{Json, Router};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
-use protocol::{LapSample, LapUpload, TrackUpload};
+use protocol::{BestLap, LapSample, LapUpload, TrackUpload};
 use serde_json::{Value, json};
 use sqlx::Row;
 use std::io::Read;
@@ -162,6 +162,35 @@ async fn sessions(State(s): State<AppState>, user: AuthUser, Path(team): Path<St
     Ok(Json(Value::Array(list)))
 }
 
+/// My fastest valid lap on each circuit and in each class, among those still recorded whole.
+async fn bests(State(s): State<AppState>, user: AuthUser, Path(team): Path<String>) -> ApiResult<Json<Vec<BestLap>>> {
+    if !can_read(&user, membership(&s.db, &team, user.id).await?) {
+        return Err(ApiError::Forbidden);
+    }
+    // The other columns are those of the row that has the minimum.
+    let rows = sqlx::query(
+        "SELECT t.session_id, t.lap, min(t.lap_time) AS lap_time, t.received_at, s.track, r.class, r.vehicle
+         FROM lap_traces t JOIN sessions s ON s.id = t.session_id
+         JOIN runs r ON r.session_id = t.session_id AND r.first_lap = (SELECT max(first_lap) FROM runs WHERE session_id = t.session_id AND first_lap <= t.lap)
+         WHERE s.team_id = $1 AND t.uploaded_by = $2 AND s.track <> '' AND r.class <> '' AND r.vehicle <> '' AND NOT t.invalidated AND t.lap_time > 0 AND t.samples_gz IS NOT NULL
+         GROUP BY s.track, r.class ORDER BY t.received_at DESC",
+    )
+    .bind(&team)
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
+    let best = |r: &sqlx::sqlite::SqliteRow| BestLap {
+        session_id: r.get("session_id"),
+        lap: r.get("lap"),
+        lap_time_s: r.get("lap_time"),
+        track: r.get("track"),
+        class: r.get("class"),
+        vehicle: r.get("vehicle"),
+        at_ms: r.get("received_at"),
+    };
+    Ok(Json(rows.iter().map(best).collect()))
+}
+
 async fn session_laps(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Json<Value>> {
     readable_session(&s, &user, &session).await?;
     let rows = sqlx::query(
@@ -267,6 +296,7 @@ async fn delete_session(State(s): State<AppState>, user: AuthUser, Path(session)
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/teams/{id}/sessions", get(sessions))
+        .route("/api/teams/{id}/bests", get(bests))
         .route("/api/teams/{id}/track", post(game_track))
         .route("/api/sessions/{id}", delete(delete_session))
         .route("/api/sessions/{id}/laps", get(session_laps))

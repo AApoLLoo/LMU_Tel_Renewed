@@ -1,10 +1,11 @@
 //! What the site of this PC asks of the Paddock, at the address the app opened it on.
 
+use super::ghosts::Post;
 use super::{House, Paddock, Room};
 use crate::peer::proxy::{as_data, inside};
 use crate::peer::{CONNECT_WAIT, Invite, Kind, http};
 use crate::setups;
-use axum::extract::{Path, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -12,7 +13,9 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use iroh::endpoint::Connection;
 use nmfs_server::guest::VISITS;
-use protocol::{PaddockState, SetupFile};
+use nmfs_server::http::laps::UPLOAD_LIMIT;
+use nmfs_server::store::now_ms;
+use protocol::{GhostList, PaddockState, SetupFile};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
@@ -53,6 +56,8 @@ impl Paddock {
         Router::new()
             .route("/pc/paddock", get(state).put(enter).delete(leave))
             .route("/pc/paddock/setups", get(my_setups).put(offer))
+            .route("/pc/paddock/ghosts", get(challenges).put(leave_lap).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)))
+            .route("/pc/paddock/ghosts/{id}", get(ghost).delete(withdraw))
             .route("/pc/garages/{garage}/setups", get(their_setups))
             .route("/pc/garages/{garage}/setup", put(save_setup))
             .route_layer(from_fn_with_state(self.clone(), only_my_page))
@@ -114,6 +119,45 @@ async fn my_setups(State(p): Home) -> Json<Option<Vec<SetupFile>>> {
 
 async fn offer(State(p): Home, Json(o): Json<Offer>) -> Response {
     done(p, async move |p| p.offer(o.show_setup, &o.offered)).await
+}
+
+const OUT: &str = "Tu n'es dans aucun Paddock";
+
+impl Room {
+    fn challenges(&self) -> GhostList {
+        self.ghosts.lock().unwrap().list(&self.id())
+    }
+
+    fn leave_lap(&self, p: Post) -> Result<(), String> {
+        let name = self.book.lock().unwrap().me.clone();
+        self.ghosts.lock().unwrap().post(&self.id(), &name, p, now_ms())
+    }
+}
+
+async fn challenges(State(p): Home) -> Response {
+    p.current().map_or_else(|| refuse(StatusCode::NOT_FOUND, OUT), |r| Json(r.challenges()).into_response())
+}
+
+/// Every answer is the whole list.
+fn changed(p: &Paddock, change: impl FnOnce(&Room) -> Result<(), String>) -> Response {
+    let Some(room) = p.current() else { return refuse(StatusCode::NOT_FOUND, OUT) };
+    match change(&room) {
+        Ok(()) => Json(room.challenges()).into_response(),
+        Err(why) => refuse(StatusCode::UNPROCESSABLE_ENTITY, &why),
+    }
+}
+
+async fn leave_lap(State(p): Home, Json(post): Json<Post>) -> Response {
+    changed(&p, |r| r.leave_lap(post))
+}
+
+async fn withdraw(State(p): Home, Path(id): Path<String>) -> Response {
+    changed(&p, |r| r.ghosts.lock().unwrap().withdraw(&r.id(), &id, now_ms()))
+}
+
+async fn ghost(State(p): Home, Path(id): Path<String>) -> Response {
+    let lap = p.current().and_then(|r| r.ghosts.lock().unwrap().lap(&id));
+    lap.map_or_else(|| refuse(StatusCode::NOT_FOUND, "Ce tour n'est pas sur ce PC"), |l| Json(l).into_response())
 }
 
 async fn their_setups(State(p): Home, Path(garage): Path<String>) -> Response {

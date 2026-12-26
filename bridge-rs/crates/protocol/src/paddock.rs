@@ -153,6 +153,50 @@ pub struct PaddockInfo {
     pub garages: Vec<Garage>,
 }
 
+/// A lap left in the Paddock.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Ghost {
+    /// 16 hexadecimal digits.
+    pub id: String,
+    /// The challenge it answers; `None` for a challenge.
+    pub of: Option<String>,
+    /// The PC of its author.
+    pub pc: String,
+    pub name: String,
+    pub track: String,
+    pub class: String,
+    pub vehicle: String,
+    pub lap_time_s: f64,
+    /// When it was left, then when it was withdrawn.
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub gone: bool,
+}
+
+/// `GET /pc/paddock/ghosts`, answered by the app itself.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct GhostList {
+    /// This PC, as an author.
+    pub me: String,
+    pub ghosts: Vec<Ghost>,
+    /// Those whose lap is not on this PC yet, by id.
+    pub coming: Vec<String>,
+    pub problem: Option<String>,
+}
+
+/// My best recorded lap on a circuit in a class.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct BestLap {
+    pub session_id: String,
+    pub lap: u32,
+    pub lap_time_s: f64,
+    pub track: String,
+    pub class: String,
+    pub vehicle: String,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+}
+
 /// `GET /pc/paddock`, answered by the app itself.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct PaddockState {

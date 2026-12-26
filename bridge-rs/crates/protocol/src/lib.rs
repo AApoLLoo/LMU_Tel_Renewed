@@ -36,4 +36,6 @@ pub fn export_all(dir: &std::path::Path) {
     PaddockState::export_all_to(dir).expect("export PaddockState");
     SetupFile::export_all_to(dir).expect("export SetupFile");
     Seal::export_all_to(dir).expect("export Seal");
+    GhostList::export_all_to(dir).expect("export GhostList");
+    BestLap::export_all_to(dir).expect("export BestLap");
 }
