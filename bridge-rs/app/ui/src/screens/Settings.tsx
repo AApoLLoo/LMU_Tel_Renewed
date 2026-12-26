@@ -4,6 +4,7 @@ import { api, errorText } from "../api";
 import type { BootState } from "../bindings/BootState";
 import type { Mode } from "../bindings/Mode";
 import Addresses from "./Addresses";
+import Backups from "./Backups";
 
 type Props = {
   boot: BootState;
@@ -40,14 +41,15 @@ function Switch({ label, help, on, onToggle }: { label: string; help: string; on
 export default function Settings({ boot, update, onChanged, onModeChanged, onTeam, onInstall, onChangeTeam, onBack }: Props) {
   const [recordLaps, setRecordLaps] = useState(boot.config.record_laps);
   const [debug, setDebug] = useState(boot.config.debug);
+  const [relay, setRelay] = useState(boot.config.relay);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Applied at once; the switch goes back if the bridge refuses.
-  async function apply(next: { recordLaps: boolean; debug: boolean; serverUrl: string; siteUrl: string }, revert: () => void) {
+  async function apply(change: Partial<Parameters<typeof api.setOptions>[0]>, revert: () => void) {
     setError(null);
     try {
-      await api.setOptions(next.recordLaps, next.debug, next.serverUrl, next.siteUrl);
+      await api.setOptions({ recordLaps, debug, relay, serverUrl: boot.config.server_url, siteUrl: boot.config.site_url, ...change });
       onChanged();
       return true;
     } catch (e) {
@@ -70,14 +72,17 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
     }
   }
   const online = boot.config.mode === "online";
-  const saved = { serverUrl: boot.config.server_url, siteUrl: boot.config.site_url };
   const toggleRecord = () => {
     setRecordLaps(!recordLaps);
-    apply({ ...saved, recordLaps: !recordLaps, debug }, () => setRecordLaps(recordLaps));
+    apply({ recordLaps: !recordLaps }, () => setRecordLaps(recordLaps));
   };
   const toggleDebug = () => {
     setDebug(!debug);
-    apply({ ...saved, recordLaps, debug: !debug }, () => setDebug(debug));
+    apply({ debug: !debug }, () => setDebug(debug));
+  };
+  const toggleRelay = () => {
+    setRelay(!relay);
+    apply({ relay: !relay }, () => setRelay(relay));
   };
 
   return (
@@ -110,6 +115,14 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
             <Switch label="Journal détaillé" help="À activer si on te le demande pour un bug" on={debug} onToggle={toggleDebug} />
           </div>
         </section>
+        {!online && (
+          <section>
+            <h3 className="mb-2 ml-1 text-xs text-fg-3">Liaison avec les autres PC</h3>
+            <div className="rounded-[14px] border border-line bg-ink-card">
+              <Switch label="Relais de secours" help="Si vos box refusent la liaison directe : à allumer sur les deux PC. Un serveur public fait suivre, sans pouvoir lire." on={relay} onToggle={toggleRelay} />
+            </div>
+          </section>
+        )}
         {online && <section>
           <h3 className="mb-2 ml-1 text-xs text-fg-3">Équipe</h3>
           <button onClick={onChangeTeam} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-[14px] border border-line bg-ink-card px-4 text-left hover:bg-ink-raised">
@@ -118,7 +131,8 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
             <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
           </button>
         </section>}
-        {online && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ recordLaps, debug, serverUrl, siteUrl }, () => {})} />}
+        {online && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ serverUrl, siteUrl }, () => {})} />}
+        <Backups />
         {error && (
           <p role="alert" className="rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs">
             {error}

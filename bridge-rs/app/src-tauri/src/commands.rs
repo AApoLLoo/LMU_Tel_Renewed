@@ -3,12 +3,14 @@
 
 use crate::api::{ApiError, Lineup, ServerApi};
 use crate::auth_store::TokenStore;
+use crate::backup::{self, Backup};
 use crate::config::{Config, DEFAULT_SITE_URL, Mode};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
 use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::paddock::{House, Paddock};
 use crate::peer::{Invite, Kind, clean_name};
+use crate::report;
 use crate::solo;
 use crate::strategies;
 use crate::team::{self, Race, RaceConfig, Reading, Role, TeamLink};
@@ -135,6 +137,7 @@ impl Core {
         let (config, err) = Config::load(&dir);
         let moved = move_old_laps(&dir.join("laps")).map_err(|e| format!("Tours en attente non repris : {e}"));
         let paddock = Arc::new(Paddock::new(&dir, paddock_keys));
+        paddock.relay.store(config.relay, Ordering::Relaxed);
         let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), paddock, log: LogSink::discard(), rendezvous: true };
         (core, err.or(moved.err()))
     }
@@ -243,6 +246,7 @@ impl Core {
             extra: self.extra(),
             port: team::PORT,
             rendezvous: self.rendezvous,
+            relay: self.paddock.relay.clone(),
             to: invite.filter(|i| !own(i)).map(|i| i.addr),
             replace: false,
             log: self.log.clone(),
@@ -495,6 +499,45 @@ impl Core {
         self.config.save(&self.dir).map_err(|e| format!("Impossible d'enregistrer les réglages : {e}"))
     }
 
+    pub fn backups(&self) -> Vec<Backup> {
+        backup::list(&self.dir)
+    }
+
+    pub fn remove_backup(&self, name: &str) -> Result<(), String> {
+        backup::remove(&self.dir, name)
+    }
+
+    /// Puts a copy of the data in their place. On success, the app must start again.
+    pub async fn restore_backup(&mut self, name: &str, site_dir: &Path) -> Result<(), String> {
+        self.may_enter_race()?;
+        self.close().await;
+        report::let_go();
+        let done = backup::restore(&self.dir, name, &backup::date_name());
+        if done.is_err() {
+            report::resume(&self.dir);
+            self.open_space(site_dir).await;
+        }
+        done
+    }
+
+    /// What goes in a report, beside the journal. Codes stay out.
+    pub fn report(&self, ui: &UiState) -> String {
+        let team = self.team_info().state;
+        let paddock = self.paddock.state();
+        let sizes = ["solo", "equipe", "laps", "sauvegardes"].map(|f| format!("{f} {} Mo", backup::size(&self.dir.join(f)) / 1_000_000));
+        let facts = [
+            ("Mode", format!("{:?}, {:?}", self.mode(), self.boot_state().solo)),
+            ("Jeu et pilote", format!("{ui:?}")),
+            ("Équipe", team.map_or("pas de course".into(), |t| format!("{:?}, PC {:?}, reprise {:?}, problème {:?}", t.role, t.pcs, t.takeover, t.problem))),
+            ("Paddock", paddock.paddock.map_or("aucun".into(), |p| p.garages.iter().map(|g| format!("{} (présent {}, bloqué {}, relais {})", g.name, g.here, g.no_direct, g.relayed)).collect::<Vec<_>>().join(", "))),
+            ("Problème du Paddock", format!("{:?}", paddock.problem)),
+            ("Réglages", serde_json::to_string(&self.config).unwrap_or_default()),
+            ("Données", sizes.join(", ")),
+            ("Sauvegardes", self.backups().into_iter().map(|b| b.name).collect::<Vec<_>>().join(" ; ")),
+        ];
+        report::text(&self.dir, &facts)
+    }
+
     pub fn boot_state(&self) -> BootState {
         let label = if self.is_solo() { solo::TEAM_LABEL } else { TEAM_LABEL };
         let (team, solo) = match (self.mode(), self.local()) {
@@ -540,11 +583,14 @@ impl Core {
         self.save()
     }
 
-    pub fn set_options(&mut self, record_laps: bool, debug: bool, server_url: String, site_url: String) -> Result<(), String> {
+    pub fn set_options(&mut self, record_laps: bool, debug: bool, relay: bool, server_url: String, site_url: String) -> Result<(), String> {
         let server_url = web_address(&server_url, "serveur")?;
         let site_url = web_address(&site_url, "site")?;
         self.config.record_laps = record_laps;
         self.config.debug = debug;
+        self.config.relay = relay;
+        // Links under way follow it.
+        self.paddock.relay.store(relay, Ordering::Relaxed);
         self.config.server_url = server_url;
         self.config.site_url = site_url;
         self.save()
@@ -611,6 +657,7 @@ pub fn export_ui_bindings(dir: &Path) {
     Lineup::export_all_to(dir).expect("export Lineup");
     LogLine::export_all_to(dir).expect("export LogLine");
     TeamInfo::export_all_to(dir).expect("export TeamInfo");
+    Backup::export_all_to(dir).expect("export Backup");
 }
 
 // ---- Tauri glue ----
@@ -878,10 +925,10 @@ pub async fn get_boot_state(state: State<'_, AppState>) -> Result<BootState, Str
 }
 
 #[tauri::command]
-pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, server_url: String, site_url: String) -> Result<(), String> {
+pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, relay: bool, server_url: String, site_url: String) -> Result<(), String> {
     let mut core = state.core.lock().await;
     let old_site = core.site_session().map(|s| s.0);
-    core.set_options(record_laps, debug, server_url, site_url)?;
+    core.set_options(record_laps, debug, relay, server_url, site_url)?;
     if app.state::<AppState>().engine.lock().unwrap().is_some() {
         restart_engine(&app, &core);
     }
@@ -910,8 +957,48 @@ pub async fn reload_site(app: AppHandle, state: State<'_, AppState>) -> Result<(
 pub fn app_log(app: &AppHandle) -> LogSink {
     let app = app.clone();
     LogSink::new(move |line| {
+        report::keep(&line);
         let _ = app.emit("log", line);
     })
+}
+
+#[tauri::command]
+pub async fn get_backups(state: State<'_, AppState>) -> Result<Vec<Backup>, String> {
+    Ok(state.core.lock().await.backups())
+}
+
+#[tauri::command]
+pub async fn remove_backup(state: State<'_, AppState>, name: String) -> Result<Vec<Backup>, String> {
+    let core = state.core.lock().await;
+    core.remove_backup(&name)?;
+    Ok(core.backups())
+}
+
+/// The data of a copy take the place of today's, then the app starts again on them.
+#[tauri::command]
+pub async fn restore_backup(app: AppHandle, state: State<'_, AppState>, name: String) -> Result<(), String> {
+    let mut core = state.core.lock().await;
+    check_mode_change(&current_ui(&state))?;
+    stop_engine(&app);
+    if let Err(e) = core.restore_backup(&name, &site_dir(&app)).await {
+        show_space(&app, &core);
+        return Err(e);
+    }
+    app.restart()
+}
+
+/// Writes a report on the desktop, shows it there, and returns its name.
+#[tauri::command]
+pub async fn write_report(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let text = state.core.lock().await.report(&current_ui(&state));
+    let dir = app.path().desktop_dir().map_err(|e| format!("Bureau introuvable : {e}"))?;
+    let name = format!("NMFS rapport {}.txt", backup::date_name());
+    let file = dir.join(&name);
+    std::fs::write(&file, text).map_err(|e| format!("Rapport non enregistré : {e}"))?;
+    use std::os::windows::process::CommandExt;
+    // Its own way of quoting: the path goes in as it is.
+    let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+    Ok(name)
 }
 
 fn current_ui(state: &AppState) -> UiState {

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { api, errorText } from "../api";
+import Backups from "./Backups";
+import Report from "./Report";
 
 /** This PC's own server did not start: the data are still there, nothing is shown without it. */
 export default function SoloError({ message, team, onChanged }: { message: string; team: boolean; onChanged: () => Promise<void> }) {
@@ -32,6 +34,8 @@ export default function SoloError({ message, team, onChanged }: { message: strin
       <button className="btn h-10" disabled={busy} onClick={() => run(() => api.setMode(team ? "solo" : "online"))}>
         {team ? "Revenir au mode Seul" : "Passer au serveur en ligne"}
       </button>
+      <Report />
+      <Backups />
     </div>
   );
 }

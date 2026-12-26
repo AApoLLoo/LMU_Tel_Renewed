@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import type { TeamInfo } from "../bindings/TeamInfo";
 import type { TeamLink } from "../bindings/TeamLink";
@@ -80,6 +80,9 @@ it("lists_the_team_at_the_host", () => {
   expect(screen.getByLabelText<HTMLInputElement>("Code de l'équipe").value).toBe("EQUIPE-abc");
   expect(screen.getByText("direct, 18 ms")).toBeTruthy();
   expect(screen.getByText(/absent/)).toBeTruthy();
+  cleanup();
+  show(inside({ pcs: [{ id: "a", name: "Léa", link: "relayed", rtt_ms: 64, hosting: false }] }));
+  expect(screen.getByText("par relais, 64 ms")).toBeTruthy();
 });
 
 /** Both stop something for everybody: never on one click. */

@@ -27,7 +27,7 @@ export default function Login({ config, onLoggedIn, onSolo, onChanged }: { confi
   async function applyAddresses(serverUrl: string, siteUrl: string) {
     setError(null);
     try {
-      await api.setOptions(config.record_laps, config.debug, serverUrl, siteUrl);
+      await api.setOptions({ recordLaps: config.record_laps, debug: config.debug, relay: config.relay, serverUrl, siteUrl });
       onChanged();
       return true;
     } catch (err) {

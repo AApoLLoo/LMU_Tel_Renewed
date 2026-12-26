@@ -85,15 +85,17 @@ test('nothing_to_visit_is_said', async () => {
   open(state(info({
     garages: [
       garage({ id: 'a', name: 'Fermée', level: 'closed', visit: null }),
-      garage({ id: 'b', name: 'Tranquille' }),
+      garage({ id: 'b', name: 'Tranquille', relayed: true }),
       garage({ id: 'c', name: 'Partie', here: false, visit: null, level: 'closed', seen_ms: yesterday.getTime() }),
       garage({ id: 'd', name: 'Bloquée', here: false, no_direct: true, visit: null, level: 'closed' }),
     ],
   })))
   expect((await card('Fermée')).textContent).toContain('Garage fermé')
   expect((await card('Tranquille')).textContent).toContain('Personne en piste')
+  expect((await card('Tranquille')).textContent).toContain('par relais')
+  expect((await card('Fermée')).textContent).not.toContain('par relais')
   expect((await card('Partie')).textContent).toContain('hier à 21:40')
-  expect((await card('Bloquée')).textContent).toContain('Pas de liaison directe possible')
+  expect((await card('Bloquée')).textContent).toContain('Relais de secours')
   expect(screen.getAllByRole('link', { name: /^Visiter/ })).toHaveLength(1)
 })
 

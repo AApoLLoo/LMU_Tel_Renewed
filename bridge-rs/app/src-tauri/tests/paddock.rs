@@ -726,7 +726,7 @@ impl Mate {
     /// Hosts, or enters the race and the Paddock of `by`.
     async fn new(n: u8, name: &str, by: Option<&Mate>) -> Mate {
         let dir = tempfile::tempdir().unwrap();
-        let config = RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: dir.path().join("equipe"), site_dir: dir.path().into(), extra: Default::default(), port: 0, rendezvous: false, to: by.map(|m| m.race.invite().addr), replace: false, log: LogSink::discard() };
+        let config = RaceConfig { key: [n; 32], secret: [5; 16], name: name.into(), dir: dir.path().join("equipe"), site_dir: dir.path().into(), extra: Default::default(), port: 0, rendezvous: false, to: by.map(|m| m.race.invite().addr), replace: false, relay: Default::default(), log: LogSink::discard() };
         let race = if by.is_some() { Race::join(config).await } else { Race::open(config).await }.unwrap();
         let paddock = Paddock::new(dir.path(), Arc::new(MemoryStore::default()));
         paddock.settle(race.house().await, None);

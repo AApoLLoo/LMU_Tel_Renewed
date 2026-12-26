@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
@@ -150,6 +151,8 @@ pub struct RaceConfig {
     pub port: u16,
     /// False in tests: addresses are given directly.
     pub rendezvous: bool,
+    /// Links may go through a relay.
+    pub relay: Arc<AtomicBool>,
     /// The PC whose code was given. Without it, those of this PC's copy are looked for.
     pub to: Option<EndpointAddr>,
     /// Joining may put this PC's copy aside.
@@ -262,7 +265,7 @@ impl Race {
         if name.is_empty() {
             return Err("Indique ton nom de pilote".into());
         }
-        let mesh = Mesh::new(NET, &c.key, c.secret, name.clone(), c.rendezvous, c.log.clone()).await?;
+        let mesh = Mesh::new(NET, &c.key, c.secret, name.clone(), c.rendezvous, c.relay, c.log.clone()).await?;
         let me = PcInfo { pc: mesh.id().to_string(), name, addr: mesh.plain_addr() };
         let to = c.to.map(|a| mesh.everywhere(a));
         let inner = Arc::new(Inner { me, dir: c.dir, mesh, seat: Mutex::default(), way: watch::Sender::default(), state: watch::Sender::default(), turn: Default::default(), to, log: c.log });

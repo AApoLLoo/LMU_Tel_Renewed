@@ -137,6 +137,8 @@ pub struct Paddock {
     pub game: Arc<OnceLock<PathBuf>>,
     /// Read by the server of a driver alone, at each event it lets out.
     pub show_setup: Arc<AtomicBool>,
+    /// Links may go through a relay.
+    pub relay: Arc<AtomicBool>,
     /// What the page of this PC signs in with.
     page: Mutex<Option<String>>,
     now: Mutex<Now>,
@@ -158,7 +160,7 @@ impl Paddock {
     /// `dir` is `%APPDATA%\NMFS`.
     pub fn new(dir: &Path, keys: Arc<dyn TokenStore>) -> Paddock {
         let now = Now { open: false, room: None, problem: None, me: String::new(), rendezvous: true, log: LogSink::discard() };
-        Paddock { dir: dir.into(), keys, mine: Arc::default(), game: Arc::default(), show_setup: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
+        Paddock { dir: dir.into(), keys, mine: Arc::default(), game: Arc::default(), show_setup: Arc::default(), relay: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
     }
 
     /// Goes back to the Paddock this PC is in, if any. `me` is offered as a name the first time.
@@ -304,7 +306,7 @@ impl Paddock {
             let now = self.now.lock().unwrap();
             (now.rendezvous, now.log.clone())
         };
-        let mesh = Mesh::new(NET, &keys.key, secret, book.me.clone(), rendezvous, log.clone()).await?;
+        let mesh = Mesh::new(NET, &keys.key, secret, book.me.clone(), rendezvous, self.relay.clone(), log.clone()).await?;
         let to = to.map(|a| mesh.everywhere(a));
         let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), game: self.game.clone(), book: Mutex::new(book), ghosts: Mutex::new(Ghosts::read(&self.dir)), to, keeper: Mutex::default(), log });
         // Weak: the links hold what they answer with, and the room holds the links.
@@ -536,7 +538,9 @@ impl Room {
         // The passes that the PCs of a race give are all good, but not the same text: always that of the first one.
         present.sort_by(|a, b| (&a.id, a.lost).cmp(&(&b.id, b.lost)));
         present.dedup_by(|a, b| a.id == b.id);
-        let here = |g: Shown| Garage { pcs: pcs.remove(&g.id).unwrap_or_default(), id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit, seal: g.seal, engineer: g.engineer };
+        // As the link that a visit takes.
+        let relayed = |id: &str| seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.garage.id == id)).all(|p| p.link == LinkState::Relayed);
+        let here = |g: Shown| Garage { relayed: relayed(&g.id), pcs: pcs.remove(&g.id).unwrap_or_default(), id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit, seal: g.seal, engineer: g.engineer };
         let mut garages: Vec<Garage> = present.into_iter().map(here).collect();
         let book = self.book.lock().unwrap();
         for k in book.pcs.iter().filter(|k| !k.left) {
@@ -546,7 +550,7 @@ impl Room {
                 continue;
             }
             let no_direct = link.is_some_and(|p| p.link == LinkState::NotDirect);
-            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, engineer: None, pcs: Vec::new() });
+            garages.push(Garage { id, name, here: false, no_direct, relayed: false, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, engineer: None, pcs: Vec::new() });
         }
         garages.sort_by_cached_key(|g| (!g.here, g.live.is_none(), Reverse(if g.here { 0 } else { g.seen_ms }), g.name.to_lowercase()));
         let others = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.garage.id != mine.id)).count();

@@ -128,6 +128,9 @@ pub struct Garage {
     pub here: bool,
     /// Away because the two connections do not let each other through.
     pub no_direct: bool,
+    /// Here, but through a relay.
+    #[serde(default)]
+    pub relayed: bool,
     #[ts(type = "number")]
     pub seen_ms: i64,
     pub level: GarageLevel,

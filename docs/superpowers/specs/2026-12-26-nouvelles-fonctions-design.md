@@ -16,7 +16,7 @@ l'arrivée (garde-fou à 200 relais), donc `lookahead` disparaît.
 **Sauvegardes.** Au démarrage, avant d'ouvrir les données : si la version de l'appli a changé depuis le
 dernier lancement, tout le dossier de données (sauf les sauvegardes) est copié dans
 `sauvegardes\<date> (<version d'avant>)`. Cela couvre la mise à jour automatique et l'installeur lancé
-à la main. On garde les 3 dernières. Réglages > Sauvegardes : liste, « Sauvegarder maintenant »,
+à la main. On garde les 3 dernières. Réglages > Sauvegardes : liste et
 « Revenir à celle-ci ». Revenir met d'abord les données actuelles de côté, dans une sauvegarde qui
 n'est jamais effacée toute seule. Une copie qui échoue est dite dans le journal, et retentée au
 lancement suivant.

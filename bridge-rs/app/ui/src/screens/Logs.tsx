@@ -1,5 +1,6 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
+import Report from "./Report";
 import type { Level } from "../bindings/Level";
 import type { LogLine } from "../bindings/LogLine";
 
@@ -49,6 +50,7 @@ export default function Logs({ lines }: { lines: LogLine[] }) {
           {copied ? "Copié" : "Copier"}
         </button>
       </div>
+      <Report />
       <ol className="min-h-0 flex-1 overflow-y-auto px-4 py-2 font-mono text-xs leading-6">
         {shown.length === 0 && <li className="text-fg-3">Aucune ligne.</li>}
         {shown.map((l, i) => (

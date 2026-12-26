@@ -1,14 +1,15 @@
 //! Direct links between all the PCs of a group. Each one calls and answers; inside a link, both
 //! ends can ask the other for something.
 
-use super::{CONNECT_WAIT, DIRECT_WAIT, HELLO_LIMIT, INDIRECT_MAX, Invite, LinkState, NOT_DIRECT, TICK, clean_name, closed_with, http, is_direct, wait_direct};
+use super::{CONNECT_WAIT, DIRECT_WAIT, HELLO_LIMIT, INDIRECT_MAX, Invite, LinkState, NOT_DIRECT, TICK, clean_name, closed_with, http, is_direct, rtt, wait_direct};
 use crate::log::{Level, LogSink};
 use axum::Router;
-use iroh::endpoint::{Connection, VarInt, default_relay_mode, presets};
+use iroh::endpoint::{Builder, Connection, VarInt, default_relay_mode, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -86,6 +87,7 @@ struct Peer<S> {
     /// Both ends may call at the same time: the last link is used.
     lines: Vec<Line>,
     rtt_ms: Option<u32>,
+    relayed: bool,
     heard: Instant,
     says: Option<S>,
     calling: bool,
@@ -96,7 +98,7 @@ struct Peer<S> {
 impl<S> Peer<S> {
     fn new(addr: EndpointAddr) -> Peer<S> {
         let now = Instant::now();
-        Peer { name: String::new(), addr, lines: Vec::new(), rtt_ms: None, heard: now, says: None, calling: false, next_call: now, refused: None }
+        Peer { name: String::new(), addr, lines: Vec::new(), rtt_ms: None, relayed: false, heard: now, says: None, calling: false, next_call: now, refused: None }
     }
 
     fn conn(&self) -> Option<&Connection> {
@@ -129,6 +131,8 @@ pub(crate) struct Mesh<S> {
     secret: Mutex<[u8; 16]>,
     name: String,
     rendezvous: bool,
+    /// The driver accepts links that go through a relay. May change at any time.
+    relay: Arc<AtomicBool>,
     log: LogSink,
     peers: Mutex<BTreeMap<EndpointId, Peer<S>>>,
     routes: OnceLock<Routes>,
@@ -142,11 +146,15 @@ fn close(conn: &Connection, code: u32) {
 }
 
 impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
-    pub async fn new(net: Net, key: &[u8; 32], secret: [u8; 16], name: String, rendezvous: bool, log: LogSink) -> Result<Arc<Self>, String> {
-        let relay = if rendezvous { default_relay_mode() } else { RelayMode::Disabled };
-        let endpoint = Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(key)).relay_mode(relay).alpns(vec![net.alpn.to_vec()]);
+    pub async fn new(net: Net, key: &[u8; 32], secret: [u8; 16], name: String, rendezvous: bool, relay: Arc<AtomicBool>, log: LogSink) -> Result<Arc<Self>, String> {
+        let relays = if rendezvous { default_relay_mode() } else { RelayMode::Disabled };
+        let endpoint = Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(key)).relay_mode(relays).alpns(vec![net.alpn.to_vec()]);
+        Self::with(net, endpoint, secret, name, rendezvous, relay, log).await
+    }
+
+    async fn with(net: Net, endpoint: Builder, secret: [u8; 16], name: String, rendezvous: bool, relay: Arc<AtomicBool>, log: LogSink) -> Result<Arc<Self>, String> {
         let endpoint = endpoint.bind().await.map_err(|e| format!("Liaison impossible : {e}"))?;
-        Ok(Arc::new(Mesh { net, endpoint, secret: Mutex::new(secret), name, rendezvous, log, peers: Mutex::default(), routes: OnceLock::new(), tasks: Mutex::default(), news: Notify::new() }))
+        Ok(Arc::new(Mesh { net, endpoint, secret: Mutex::new(secret), name, rendezvous, relay, log, peers: Mutex::default(), routes: OnceLock::new(), tasks: Mutex::default(), news: Notify::new() }))
     }
 
     /// Answers the other PCs from now on.
@@ -187,6 +195,10 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
         default_relay_mode().relay_map().urls::<Vec<RelayUrl>>().into_iter().fold(addr, EndpointAddr::with_relay_url)
     }
 
+    fn may_relay(&self) -> bool {
+        self.relay.load(Ordering::Relaxed)
+    }
+
     fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
         let mut tasks = self.tasks.lock().unwrap();
         while tasks.try_join_next().is_some() {}
@@ -204,13 +216,13 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
         for p in peers.values_mut() {
             let dead = p.heard.elapsed() > DEAD;
             for l in &mut p.lines {
-                let rtt = is_direct(&l.conn);
-                if rtt.is_some() {
+                let direct = is_direct(&l.conn).is_some();
+                if direct || self.may_relay() {
                     l.bad_since = None;
                 } else if l.bad_since.get_or_insert_with(Instant::now).elapsed() > INDIRECT_MAX {
                     close(&l.conn, INDIRECT);
                 }
-                p.rtt_ms = rtt.map(|d| d.as_millis() as u32);
+                (p.rtt_ms, p.relayed) = (rtt(&l.conn).map(|d| d.as_millis() as u32), !direct);
                 if dead {
                     close(&l.conn, 0);
                 }
@@ -237,12 +249,14 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
 
     async fn reach(&self, addr: &EndpointAddr) -> Result<(Connection, String), Refusal> {
         let Ok(Ok(conn)) = tokio::time::timeout(CONNECT_WAIT, self.endpoint.connect(addr.clone(), self.net.alpn)).await else { return Err(Refusal::Away) };
-        if !wait_direct(&conn).await {
+        // With a relay, the direct way is still looked for, and taken as soon as it is found.
+        if !self.may_relay() && !wait_direct(&conn, Instant::now() + DIRECT_WAIT).await {
             close(&conn, INDIRECT);
             return Err(Refusal::NotDirect);
         }
         let hello = serde_json::to_vec(&Hello { secret: *self.secret.lock().unwrap(), name: self.name.clone() }).expect("hello serializes");
-        let answer = tokio::time::timeout(CONNECT_WAIT, async {
+        // The other PC may be the one that waits for a direct way.
+        let answer = tokio::time::timeout(DIRECT_WAIT + CONNECT_WAIT, async {
             let (mut send, mut recv) = conn.open_bi().await.ok()?;
             send.write_all(&hello).await.ok()?;
             send.finish().ok()?;
@@ -269,6 +283,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
 
     /// Checks the code. The error tells the other PC why not.
     async fn welcome(&self, conn: &Connection) -> Result<String, u32> {
+        let end = Instant::now() + DIRECT_WAIT;
         let hello = tokio::time::timeout(DIRECT_WAIT + CONNECT_WAIT, async {
             let (send, mut recv) = conn.accept_bi().await.ok()?;
             Some((send, serde_json::from_slice::<Hello>(&recv.read_to_end(HELLO_LIMIT).await.ok()?).ok()?))
@@ -277,7 +292,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
         if hello.secret != *self.secret.lock().unwrap() {
             return Err(BAD_CODE);
         }
-        if !wait_direct(conn).await {
+        if !self.may_relay() && !wait_direct(conn, end).await {
             return Err(INDIRECT);
         }
         // The code may have changed meanwhile.
@@ -314,7 +329,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
                 self.log.log(Level::Info, format!("{} : relié à {name}", self.net.label));
             }
             (p.name, p.heard, p.refused) = (name, Instant::now(), None);
-            p.rtt_ms = is_direct(&conn).map(|d| d.as_millis() as u32);
+            (p.rtt_ms, p.relayed) = (rtt(&conn).map(|d| d.as_millis() as u32), is_direct(&conn).is_none());
             p.lines.push(Line { conn: conn.clone(), bad_since: None });
         }
         self.spawn(self.clone().listen(conn.clone()));
@@ -367,6 +382,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
     pub fn seen(&self) -> Vec<Seen<S>> {
         let peers = self.peers.lock().unwrap();
         let link = |p: &Peer<S>| match p.refused {
+            _ if p.alive() && p.relayed => LinkState::Relayed,
             _ if p.alive() => LinkState::Direct,
             Some(Refusal::NotDirect) => LinkState::NotDirect,
             _ => LinkState::Connecting,
@@ -422,7 +438,7 @@ mod tests {
 
     async fn pc(key: u8) -> Arc<Mesh<u8>> {
         let net = Net { alpn: b"nmfs/essai/1", state: "/state", label: "Essai", away: "absent", retry: Duration::from_millis(200), max: 2 };
-        let mesh = Mesh::new(net, &[key; 32], [7; 16], format!("PC {key}"), false, LogSink::discard()).await.unwrap();
+        let mesh = Mesh::new(net, &[key; 32], [7; 16], format!("PC {key}"), false, Arc::default(), LogSink::discard()).await.unwrap();
         mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))));
         mesh
     }
@@ -436,6 +452,51 @@ mod tests {
             }
         };
         tokio::time::timeout(Duration::from_secs(20), done).await.expect("in time");
+    }
+
+    /// Two boxes that refuse each other, through the public relays. Needs the Internet: `--ignored`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn a_relay_links_two_pcs_only_when_both_accept_it() {
+        let far = async |key: u8, relay: &Arc<AtomicBool>| {
+            let net = Net { alpn: b"nmfs/essai/1", state: "/state", label: "Essai", away: "absent", retry: Duration::from_millis(200), max: 3 };
+            let endpoint = Endpoint::builder(presets::Minimal).secret_key(SecretKey::generate()).relay_mode(default_relay_mode()).alpns(vec![net.alpn.to_vec()]).clear_ip_transports();
+            let mesh = Mesh::with(net, endpoint, [7; 16], format!("PC {key}"), true, relay.clone(), LogSink::discard()).await.unwrap();
+            mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))));
+            mesh
+        };
+        let (yes, no) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
+        let (a, b, c) = (far(1, &yes).await, far(2, &yes).await, far(3, &no).await);
+        let found = async {
+            while ![&a, &b, &c].iter().all(|m| m.found()) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), found).await.expect("a relay answers");
+        let at = [a.everywhere(EndpointAddr::new(a.id()))];
+        until(&b, &at, |m| m.seen().iter().any(|p| p.says == Some(1) && p.link == LinkState::Relayed && p.rtt_ms.is_some())).await;
+        // One of the two does not want it.
+        let refused = async {
+            while c.refused(a.id()) != Some(Refusal::NotDirect) {
+                c.tend(&at);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), refused).await.expect("refused by the caller");
+        let to_c = [c.everywhere(EndpointAddr::new(c.id()))];
+        let refused = async {
+            while b.refused(c.id()) != Some(Refusal::NotDirect) {
+                b.tend(&to_c);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(50), refused).await.expect("refused by the one called");
+        // It no longer wants it: cut at once.
+        yes.store(false, Ordering::Relaxed);
+        until(&a, &[], |m| m.seen().iter().all(|p| p.says.is_none())).await;
+        for m in [a, b, c] {
+            m.stop().await;
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

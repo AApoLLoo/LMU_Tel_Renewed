@@ -40,6 +40,36 @@ async fn fresh_install_is_solo() {
     core.close_space().await;
 }
 
+/// The app starts again after a return; without one that succeeds, it goes on as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_of_the_data_takes_their_place() {
+    use nmfs_bridge_lib::backup::before_update;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("solo/nmfs.db");
+    let site = tempfile::tempdir().unwrap();
+    let mut core = load(dir.path()).0;
+    core.rendezvous = false;
+    core.open_space(site.path()).await;
+    core.close().await;
+    let first = std::fs::read(&file).unwrap();
+    let name = before_update(dir.path(), "9.9.9", "2026-01-01").unwrap().unwrap();
+
+    core.open_space(site.path()).await;
+    assert!(core.restore_backup("autre", site.path()).await.unwrap_err().contains("n'existe plus"));
+    assert!(core.engine_params().is_some(), "open again");
+    core.restore_backup(&name, site.path()).await.unwrap();
+    assert!(std::fs::read(&file).unwrap() == first, "the file of the copy");
+    assert_eq!(core.backups().iter().map(|b| b.name.contains("avant un retour")).collect::<Vec<_>>(), [true, false]);
+    core.remove_backup(&name).unwrap();
+    assert_eq!(core.backups().len(), 1);
+    core.open_space(site.path()).await;
+    assert!(core.engine_params().is_some());
+
+    let said = core.report(&Default::default());
+    assert!(said.contains("Mode : Solo, Ready") && said.contains("Paddock : aucun") && said.contains("avant un retour"), "{said}");
+    core.close().await;
+}
+
 #[test]
 fn old_local_config_becomes_solo() {
     let dir = tempfile::tempdir().unwrap();
@@ -63,7 +93,7 @@ fn old_remote_config_stays_online() {
 fn chosen_options_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     old_config(dir.path(), "http://127.0.0.1:8080");
-    load(dir.path()).0.set_options(false, false, "http://127.0.0.1:8080".into(), "http://127.0.0.1:4173".into()).unwrap();
+    load(dir.path()).0.set_options(false, false, false, "http://127.0.0.1:8080".into(), "http://127.0.0.1:4173".into()).unwrap();
     assert!(!load(dir.path()).0.boot_state().config.record_laps);
 }
 
@@ -110,7 +140,7 @@ async fn solo_token_never_in_keyring_nor_config() {
     tokens.set("online-jwt").unwrap();
     core.open_space(dir.path()).await;
     let token = core.engine_params().unwrap().token;
-    core.set_options(true, true, "https://exemple.fr".into(), "https://site.fr".into()).unwrap();
+    core.set_options(true, true, false, "https://exemple.fr".into(), "https://site.fr".into()).unwrap();
     assert_eq!(tokens.get().as_deref(), Some("online-jwt"));
     assert!(!std::fs::read_to_string(dir.path().join("config.json")).unwrap().contains(&token));
 

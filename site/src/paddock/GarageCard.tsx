@@ -30,7 +30,7 @@ function Live({ live }: { live: GarageLive }) {
 }
 
 function status(g: Garage, now: number): string | null {
-  if (g.no_direct) return 'Pas de liaison directe possible entre vos deux connexions Internet'
+  if (g.no_direct) return 'Pas de liaison directe possible entre vos deux connexions Internet : allumez « Relais de secours » sur les deux PC, dans Réglages'
   if (!g.here) return `Dernière présence : ${momentText(g.seen_ms, now)}`
   if (!g.visit || g.level === 'closed') return 'Garage fermé'
   return g.live ? null : 'Personne en piste'
@@ -52,6 +52,7 @@ export function GarageCard({ garage: g, now, rival, wall }: {
       <h2 className="truncate text-lg font-semibold italic text-fg-1" title={g.name}>{g.name}</h2>
       {g.live && <Live live={g.live} />}
       {said && <p>{said}</p>}
+      {g.relayed && <p>Relié par relais</p>}
       {g.seal && (g.seal.opened
         ? <p><Link to="/paddock/plans" className="underline underline-offset-4 hover:text-fg-1">Plan ouvert</Link></p>
         : <p>Plan sous scellés depuis le tour {g.seal.lap}</p>)}

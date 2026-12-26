@@ -16,7 +16,11 @@ here: boolean,
 /**
  * Away because the two connections do not let each other through.
  */
-no_direct: boolean, seen_ms: number, level: GarageLevel, live: GarageLive | null, 
+no_direct: boolean, 
+/**
+ * Here, but through a relay.
+ */
+relayed: boolean, seen_ms: number, level: GarageLevel, live: GarageLive | null, 
 /**
  * A visit shows the values of its car's setup.
  */

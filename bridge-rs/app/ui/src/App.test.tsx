@@ -7,7 +7,7 @@ import App from "./App";
 const online: BootState = {
   logged_in: true,
   team: ["nmfs", "NMFS 24h"],
-  config: { mode: "online", team_id: "nmfs", team_label: "NMFS 24h", record_laps: false, debug: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
+  config: { mode: "online", team_id: "nmfs", team_label: "NMFS 24h", record_laps: false, debug: false, relay: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
   solo: { kind: "off" },
   version: "0.1.0",
 };
@@ -18,7 +18,7 @@ let boot: BootState;
 beforeEach(() => {
   boot = online;
   invokeMock.mockReset();
-  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : null));
+  invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_backups" ? [] : null));
 });
 
 const lastPanel = () => invokeMock.mock.calls.filter(([cmd]) => cmd === "set_panel").at(-1)?.[1];
@@ -84,7 +84,7 @@ it("online_address_can_be_set_before_signing_in", async () => {
   await screen.findByRole("button", { name: "Se connecter" });
   fireEvent.change(screen.getByLabelText("Adresse du serveur"), { target: { value: "https://equipe.fr" } });
   await click("Appliquer");
-  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, serverUrl: "https://equipe.fr", siteUrl: "y" });
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, relay: false, serverUrl: "https://equipe.fr", siteUrl: "y" });
   expect(screen.getByRole("button", { name: "Se connecter" })).toBeTruthy();
 });
 
@@ -190,7 +190,7 @@ it("a_race_opens_from_the_settings_and_has_its_tab", async () => {
       boot = { ...solo, team: ["equipe", "Course en équipe"], config: { ...solo.config, mode: "team", hosting: true } };
       link = { role: "host", code: "", pcs: [], takeover: "too_few", problem: null, other: null, newer: null, stopped_at: null };
     }
-    return Promise.resolve(cmd === "get_boot_state" ? boot : cmd === "get_team" ? { state: link, last_host: null, has_copy: true, old_copies: [] } : null);
+    return Promise.resolve(cmd === "get_backups" ? [] : cmd === "get_boot_state" ? boot : cmd === "get_team" ? { state: link, last_host: null, has_copy: true, old_copies: [] } : null);
   });
   render(<App />);
   await screen.findByRole("button", { name: "Bridge" });

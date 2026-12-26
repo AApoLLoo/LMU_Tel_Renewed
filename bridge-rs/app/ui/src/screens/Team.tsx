@@ -18,8 +18,9 @@ type Ask = "leave" | "end" | "code" | "restart" | "follow";
 const CARD = "rounded-[14px] border border-line bg-ink-card";
 const ALERT = "rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs";
 
+const linked = (pc: Pc) => pc.link === "direct" || pc.link === "relayed";
 const linkText = (pc: Pc) =>
-  pc.link === "direct" ? (pc.rtt_ms == null ? "direct" : `direct, ${pc.rtt_ms} ms`) : pc.link === "not_direct" ? "pas de liaison directe, nouvel essai…" : "absent, reconnexion dès son retour";
+  linked(pc) ? [pc.link === "direct" ? "direct" : "par relais", pc.rtt_ms != null && `${pc.rtt_ms} ms`].filter(Boolean).join(", ") : pc.link === "not_direct" ? "pas de liaison directe, nouvel essai…" : "absent, reconnexion dès son retour";
 
 const TAKEOVER: Record<Takeover, string> = {
   ready: "Reprise automatique prête : si l'hôte s'arrête, un autre PC héberge à sa place en quelques secondes.",
@@ -243,7 +244,7 @@ export default function Team({ info, name: known, onMoved, onBack }: Props) {
           {state.pcs.length === 0 && <p className="p-4 text-fg-2">Personne pour l'instant. L'équipe colle le code dans Réglages, « Course en équipe ».</p>}
           {state.pcs.map((pc) => (
             <div key={pc.id} className="flex items-center gap-3 px-4 py-3">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${pc.link === "direct" ? "bg-pos" : "bg-fg-3"}`} aria-hidden />
+              <span className={`h-2 w-2 shrink-0 rounded-full ${linked(pc) ? "bg-pos" : "bg-fg-3"}`} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{pc.name}</span>
                 <span className="block font-mono text-xs text-fg-3">{linkText(pc)}</span>

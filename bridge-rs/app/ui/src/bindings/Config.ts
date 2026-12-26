@@ -8,7 +8,11 @@ export type Config = { mode: Mode, team_id: string | null, team_label: string | 
 /**
  * Account name from the last login: the bridge compares it with the active driver.
  */
-username: string | null, record_laps: boolean, debug: boolean, server_url: string, 
+username: string | null, record_laps: boolean, debug: boolean, 
+/**
+ * Without a direct link, one through a public relay is accepted.
+ */
+relay: boolean, server_url: string, 
 /**
  * The team site, shown beside the bridge.
  */

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Backup } from "./bindings/Backup";
 import type { BootState } from "./bindings/BootState";
 import type { Lineup } from "./bindings/Lineup";
 import type { Mode } from "./bindings/Mode";
@@ -11,8 +12,7 @@ export const api = {
   logout: () => invoke<void>("logout"),
   listTeams: () => invoke<Lineup[]>("list_teams"),
   chooseTeam: (teamId: string, label: string) => invoke<void>("choose_team", { teamId, label }),
-  setOptions: (recordLaps: boolean, debug: boolean, serverUrl: string, siteUrl: string) =>
-    invoke<void>("set_options", { recordLaps, debug, serverUrl, siteUrl }),
+  setOptions: (o: { recordLaps: boolean; debug: boolean; relay: boolean; serverUrl: string; siteUrl: string }) => invoke<void>("set_options", o),
   setMode: (mode: Mode) => invoke<void>("set_mode", { mode }),
   retrySolo: () => invoke<void>("retry_solo"),
   setPanel: (open: boolean) => invoke<void>("set_panel", { open }),
@@ -33,6 +33,12 @@ export const api = {
   /** Opens the last copy to read it, or an older one. */
   teamRead: (copy: string | null) => invoke<void>("team_read", { copy }),
   teamNewCode: () => invoke<void>("team_new_code"),
+  backups: () => invoke<Backup[]>("get_backups"),
+  /** The app starts again on them. */
+  restoreBackup: (name: string) => invoke<void>("restore_backup", { name }),
+  removeBackup: (name: string) => invoke<Backup[]>("remove_backup", { name }),
+  /** Its name on the desktop. */
+  writeReport: () => invoke<string>("write_report"),
 };
 
 /** Subscribes to a backend event; the returned function unsubscribes (safe to call before `listen` resolves). */

@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth_store;
+pub mod backup;
 pub mod commands;
 pub mod config;
 pub mod convert;
@@ -15,6 +16,7 @@ pub mod peer;
 pub mod race;
 pub mod rates;
 pub mod recorder;
+pub mod report;
 pub mod setups;
 pub mod shell;
 pub mod solo;
@@ -29,7 +31,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
 
 const ACCOUNT_KEY: &str = "nmfs-bridge";
 const TEAM_KEY: &str = "nmfs-bridge-equipe";
@@ -82,6 +84,8 @@ pub fn run() {
         Ok(dir) => dir,
         Err(e) => return say(&format!("NMFS n'a pas pu reprendre les données de FBT Bridge, et ne démarre pas pour ne rien perdre.\n\nQuitte FBT Bridge (clic droit sur son icône près de l'heure, puis Quitter), puis relance NMFS.\n\n{e}")),
     };
+    let copied = backup::before_update(&dir, env!("CARGO_PKG_VERSION"), &backup::date_name());
+    report::keep_in(&dir);
     let (core, config_error) = Core::load(dir, Arc::new(KeyringStore::new(ACCOUNT_KEY)), Arc::new(KeyringStore::new(TEAM_KEY)), Arc::new(KeyringStore::new(PADDOCK_KEY)));
     if let Some(dir) = setups::game_dir() {
         let _ = core.paddock.game.set(dir);
@@ -111,7 +115,11 @@ pub fn run() {
             commands::team_follow,
             commands::team_read,
             commands::team_new_code,
-            commands::get_team
+            commands::get_team,
+            commands::get_backups,
+            commands::restore_backup,
+            commands::remove_backup,
+            commands::write_report
         ])
         .setup(move |app| {
             shell::build_window(app)?;
@@ -146,8 +154,14 @@ pub fn run() {
                 core.open_space(&commands::site_dir(&handle)).await;
             });
             tauri::async_runtime::spawn(async move {
+                let journal = commands::app_log(&handle);
+                match copied {
+                    Ok(None) => {}
+                    Ok(Some(name)) => journal.info(format!("Nouvelle version : tes données ont été copiées dans la sauvegarde « {name} »")),
+                    Err(e) => journal.error(format!("Tes données n'ont pas pu être copiées avant la nouvelle version : {e}")),
+                }
                 if let Some(e) = config_error {
-                    let _ = handle.emit("log", log::LogLine { at_ms: 0, level: log::Level::Warn, text: e });
+                    journal.warn(e);
                 }
                 let state = handle.state::<AppState>();
                 let core = state.core.lock().await;
