@@ -1,10 +1,10 @@
 import type { Seal } from '../protocol'
-import { calculateStrategy, type StrategyInput } from './strategyEngine'
+import type { StrategyInput } from './strategyEngine'
 import { judge, planOf, ranked, verdict } from './sealed'
 
 const input = (o: Partial<StrategyInput>): StrategyInput => ({
   currentLap: 10, carCategory: 'LMP2', fuelCurrent: 60, fuelMax: 90, fuelAvgCons: 3, veAvgCons: 0, veLastLapCons: 0, strategyEstPitTime: 0,
-  currentStint: 0, raceTimeRemaining: 20000, avgLapTimeSeconds: 200, leaderLaps: 12, leaderAvgLapTime: 200, activeDriver: 'a', sessionMode: 'RACE',
+  currentStint: 0, raceTimeRemaining: 20000, avgLapTimeSeconds: 200, leaderAvgLapTime: 200, activeDriver: 'a', sessionMode: 'RACE',
   drivers: [], stintConfig: {}, stintNotes: {}, fuelCons: 3, veCons: 0, tankCapacity: 90, isHypercar: false, isLMGT3: false, allVehicles: [], ...o,
 })
 
@@ -51,6 +51,7 @@ test('the_fairest_plan_comes_first', () => {
 
 test('what_is_sealed_is_what_remains', () => {
   const plan = (o: Partial<StrategyInput> = {}) => planOf(input(o))
+  // 20000 s less three stops of 63 s: 99.1 laps, the last one finished.
   expect(plan()).toEqual({ laps: 110, stops: [30, 60, 90] })
   // A stop already made is no part of it.
   expect(plan({ currentStint: 2 })).toEqual({ laps: 110, stops: [30, 60, 90] })
@@ -62,8 +63,8 @@ test('what_is_sealed_is_what_remains', () => {
 })
 
 test('a_race_of_24_h_is_sealed_whole', () => {
-  const start = input({ leaderLaps: 1, leaderAvgLapTime: 210, currentLap: 1, raceTimeRemaining: 86400, avgLapTimeSeconds: 210, fuelMax: 36, fuelCurrent: 33 })
-  expect(calculateStrategy(start).complete).toBe(false)
+  const start = input({ leaderAvgLapTime: 210, currentLap: 1, raceTimeRemaining: 86400, avgLapTimeSeconds: 210, fuelMax: 36, fuelCurrent: 33 })
   const whole = planOf(start)!
-  expect([whole.laps, whole.stops.length, whole.stops[0], whole.stops.at(-1)]).toEqual([412, 34, 12, 408])
+  // The leader takes the flag at 86520 s; less 33 stops of 63 s: 402.1 laps, the last one finished.
+  expect([whole.laps, whole.stops.length, whole.stops[0], whole.stops.at(-1)]).toEqual([404, 33, 12, 396])
 })

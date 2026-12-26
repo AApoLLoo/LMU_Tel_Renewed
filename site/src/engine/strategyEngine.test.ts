@@ -14,7 +14,6 @@ const baseInput = (overrides: Partial<StrategyInput> = {}): StrategyInput => ({
   currentStint: 0,
   raceTimeRemaining: 5900,
   avgLapTimeSeconds: 100,
-  leaderLaps: 0,
   leaderAvgLapTime: 0,
   activeDriver: 'a',
   sessionMode: 'RACE',
@@ -31,14 +30,45 @@ const baseInput = (overrides: Partial<StrategyInput> = {}): StrategyInput => ({
 })
 
 describe('calculateStrategy: race length', () => {
-  it('projects total laps from the leader when leader data exists', () => {
-    const s = calculateStrategy(baseInput({ leaderLaps: 10, leaderAvgLapTime: 200, raceTimeRemaining: 3600 }))
-    expect(s.totalLaps).toBe(10 + 3600 / 200)
+  // On a full tank, 25 laps of 100 s.
+  const full = { fuelCurrent: 100, strategyEstPitTime: 72 } // a stop: 28 + 72 = 100 s, one lap
+  const car = (o: Partial<FieldVehicle>) => ({ id: 1, is_player: false, driver: 'x', ...o }) as FieldVehicle
+
+  it('counts my own laps, less my stops', () => {
+    // 5900 s: 25 laps, a stop, 25 laps, a stop, 7 laps.
+    const s = calculateStrategy(baseInput(full))
+    expect(s.stints.map((st) => st.lapsCount)).toEqual([25, 25, 7])
+    expect(s.totalLaps).toBe(1 + 57)
   })
 
-  it('falls back to own lap and average without leader data', () => {
-    const s = calculateStrategy(baseInput())
-    expect(s.totalLaps).toBe(1 + 5900 / 100)
+  it('a slower class never counts the laps of the leader', () => {
+    // The leader laps in 80 s: 73 laps more for that car.
+    const s = calculateStrategy(baseInput({ ...full, leaderAvgLapTime: 80 }))
+    // The flag falls as it crosses the line after 5900 s, at 5920 s: 57.2 laps, and mine finishes the one it is on.
+    expect(s.totalLaps).toBe(1 + 58)
+  })
+
+  it('counts the part of the lap already run', () => {
+    const at = (lap_distance_m: number) => calculateStrategy(baseInput({ ...full, raceTimeRemaining: 260, trackLength: 1000, allVehicles: [car({ is_player: true, laps: 1, lap_distance_m })] })).totalLaps
+    expect(at(0)).toBe(1 + 3) // 2.6 laps left: the third is finished
+    expect(at(500)).toBe(1 + 4) // 3.1 from the last crossing
+  })
+
+  it('takes the lap time the game expects of my car before a timed lap', () => {
+    const s = calculateStrategy(baseInput({ ...full, avgLapTimeSeconds: 0, raceTimeRemaining: 1000, allVehicles: [car({ is_player: true, estimated_lap_s: 125 })] }))
+    expect(s.totalLaps).toBe(1 + 8)
+  })
+
+  it('plans a race of 24 h to its end', () => {
+    const s = calculateStrategy(baseInput({ ...full, raceTimeRemaining: 24 * 3600 }))
+    // A stint and its stop last 2600 s: 33 of them, then 6 laps.
+    expect(s.stints).toHaveLength(34)
+    expect(s.stints.at(-1)).toMatchObject({ endLap: s.totalLaps, lapsCount: 6 })
+    expect(s.complete).toBe(true)
+  })
+
+  it('the flag that falls during a stop ends the race there', () => {
+    expect(calculateStrategy(baseInput({ ...full, raceTimeRemaining: 2550 })).stints.map((st) => st.lapsCount)).toEqual([25])
   })
 })
 
@@ -47,7 +77,8 @@ describe('calculateStrategy: stints', () => {
     const s = calculateStrategy(baseInput())
     expect(s.lapsPerTank).toBe(25)
     // The current stint lasts as long as the 50 L left: 50 / 3.9 = 12.8 → 12 laps.
-    expect(s.stints.map((st) => st.lapsCount)).toEqual([12, 25, 22])
+    // Two stops of 63 s: 57.7 laps left, the last one finished.
+    expect(s.stints.map((st) => st.lapsCount)).toEqual([12, 25, 21])
     expect(s.stints[0]).toMatchObject({ startLap: 1, endLap: 13, isCurrent: true, fuel: '50.0 L (reste)' })
     expect(s.pitStopsRemaining).toBe(2)
     expect(s.activeVECons).toBe(0)
@@ -249,7 +280,8 @@ describe('calculateStrategy: review fixes', () => {
 
   it('plan_says_when_it_stops_before_the_flag', () => {
     expect(calculateStrategy(baseInput()).complete).toBe(true)
-    expect(calculateStrategy(baseInput({ raceTimeRemaining: 24 * 3600 })).complete).toBe(false)
+    // A consumption that makes no sense: a stop every lap for 24 h.
+    expect(calculateStrategy(baseInput({ raceTimeRemaining: 24 * 3600, fuelAvgCons: 90 })).complete).toBe(false)
   })
 })
 

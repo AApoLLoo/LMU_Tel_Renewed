@@ -2,16 +2,12 @@
 import type { Seal, SealedPlan } from '../protocol'
 import { calculateStrategy, type StrategyInput } from './strategyEngine'
 
-/** A race of 24 h is planned to its end. */
-const LOOKAHEAD = 200
-
 /** The stops still to make, or null while the end of the race is unknown. */
 export function planOf(input: StrategyInput): SealedPlan | null {
   const { currentLap, raceTimeRemaining, avgLapTimeSeconds } = input
   if (avgLapTimeSeconds <= 0 || raceTimeRemaining <= 0) return null
-  const data = calculateStrategy({ ...input, lookahead: LOOKAHEAD })
-  // The plan counts the leader's laps: a slower class does not run them all.
-  const laps = Math.min(data.totalLaps, Math.ceil(currentLap + raceTimeRemaining / avgLapTimeSeconds))
+  const data = calculateStrategy(input)
+  const laps = data.totalLaps
   if (!data.complete || laps <= currentLap) return null
   return { laps, stops: data.stints.filter((s) => !s.isDone).map((s) => s.endLap).filter((lap) => lap > currentLap && lap < laps) }
 }

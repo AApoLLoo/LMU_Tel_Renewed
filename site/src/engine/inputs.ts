@@ -129,7 +129,6 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     manualVETarget: plan.target?.ve_per_lap || undefined,
     raceTimeRemaining: field.session.remaining_s ?? 0,
     avgLapTimeSeconds: s.averages.lap_time ?? 0,
-    leaderLaps: leader?.laps ?? 0,
     leaderAvgLapTime: leader?.estimated_lap_s ?? 0,
     activeDriver: s.activeDriver ?? '',
     sessionMode: modeOf(field.session.kind),

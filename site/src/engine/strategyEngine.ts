@@ -2,7 +2,7 @@
 // Drivers are account names; the per-stint settings come from the shared RacePlan.
 import type { FieldVehicle, PitStopTimes } from '../protocol'
 import type { StintConfig } from '../strategy/plan'
-import { DEFAULT_LAP_TIME, DEFAULT_STATIONARY_TIME, MAX_STINTS_LOOKAHEAD, PIT_LANE_LOSS } from './constants'
+import { DEFAULT_LAP_TIME, DEFAULT_STATIONARY_TIME, MAX_STINTS, PIT_LANE_LOSS } from './constants'
 import { stopSeconds, tyreChange } from './pitStop'
 import type { Driver } from './types'
 import { exitGaps } from './pitWhatIf'
@@ -27,7 +27,6 @@ export interface StrategyInput {
   currentStintRun?: number
   raceTimeRemaining: number
   avgLapTimeSeconds: number
-  leaderLaps: number
   leaderAvgLapTime: number
   activeDriver: string
   sessionMode: StrategySessionMode
@@ -55,8 +54,6 @@ export interface StrategyInput {
   pitStopTimes?: PitStopTimes | null
   /** Pit lane time measured on the team's stops; the default without one. */
   pitLaneLoss?: number | null
-  /** Stints planned after this one in a race. */
-  lookahead?: number
 }
 
 export interface Stint {
@@ -108,7 +105,7 @@ export interface PitPrediction {
 export interface StrategyData {
   stints: Stint[]
   totalLaps: number
-  /** False when the plan stops at the lookahead limit before the flag (counts after it are partial). */
+  /** False when the plan stops at MAX_STINTS before the flag (counts after it are partial). */
   complete: boolean
   lapsPerTank: number
   activeFuelCons: number
@@ -127,12 +124,23 @@ export const isHybridCategory = (category: string): boolean => /hyper|lmh|lmdh|g
 const safeDriver = (drivers: Driver[], user: string | undefined): Driver =>
   drivers.find((d) => d.user === user) ?? { user: user ?? '', color: '#64748b', drivenS: 0 }
 
+/** Rounding of the seconds must not add a lap. */
+const EPS = 1e-6
+
+/** Part of the lap already run, 0 when unknown. */
+const intoLap = (v: FieldVehicle | undefined, trackLength: number) =>
+  (v?.lap_distance_m != null && trackLength > 0 ? Math.min(1, Math.max(0, v.lap_distance_m / trackLength)) : 0)
+
+/** The flag falls when the leader crosses the line once the time is up. */
+const secondsToFlag = (remaining: number, leaderLapTime: number, leaderInto: number) =>
+  (leaderLapTime > 0 ? (Math.ceil(leaderInto + remaining / leaderLapTime - EPS) - leaderInto) * leaderLapTime : remaining)
+
 export function calculateStrategy(input: StrategyInput): StrategyData {
   const {
     currentLap, carCategory, fuelCurrent, fuelMax, fuelAvgCons, veAvgCons, veLastLapCons,
     strategyEstPitTime,
     currentStint: currentStintIndex, currentStintRun = 0, raceTimeRemaining, avgLapTimeSeconds,
-    leaderLaps, leaderAvgLapTime, activeDriver, sessionMode,
+    leaderAvgLapTime, activeDriver, sessionMode,
     drivers, stintConfig, stintNotes,
     fuelCons, veCons, tankCapacity: configTankCapacity,
     manualFuelTarget, manualVETarget,
@@ -142,30 +150,24 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     veCurrent = 0,
     pitStopTimes,
     pitLaneLoss = null,
-    lookahead = MAX_STINTS_LOOKAHEAD,
   } = input
 
   // 1. Race targets
-  let totalLapsTarget = 300
-  const leaderAvg = leaderAvgLapTime || DEFAULT_LAP_TIME
-  const myAvg = avgLapTimeSeconds > 0 ? avgLapTimeSeconds : DEFAULT_LAP_TIME
+  const mine = allVehicles.find((v) => v.is_player)
+  const myAvg = [avgLapTimeSeconds, mine?.estimated_lap_s ?? 0].find((s) => s > 0) ?? DEFAULT_LAP_TIME
 
   const activeFuelCons = Math.max(0.1, fuelAvgCons || fuelCons)
   const tankCapacity = Math.max(1, fuelMax || configTankCapacity)
   const maxLapsFuel = Math.floor(tankCapacity / activeFuelCons)
   const isRaceSession = sessionMode === 'RACE'
 
-  if (isRaceSession) {
-    if (leaderLaps > 0 && leaderAvg > 0) {
-      totalLapsTarget = Math.floor(leaderLaps + raceTimeRemaining / leaderAvg)
-    } else if (currentLap > 0) {
-      totalLapsTarget = Math.floor(currentLap + raceTimeRemaining / myAvg)
-    }
-  } else {
-    const timedLaps = raceTimeRemaining > 0 ? Math.ceil(raceTimeRemaining / myAvg) : maxLapsFuel
-    const lookaheadLaps = Math.max(1, Math.min(timedLaps, maxLapsFuel * 2))
-    totalLapsTarget = Math.max(currentLap + 1, currentLap + lookaheadLaps)
-  }
+  // Race: seconds from my last crossing of the line to the flag, less the stops once planned; my car then
+  // finishes its lap. Elsewhere: two tanks at most.
+  let secondsLeft = secondsToFlag(raceTimeRemaining, leaderAvgLapTime, intoLap(allVehicles.find((v) => v.position === 1), trackLength)) + intoLap(mine, trackLength) * myAvg
+  const timedLaps = raceTimeRemaining > 0 ? Math.ceil(raceTimeRemaining / myAvg) : maxLapsFuel
+  const lapsTarget = currentLap + Math.max(1, Math.min(timedLaps, maxLapsFuel * 2))
+  const lapsLeftAt = (lap: number, stopLoss: number) =>
+    (isRaceSession ? Math.ceil((secondsLeft - stopLoss) / myAvg - EPS) : lapsTarget - lap)
 
   // 2. Hybrid / virtual energy
   const useVE = isHybridCategory(carCategory) || isHypercar || veLastLapCons > 0.1 || veAvgCons > 0.1
@@ -203,7 +205,15 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
   let simulationLap = currentLap
   let simIdx = currentStintIndex
 
-  while (simulationLap < totalLapsTarget) {
+  let complete = false
+
+  for (;;) {
+    const lapsLeft = lapsLeftAt(simulationLap, simIdx > currentStintIndex ? pitLossSeconds(strategyEstPitTime, pitLaneLoss) : 0)
+    if (lapsLeft <= 0) {
+      complete = true
+      break
+    }
+    if (simIdx > currentStintIndex + (isRaceSession ? MAX_STINTS : 2)) break
     const config = stintConfig[simIdx] ?? {}
 
     const configured = configuredDriver(simIdx)
@@ -232,8 +242,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     let lapsDuration = stintMaxLaps
     const ranLaps = simIdx === currentStintIndex ? currentStintRun : 0
     if (config.laps && config.laps > 0) lapsDuration = Math.min(Math.max(1, config.laps - ranLaps), stintMaxLaps)
-    if (simulationLap + lapsDuration > totalLapsTarget) lapsDuration = totalLapsTarget - simulationLap
-    lapsDuration = Math.max(1, lapsDuration)
+    lapsDuration = Math.max(1, Math.min(lapsDuration, lapsLeft))
 
     const fuelNeeded = lapsDuration * stintFuelCons
     let veDisplay = '-'
@@ -277,11 +286,11 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       isDone: false, note: stintNotes[simIdx] ?? '',
     })
 
+    secondsLeft -= lapsDuration * myAvg + (simIdx > currentStintIndex ? pitLossSeconds(stopS || strategyEstPitTime, pitLaneLoss) : 0)
     simulationLap += lapsDuration
     simIdx++
-    if (simIdx > currentStintIndex + (isRaceSession ? lookahead : 2)) break
   }
-  const complete = simulationLap >= totalLapsTarget
+  const totalLaps = isRaceSession ? simulationLap : lapsTarget
 
   // A stop the game times at 0 (no crew times) says nothing: keep the estimate.
   const stopTime = stints.find((s) => s.isNext)?.stopS || strategyEstPitTime
@@ -290,7 +299,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 
   const fuelSaving = isRaceSession
     ? calculateFuelSaving({
-        lapsLeft: totalLapsTarget - currentLap,
+        lapsLeft: totalLaps - currentLap,
         fuelCurrent, tankCapacity, fuelCons: activeFuelCons,
         useVE, veCurrent, veCons: activeVECons,
         pitLoss,
@@ -299,7 +308,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 
   return {
     stints,
-    totalLaps: totalLapsTarget,
+    totalLaps,
     complete,
     lapsPerTank: maxLapsFuel,
     activeFuelCons,

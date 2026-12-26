@@ -100,7 +100,7 @@ export default function StintsView() {
             <h2 className="font-medium">Plan suivi, relais par relais</h2>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-fg-2">
-                {firstLap ? `${data.totalLaps} tours au rythme du leader, sans ses arrêts · ${data.pitStopsRemaining} arrêts` : 'Tours estimés : en attente du 1er tour'}
+                {firstLap ? `${data.totalLaps} tours à l'arrivée, à ton rythme et arrêts compris · ${data.pitStopsRemaining} arrêts` : 'Tours estimés : en attente du 1er tour'}
               </span>
               {tyresAvailable !== null && (
                 <span data-testid="tyre-count" title={`Pneus changés par le plan (relais passés et prévus) / pneus autorisés${data.complete ? '' : ' ; le plan s’arrête avant l’arrivée : au moins ce nombre'}`}
