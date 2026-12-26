@@ -257,6 +257,9 @@ pub struct FieldVehicle {
     /// The game shows this car the blue flag.
     #[serde(default)]
     pub blue_flag: bool,
+    /// When its lap began, on the session's clock.
+    #[serde(default)]
+    pub lap_start_s: Option<f64>,
 }
 
 /// Every 5 s: data from LMU's REST API.

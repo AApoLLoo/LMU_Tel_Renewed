@@ -239,6 +239,7 @@ function fieldAt(t: number): Field {
       finish_status: t >= RACE_SECONDS ? 1 : 0,
       fuel_fraction: null,
       blue_flag: false,
+      lap_start_s: null,
       ...trackXZ(frac),
     }
   })
@@ -386,7 +387,7 @@ function fieldHistoryAt(t: number): FieldHistory {
     const stint = stintOf(i)
     for (let n = 1; n <= done; n++) {
       const at = timeAtDist(i, n * TRACK_LENGTH)
-      laps.push({ vehicle_id: i, vehicle: driver, driver, class: cls, lap: n, lap_time: lapTimeOf(i, n, at), pit: n % stint === 0, sectors_s: splitLap(lapTimeOf(i, n, at)) })
+      laps.push({ vehicle_id: i, vehicle: driver, driver, class: cls, lap: n, lap_time: lapTimeOf(i, n, at), pit: n % stint === 0, sectors_s: splitLap(lapTimeOf(i, n, at)), end_s: at })
       // The car is in the pits from 95 % of the lap before; the stop is known once it leaves, at the line.
       if (n % stint === 0) stops.push({ vehicle_id: i, vehicle: driver, lap: n, pit_in_s: timeAtDist(i, (n - 0.05) * TRACK_LENGTH), pit_out_s: at })
     }

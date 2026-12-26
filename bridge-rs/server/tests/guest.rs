@@ -623,6 +623,23 @@ async fn a_new_host_opens_the_seal() {
     e.stop().await;
 }
 
+/// The host changes while the yellow is out: it is still one yellow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_host_ends_the_yellow() {
+    let dir = temp_dir();
+    let yellow = |at: f64, game_phase: u8| BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(at), game_phase, ..SessionInfo::default() }, ..Field::default() });
+    let db = nmfs_server::db::connect(&dir.path().join("nmfs.db")).await.unwrap();
+    let kept = async || sqlx::query_as::<_, (f64, Option<f64>)>("SELECT from_s, to_s FROM cautions").fetch_all(&db).await.unwrap();
+    for (at, phase, expected) in [(50.0, 6, vec![(50.0, None)]), (80.0, 5, vec![(50.0, Some(80.0))])] {
+        let e = solo(dir.path()).await;
+        let mut b = drive(&e, LAST).await;
+        b.send(yellow(at, phase)).await;
+        assert_eq!(until(kept, |c| *c == expected).await, expected);
+        e.stop().await;
+    }
+    db.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn another_session_opens_the_seal() {
     let dir = temp_dir();

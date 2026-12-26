@@ -249,6 +249,7 @@ fn timing_vehicle(v: FieldVehicle) -> FieldVehicle {
         z: v.z,
         last_sectors_s: v.last_sectors_s,
         blue_flag: v.blue_flag,
+        lap_start_s: v.lap_start_s,
     }
 }
 
@@ -376,7 +377,7 @@ mod tests {
     }
 
     fn field_lap() -> FieldLap {
-        full(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "a".into(), class: "GT3".into(), lap: 1, lap_time: None, pit: false, sectors_s: [None; 3] })
+        full(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "a".into(), class: "GT3".into(), lap: 1, lap_time: None, pit: false, sectors_s: [None; 3], end_s: None })
     }
 
     fn field_stop() -> FieldStop {
@@ -546,7 +547,7 @@ mod tests {
     /// Every address of the server, read from its source.
     #[test]
     fn routes_are_listed() {
-        let sources = [include_str!("lib.rs"), include_str!("http/accounts.rs"), include_str!("http/teams.rs"), include_str!("http/laps.rs"), include_str!("http/training.rs"), include_str!("http/garage.rs"), include_str!("http/seals.rs"), include_str!("garage.rs"), include_str!("guest.rs")];
+        let sources = [include_str!("lib.rs"), include_str!("http/accounts.rs"), include_str!("http/teams.rs"), include_str!("http/laps.rs"), include_str!("http/training.rs"), include_str!("http/garage.rs"), include_str!("http/seals.rs"), include_str!("http/data.rs"), include_str!("garage.rs"), include_str!("guest.rs")];
         let all: BTreeSet<&str> = sources.iter().flat_map(|s| s.split(".route(\"").skip(1)).filter_map(|s| s.split('"').next()).filter(|r| r.starts_with('/')).collect();
         assert!(all.len() > 20, "{all:?}");
         let open = |level| all.iter().copied().filter(|r| opens(level, r)).collect::<Vec<_>>();
@@ -569,7 +570,7 @@ mod tests {
             session.wind.x session.wind.y session.wind.z session.yellow_flag_state
             vehicles.best_lap_s vehicles.blue_flag vehicles.class vehicles.class_position vehicles.driver vehicles.estimated_lap_s vehicles.finish_status
             vehicles.gap_leader_s vehicles.gap_next_s vehicles.id vehicles.in_garage vehicles.in_pits vehicles.is_player vehicles.lap_distance_m vehicles.laps
-            vehicles.laps_behind_leader vehicles.laps_behind_next vehicles.last_lap_s vehicles.last_sectors_s vehicles.penalties vehicles.pit_state
+            vehicles.lap_start_s vehicles.laps_behind_leader vehicles.laps_behind_next vehicles.last_lap_s vehicles.last_sectors_s vehicles.penalties vehicles.pit_state
             vehicles.pit_stops vehicles.position vehicles.sector vehicles.stint_laps vehicles.vehicle vehicles.x vehicles.z
         env: contacts.at_s contacts.driver contacts.with
             forecast.practice.humidity forecast.practice.rain_chance forecast.practice.sky forecast.practice.start_fraction forecast.practice.temp_c
@@ -583,9 +584,9 @@ mod tests {
         averages: lap_time laps_used
         active_driver: name
         session: kind session_id started_at_ms track
-        field_lap: class driver lap lap_time pit sectors_s vehicle vehicle_id
+        field_lap: class driver end_s lap lap_time pit sectors_s vehicle vehicle_id
         field_stop: lap pit_in_s pit_out_s vehicle vehicle_id
-        field_history: laps.class laps.driver laps.lap laps.lap_time laps.pit laps.sectors_s laps.vehicle laps.vehicle_id
+        field_history: laps.class laps.driver laps.end_s laps.lap laps.lap_time laps.pit laps.sectors_s laps.vehicle laps.vehicle_id
             stops.lap stops.pit_in_s stops.pit_out_s stops.vehicle stops.vehicle_id
         error: message
     ";

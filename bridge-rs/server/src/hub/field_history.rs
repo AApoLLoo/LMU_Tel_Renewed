@@ -11,6 +11,7 @@ pub enum FieldEvent {
 
 /// What one car looked like at the last field.
 struct Seen {
+    at: Option<f64>,
     laps: Option<u32>,
     in_pits: bool,
     pit_in_s: Option<f64>,
@@ -37,7 +38,7 @@ impl FieldTracker {
                 // Another car under this id replaces the old one.
                 self.cars.retain(|(id, _), _| *id != v.id);
                 let pit_in_s = if v.in_pits { at } else { None };
-                self.cars.insert(key, Seen { laps: v.laps, in_pits: v.in_pits, pit_in_s, pit_this_lap: v.in_pits, stops: v.pit_stops });
+                self.cars.insert(key, Seen { at, laps: v.laps, in_pits: v.in_pits, pit_in_s, pit_this_lap: v.in_pits, stops: v.pit_stops });
                 continue;
             };
             if v.in_pits && !seen.in_pits {
@@ -75,12 +76,15 @@ impl FieldTracker {
                     lap_time: v.last_lap_s.filter(|t| *t > 0.0),
                     pit: seen.pit_this_lap,
                     sectors_s: v.last_sectors_s,
+                    // Between two fields: anything else was not brought up to date.
+                    end_s: at.and_then(|at| v.lap_start_s.filter(|s| seen.at.is_some_and(|before| (before - 1.0..=at).contains(s))).or(Some(at))),
                 }));
                 seen.pit_this_lap = v.in_pits;
             }
             if v.laps.is_some() {
                 seen.laps = v.laps;
             }
+            seen.at = at;
         }
         out
     }
@@ -123,8 +127,26 @@ mod tests {
         let ev = t.observe(&field(200.0, vec![car(1, "A", 4, false, 0, 101.5)]));
         assert_eq!(
             ev,
-            vec![FieldEvent::Lap(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "Driver 1".into(), class: "Hypercar".into(), lap: 4, lap_time: Some(101.5), pit: false, sectors_s: [None; 3] })]
+            vec![FieldEvent::Lap(FieldLap { vehicle_id: 1, vehicle: "A".into(), driver: "Driver 1".into(), class: "Hypercar".into(), lap: 4, lap_time: Some(101.5), pit: false, sectors_s: [None; 3], end_s: Some(200.0) })]
         );
+    }
+
+    #[test]
+    fn a_lap_ends_when_the_next_one_starts() {
+        let ends = |before: f64, start: Option<f64>, at: f64| {
+            let mut t = FieldTracker::default();
+            t.observe(&field(before, vec![car(1, "A", 3, false, 0, 99.0)]));
+            let ev = t.observe(&field(at, vec![FieldVehicle { lap_start_s: start, ..car(1, "A", 4, false, 0, 101.5) }]));
+            let [FieldEvent::Lap(l)] = &ev[..] else { panic!("{ev:?}") };
+            l.end_s
+        };
+        assert_eq!(ends(199.5, Some(199.7), 200.0), Some(199.7));
+        // Nobody sent the field for a while: the game still knows.
+        assert_eq!(ends(120.0, Some(150.0), 200.0), Some(150.0));
+        // A start that was not brought up to date, or that is yet to come.
+        assert_eq!(ends(199.5, Some(98.0), 200.0), Some(200.0));
+        assert_eq!(ends(199.5, Some(201.0), 200.0), Some(200.0));
+        assert_eq!(ends(199.5, None, 200.0), Some(200.0));
     }
 
     #[test]

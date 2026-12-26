@@ -531,6 +531,7 @@ impl Reader {
                 lap_time,
                 pit: l.pit,
                 sectors_s,
+                end_s: None,
             }));
         }
         if laps.is_empty() {

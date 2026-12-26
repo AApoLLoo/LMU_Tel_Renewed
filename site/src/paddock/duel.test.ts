@@ -11,7 +11,7 @@ const car = (over: Partial<FieldVehicle>): FieldVehicle => ({
 const me = car({ id: 7, is_player: true, driver: 'Antoine', vehicle: 'Moi #7', gap_leader_s: 80 })
 const max = car({ id: 5, driver: 'Max', vehicle: 'Vortex #5', gap_leader_s: 67.6 })
 const field = (vehicles = [me, max], s: Partial<SessionInfo> = {}): Field => ({ session: { ...any.session, track: 'Le Mans', kind: 'race', remaining_s: 22320, ...s }, vehicles })
-const lap = (v: FieldVehicle, n: number, time: number | null, pit = false): FieldLap => ({ vehicle_id: v.id, vehicle: v.vehicle, driver: v.driver, class: v.class, lap: n, lap_time: time, pit, sectors_s: [null, null, null] })
+const lap = (v: FieldVehicle, n: number, time: number | null, pit = false): FieldLap => ({ vehicle_id: v.id, vehicle: v.vehicle, driver: v.driver, class: v.class, lap: n, lap_time: time, pit, sectors_s: [null, null, null], end_s: null })
 const laps = (v: FieldVehicle, from: number, to: number, time: (n: number) => number | null) => Array.from({ length: to - from + 1 }, (_, i) => lap(v, from + i, time(from + i)))
 const history = (l: FieldLap[], stops: FieldHistory['stops'] = []): FieldHistory => ({ laps: l, stops })
 

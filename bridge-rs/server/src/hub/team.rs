@@ -22,6 +22,7 @@ const CHAT_INTERVAL: Duration = Duration::from_secs(1);
 pub const SITE_EVENTS_CAPACITY: usize = 256;
 /// LMU's phase once the session is over.
 const SESSION_OVER: u8 = 8;
+const FULL_COURSE_YELLOW: u8 = 6;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Timings {
@@ -236,6 +237,10 @@ struct TeamTask {
     field_history: FieldHistory,
     /// The team's car has finished its race, retired or been disqualified.
     finished: bool,
+    /// What was kept of its result: written again when it changes.
+    result: Option<(i8, Option<u32>, Option<u32>)>,
+    /// When the yellow that is out began.
+    caution: Option<f64>,
     /// The team's car is out of the pits; unknown until it is seen.
     out: Option<bool>,
 }
@@ -262,6 +267,8 @@ impl TeamTask {
             tracker: FieldTracker::default(),
             field_history: FieldHistory::default(),
             finished: false,
+            result: None,
+            caution: None,
             out: None,
         }
     }
@@ -344,6 +351,7 @@ impl TeamTask {
         }
         if let Some(s) = &session {
             self.field_history = load_field_history(&db, &s.session_id).await?;
+            self.caution = sqlx::query_scalar("SELECT from_s FROM cautions WHERE session_id = $1 AND to_s IS NULL").bind(&s.session_id).fetch_optional(&db).await?;
         }
         let ttl = self.timings.presence_ttl.as_millis() as u64;
         self.state = RaceState::restore(&self.team_id, session, laps).with_ttl(ttl);
@@ -480,6 +488,7 @@ impl TeamTask {
                     }
                     BridgeMessage::Field(f) => {
                         self.record_field(&f).await;
+                        self.record_yellow(&f).await;
                         self.watch(&f).await;
                         self.sites.values().for_each(|s| {
                             s.out.field.send_replace(Some(f.clone()));
@@ -528,6 +537,8 @@ impl TeamTask {
                     }
                     self.tracker = FieldTracker::default();
                     self.field_history = FieldHistory::default();
+                    self.result = None;
+                    self.caution = None;
                     self.broadcast(&[SiteEvent::Session(s), SiteEvent::Stints { stints: Vec::new() }, SiteEvent::Averages(self.state.averages())]);
                 }
                 Change::Lap(l) => {
@@ -582,6 +593,50 @@ impl TeamTask {
             return;
         }
         self.finished = finished;
+        if finished && let Err(e) = self.keep_result(f, me).await {
+            tracing::error!(team = %self.team_id, "saving the result failed: {e}");
+        }
+    }
+
+    /// At the flag, then each time the standings change after it.
+    async fn keep_result(&mut self, f: &Field, me: &FieldVehicle) -> Result<(), StoreError> {
+        let Some(session) = self.state.session().filter(|s| s.kind == SessionKind::Race).map(|s| s.session_id.clone()) else { return Ok(()) };
+        let result = Some((me.finish_status, me.position, me.class_position));
+        if self.result == result {
+            return Ok(());
+        }
+        let row = Stmt::new(
+            "INSERT INTO results (session_id, ended_at, finish_status, position, class_position, cars, class_cars, laps, vehicle_id, vehicle, class, plan) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             ON CONFLICT (session_id) DO UPDATE SET finish_status = EXCLUDED.finish_status, position = EXCLUDED.position, class_position = EXCLUDED.class_position",
+        )
+        .bind(&session)
+        .bind(now())
+        .bind(i32::from(me.finish_status))
+        .bind(me.position)
+        .bind(me.class_position)
+        .bind(f.vehicles.len() as u32)
+        .bind(f.vehicles.iter().filter(|v| v.class == me.class).count() as u32)
+        .bind(me.laps)
+        .bind(me.id)
+        .bind(&me.vehicle)
+        .bind(&me.class)
+        .bind(&self.strategy.plan);
+        self.save(vec![row]).await?;
+        self.result = result;
+        Ok(())
+    }
+
+    async fn record_yellow(&mut self, f: &Field) {
+        let (Some(session), Some(at)) = (self.state.session().map(|s| s.session_id.clone()), f.session.elapsed_s) else { return };
+        let (row, caution) = match (self.caution, f.session.game_phase == FULL_COURSE_YELLOW) {
+            (None, true) => (Stmt::new("INSERT INTO cautions (session_id, from_s) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(&session).bind(at), Some(at)),
+            (Some(from), false) => (Stmt::new("UPDATE cautions SET to_s = $3 WHERE session_id = $1 AND from_s = $2").bind(&session).bind(from).bind(at), None),
+            _ => return,
+        };
+        match self.save(vec![row]).await {
+            Ok(()) => self.caution = caution,
+            Err(e) => tracing::error!(team = %self.team_id, "saving a yellow failed: {e}"),
+        }
     }
 
     async fn new_stint(&mut self) -> Result<(), StoreError> {
@@ -653,7 +708,7 @@ impl TeamTask {
             .iter()
             .map(|e| match e {
                 FieldEvent::Lap(l) => Stmt::new(
-                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT DO NOTHING",
+                    "INSERT INTO field_laps (session_id, vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3, end_s) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT DO NOTHING",
                 )
                 .bind(session)
                 .bind(l.vehicle_id)
@@ -665,7 +720,8 @@ impl TeamTask {
                 .bind(l.pit)
                 .bind(l.sectors_s[0])
                 .bind(l.sectors_s[1])
-                .bind(l.sectors_s[2]),
+                .bind(l.sectors_s[2])
+                .bind(l.end_s),
                 FieldEvent::Stop(st) => Stmt::new("INSERT INTO field_stops (session_id, vehicle_id, vehicle, lap, pit_in_s, pit_out_s) VALUES ($1, $2, $3, $4, $5, $6)")
                     .bind(session)
                     .bind(st.vehicle_id)
@@ -829,8 +885,8 @@ pub(crate) async fn load_laps(db: &SqlitePool, session: &str) -> sqlx::Result<Ve
     Ok(laps)
 }
 
-async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {
-    let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3 FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
+pub(crate) async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {
+    let laps = sqlx::query("SELECT vehicle_id, vehicle, lap, driver, class, lap_time, pit, sector1, sector2, sector3, end_s FROM field_laps WHERE session_id = $1 ORDER BY lap, vehicle_id")
         .bind(session)
         .fetch_all(db)
         .await?
@@ -844,6 +900,7 @@ async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<Fiel
             lap_time: r.get("lap_time"),
             pit: r.get("pit"),
             sectors_s: [r.get("sector1"), r.get("sector2"), r.get("sector3")],
+            end_s: r.get("end_s"),
         })
         .collect();
     let stops = sqlx::query("SELECT vehicle_id, vehicle, lap, pit_in_s, pit_out_s FROM field_stops WHERE session_id = $1 ORDER BY id")

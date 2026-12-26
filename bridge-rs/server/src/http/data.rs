@@ -1,15 +1,18 @@
-//! All that was driven in a space, and the room it takes on the disk.
+//! All that was driven in a space, its races told again, and the room it takes on the disk.
 
+use super::laps::readable_session;
+use super::seals;
 use super::training::run_of;
 use crate::AppState;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
+use crate::hub::{load_field_history, load_laps, stints};
 use crate::store::Stmt;
 use crate::teams::{can_manage, can_read, membership};
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use protocol::{DrivenRun, SessionKind, Storage, StoredSession};
+use protocol::{Caution, DrivenRun, DriverTime, RaceRecord, RaceResult, SeasonSession, SessionKind, SessionSummary, Storage, StoredSession};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::Row;
@@ -57,6 +60,67 @@ async fn runs(State(s): State<AppState>, user: AuthUser, Path(team): Path<String
         Ok(DrivenRun { run, track, kind, at_ms, driver, laps_s })
     };
     Ok(Json(rows.into_iter().map(read).collect::<ApiResult<_>>()?))
+}
+
+fn session(r: &SqliteRow) -> ApiResult<SessionSummary> {
+    Ok(SessionSummary { session_id: r.get("id"), kind: kind(r)?, track: r.get("track"), started_at_ms: r.get::<i64, _>("started_at") as u64 })
+}
+
+/// Of a row joined with `results`.
+fn result(r: &SqliteRow) -> Option<RaceResult> {
+    Some(RaceResult {
+        ended_at_ms: r.get::<Option<i64>, _>("ended_at")?,
+        finish_status: r.get("finish_status"),
+        position: r.get("position"),
+        class_position: r.get("class_position"),
+        cars: r.get("cars"),
+        class_cars: r.get("class_cars"),
+        laps: r.get("laps"),
+        vehicle_id: r.get("vehicle_id"),
+        vehicle: r.get("vehicle"),
+        class: r.get("class"),
+    })
+}
+
+async fn race(State(s): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<RaceRecord>> {
+    readable_session(&s, &user, &id).await?;
+    let row = sqlx::query("SELECT s.*, x.* FROM sessions s LEFT JOIN results x ON x.session_id = s.id WHERE s.id = $1").bind(&id).fetch_one(&s.db).await?;
+    let laps = load_laps(&s.db, &id).await?;
+    let cautions = sqlx::query("SELECT from_s, to_s FROM cautions WHERE session_id = $1 ORDER BY from_s").bind(&id).fetch_all(&s.db).await?;
+    Ok(Json(RaceRecord {
+        session: session(&row)?,
+        stints: stints(&laps),
+        laps,
+        field: load_field_history(&s.db, &id).await?,
+        cautions: cautions.iter().map(|c| Caution { from_s: c.get("from_s"), to_s: c.get("to_s") }).collect(),
+        result: result(&row),
+        plan: row.get("plan"),
+        seal: seals::of(&s.db, &id).await?,
+    }))
+}
+
+async fn season(State(s): State<AppState>, user: AuthUser, Path(team): Path<String>) -> ApiResult<Json<Vec<SeasonSession>>> {
+    if !can_read(&user, membership(&s.db, &team, user.id).await?) {
+        return Err(ApiError::Forbidden);
+    }
+    let driven = sqlx::query(
+        "SELECT l.session_id, l.driver, count(*) AS laps, COALESCE(sum(l.lap_time) FILTER (WHERE l.lap_time > 0), 0.0) AS driven_s,
+                min(l.lap_time) FILTER (WHERE l.lap_time > 0 AND NOT l.invalidated AND NOT l.pit_lap) AS best
+         FROM laps l JOIN sessions s ON s.id = l.session_id WHERE s.team_id = $1 GROUP BY l.session_id, l.driver ORDER BY driven_s DESC",
+    )
+    .bind(&team)
+    .fetch_all(&s.db)
+    .await?;
+    let mut by_session: HashMap<String, (Vec<DriverTime>, Option<f64>)> = HashMap::new();
+    for d in driven {
+        let (drivers, best) = by_session.entry(d.get("session_id")).or_default();
+        drivers.push(DriverTime { driver: d.get("driver"), laps: d.get("laps"), driven_s: d.get("driven_s") });
+        *best = [*best, d.get("best")].into_iter().flatten().reduce(f64::min);
+    }
+    let rows = sqlx::query("SELECT s.*, x.* FROM sessions s LEFT JOIN results x ON x.session_id = s.id WHERE s.team_id = $1 AND s.track <> '' ORDER BY s.started_at DESC").bind(&team).fetch_all(&s.db).await?;
+    // A session nobody drove a whole lap in tells nothing.
+    let told = rows.iter().filter_map(|r| Some((r, by_session.remove(&r.get::<String, _>("id"))?)));
+    Ok(Json(told.map(|(r, (drivers, best_lap_s))| Ok(SeasonSession { session: session(r)?, drivers, best_lap_s, result: result(r) })).collect::<ApiResult<_>>()?))
 }
 
 /// The leader's own disk: a team race keeps the same data on several PCs.
@@ -109,6 +173,8 @@ async fn trim(State(s): State<AppState>, user: AuthUser, Path(team): Path<String
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/teams/{id}/runs", get(runs))
+        .route("/api/teams/{id}/season", get(season))
+        .route("/api/sessions/{id}/race", get(race))
         .route("/api/teams/{id}/storage", get(storage))
         .route("/api/teams/{id}/storage/trim", post(trim))
 }

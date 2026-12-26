@@ -107,7 +107,7 @@ test('last_data_at_on_live_data_only', () => {
 
 test('past_laps_join_the_history_and_a_new_session_clears_it', () => {
   const store = createLiveStore()
-  const fl = (vehicle_id: number, lap: number): FieldLap => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false, sectors_s: [30, 30, 40] })
+  const fl = (vehicle_id: number, lap: number): FieldLap => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false, sectors_s: [30, 30, 40], end_s: null })
   store.apply({ ...(snapshot() as Snapshot & { t: 'snapshot' }), laps: [lap(1)], field_history: { laps: [fl(1, 3)], stops: [] } }, 0)
   store.apply({ t: 'field_history', laps: [fl(1, 1), fl(2, 1), fl(1, 3)], stops: [] }, 1)
   expect(store.getState().fieldHistory.laps.map((l) => `${l.vehicle_id}:${l.lap}`)).toEqual(['1:1', '2:1', '1:3'])
@@ -118,7 +118,7 @@ test('past_laps_join_the_history_and_a_new_session_clears_it', () => {
 
 test('snapshot_replaces_field_history_and_events_append_once', () => {
   const store = createLiveStore()
-  const fl = (vehicle_id: number, lap: number) => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false, sectors_s: [null, null, null] as [null, null, null] })
+  const fl = (vehicle_id: number, lap: number) => ({ vehicle_id, vehicle: `Car ${vehicle_id}`, driver: 'x', class: 'LMP2', lap, lap_time: 100, pit: false, sectors_s: [null, null, null] as [null, null, null], end_s: null })
   store.apply({ ...(snapshot() as Snapshot & { t: 'snapshot' }), field_history: { laps: [fl(1, 1)], stops: [] } }, 0)
   expect(store.getState().fieldHistory.laps).toHaveLength(1)
   store.apply({ t: 'field_lap', ...fl(1, 2) }, 1)

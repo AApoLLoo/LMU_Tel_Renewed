@@ -15,4 +15,8 @@ pit: boolean,
 /**
  * Split sector times; `None` for laps recorded before they were kept.
  */
-sectors_s: [number | null, number | null, number | null], };
+sectors_s: [number | null, number | null, number | null], 
+/**
+ * On the session's clock; `None` for a lap nobody saw end.
+ */
+end_s: number | null, };

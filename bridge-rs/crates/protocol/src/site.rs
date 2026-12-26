@@ -2,6 +2,7 @@
 //! The server owns the race state; the site displays it and edits the shared strategy.
 
 use crate::bridge::{Car, DriverState, Env, Field, RunStarted, SessionKind};
+use crate::paddock::Seal;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -263,6 +264,9 @@ pub struct FieldLap {
     /// Split sector times; `None` for laps recorded before they were kept.
     #[serde(default)]
     pub sectors_s: [Option<f64>; 3],
+    /// On the session's clock; `None` for a lap nobody saw end.
+    #[serde(default)]
+    pub end_s: Option<f64>,
 }
 
 /// A pit stop of any car; times in session seconds, `None` when the stop was only counted (not seen).
@@ -280,6 +284,64 @@ pub struct FieldStop {
 pub struct FieldHistory {
     pub laps: Vec<FieldLap>,
     pub stops: Vec<FieldStop>,
+}
+
+/// A full-course yellow, on the session's clock; without an end while it runs.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Caution {
+    pub from_s: f64,
+    pub to_s: Option<f64>,
+}
+
+/// How a race ended for the space's own car.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct RaceResult {
+    /// LMU's: 1 finished, 2 retired, 3 disqualified; 0 when the session ended first.
+    pub finish_status: i8,
+    pub position: Option<u32>,
+    pub class_position: Option<u32>,
+    pub cars: u32,
+    pub class_cars: u32,
+    pub laps: Option<u32>,
+    pub vehicle_id: i32,
+    pub vehicle: String,
+    pub class: String,
+    #[ts(type = "number")]
+    pub ended_at_ms: i64,
+}
+
+/// `GET /api/sessions/{id}/race`: all that is kept of a session, to tell it again.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct RaceRecord {
+    pub session: SessionSummary,
+    pub laps: Vec<LapRecord>,
+    pub stints: Vec<Stint>,
+    pub field: FieldHistory,
+    pub cautions: Vec<Caution>,
+    /// `None` for a race left before its end, or kept before results were.
+    pub result: Option<RaceResult>,
+    /// The strategy as it was at the end.
+    #[ts(type = "unknown")]
+    pub plan: Option<serde_json::Value>,
+    pub seal: Option<Seal>,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct DriverTime {
+    pub driver: String,
+    pub laps: u32,
+    /// The time of those that have one.
+    pub driven_s: f64,
+}
+
+/// A session among all those of a space: `GET /api/teams/{id}/season`.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct SeasonSession {
+    #[serde(flatten)]
+    pub session: SessionSummary,
+    pub drivers: Vec<DriverTime>,
+    pub best_lap_s: Option<f64>,
+    pub result: Option<RaceResult>,
 }
 
 /// Everything a site needs when it (re)connects.

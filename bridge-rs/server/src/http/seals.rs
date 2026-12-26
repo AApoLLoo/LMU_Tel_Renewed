@@ -13,9 +13,16 @@ use axum::{Json, Router};
 use protocol::{Seal, SealedPlan};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqlitePool};
 
 const STOPS_MAX: usize = 200;
+
+/// The seal of a race.
+pub(crate) async fn of(db: &SqlitePool, session: &str) -> ApiResult<Option<Seal>> {
+    let row = sqlx::query("SELECT x.*, s.track FROM seals x JOIN sessions s ON s.id = x.session_id WHERE s.id = $1").bind(session).fetch_optional(db).await?;
+    read(db, row).await
+}
 
 /// The seal of the team's last race that has one, among the sessions begun since `since_ms`.
 pub(crate) async fn last(db: &SqlitePool, team: &str, since_ms: i64) -> ApiResult<Option<Seal>> {
@@ -26,6 +33,10 @@ pub(crate) async fn last(db: &SqlitePool, team: &str, since_ms: i64) -> ApiResul
     .bind(since_ms)
     .fetch_optional(db)
     .await?;
+    read(db, row).await
+}
+
+async fn read(db: &SqlitePool, row: Option<SqliteRow>) -> ApiResult<Option<Seal>> {
     let Some(r) = row else { return Ok(None) };
     let (session_id, lap): (String, u32) = (r.get("session_id"), r.get("lap"));
     let done = load_laps(db, &session_id).await?;

@@ -12,4 +12,8 @@ last_sectors_s: [number | null, number | null, number | null],
 /**
  * The game shows this car the blue flag.
  */
-blue_flag: boolean, };
+blue_flag: boolean, 
+/**
+ * When its lap began, on the session's clock.
+ */
+lap_start_s: number | null, };

@@ -205,6 +205,7 @@ pub fn field(snap: &Snapshot) -> Field {
                 z: finite(z),
                 last_sectors_s: sectors(v.mLastSector1, v.mLastSector2, v.mLastLapTime),
                 blue_flag: v.mFlag == 6,
+                lap_start_s: positive(v.mLapStartET),
             }
         })
         .collect();

@@ -206,7 +206,7 @@ fn rival_field(at: f64, laps: u32, in_pits: bool, pit_stops: u32) -> BridgeMessa
 }
 
 fn past_lap(lap: u32, sectors_s: [Option<f64>; 3]) -> FieldLap {
-    FieldLap { vehicle_id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "Hypercar".into(), lap, lap_time: Some(101.0), pit: false, sectors_s }
+    FieldLap { vehicle_id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "Hypercar".into(), lap, lap_time: Some(101.0), pit: false, sectors_s, end_s: None }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -239,6 +239,77 @@ async fn laps_from_before_the_bridge_complete_the_history() {
     watching.wait_for(|e| matches!(e, SiteEvent::FieldLap(l) if l.lap == 6)).await;
     let (_, snap) = FakeSite::join(&r.app, &r.lea, "nmfs").await;
     assert_eq!(laps(&snap.field_history), [1, 2, 3, 4, 5, 6]);
+}
+
+/// Our car, second in its class, among three.
+fn race_field(at: f64, phase: u8, laps: u32, position: u32, finish_status: i8) -> BridgeMessage {
+    let car = |id: i32, class: &str| FieldVehicle { id, vehicle: format!("Auto {id}"), driver: format!("Pilote {id}"), class: class.into(), laps: Some(laps), ..FieldVehicle::default() };
+    let me = FieldVehicle { is_player: true, position: Some(position), class_position: Some(position - 1), finish_status, lap_start_s: Some(at - 0.3), ..car(1, "GT3") };
+    BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(at), game_phase: phase, ..SessionInfo::default() }, vehicles: vec![car(2, "LMP2"), me, car(3, "GT3")] })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_race_is_kept_to_be_told_again() {
+    let r = setup().await;
+    let bob = register(&r.app, "bob").await;
+    let mut b = driver(&r).await;
+    let (mut watching, _) = FakeSite::join(&r.app, &r.eng, "nmfs").await;
+    watching.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({ "stints": 6 }) }).await;
+    watching.wait_for(|e| matches!(e, SiteEvent::Strategy(_))).await;
+    let record = async || {
+        let (status, v) = call(&r.app, "GET", "/api/sessions/nmfs_RACE_1000/race", Some(&r.eng), None).await;
+        assert_eq!(status, 200, "{v}");
+        serde_json::from_value::<RaceRecord>(v).unwrap()
+    };
+    for (at, phase, laps) in [(100.0, 5, 1), (150.0, 6, 1), (170.0, 6, 1), (190.0, 5, 1), (230.0, 5, 2)] {
+        b.send(race_field(at, phase, laps, 3, 0)).await;
+    }
+    b.send(lap(1)).await;
+    watching.wait_for(is_lap(1)).await;
+    let running = record().await;
+    assert_eq!((running.session.track.as_str(), running.laps.len(), running.stints.len()), ("Spa", 1, 1));
+    assert_eq!(running.cautions, [Caution { from_s: 150.0, to_s: Some(190.0) }]);
+    let ends: Vec<_> = running.field.laps.iter().map(|l| (l.vehicle_id, l.end_s)).collect();
+    assert_eq!(ends, [(1, Some(229.7)), (2, Some(230.0)), (3, Some(230.0))]);
+    assert_eq!((running.result, running.plan, running.seal), (None, None, None));
+
+    b.send(race_field(330.0, 5, 3, 3, 1)).await;
+    b.send(lap(2)).await;
+    watching.wait_for(is_lap(2)).await;
+    let flag = record().await;
+    let result = flag.result.unwrap();
+    let place = |r: &RaceResult| (r.finish_status, r.position, r.class_position, r.cars, r.class_cars, r.laps);
+    assert_eq!(place(&result), (1, Some(3), Some(2), 3, 2, Some(3)));
+    assert_eq!((result.vehicle_id, result.vehicle.as_str(), result.class.as_str()), (1, "Auto 1", "GT3"));
+    assert_eq!(flag.plan, Some(json!({ "stints": 6 })));
+    // Someone else is penalised after the flag.
+    b.send(race_field(340.0, 8, 3, 2, 1)).await;
+    b.send(lap(3)).await;
+    watching.wait_for(is_lap(3)).await;
+    let last = record().await.result.unwrap();
+    assert_eq!(place(&last), (1, Some(2), Some(1), 3, 2, Some(3)));
+    assert_eq!(last.ended_at_ms, result.ended_at_ms);
+
+    // Only a race has a result.
+    let practice = "nmfs_PRACTICE_2000";
+    b.send(BridgeMessage::SessionStarted(SessionStarted { session_id: practice.into(), kind: SessionKind::Practice, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None })).await;
+    b.send(race_field(30.0, 8, 0, 2, 1)).await;
+    let BridgeMessage::LapCompleted(slow) = lap(1) else { unreachable!() };
+    b.send(BridgeMessage::LapCompleted(LapCompleted { session_id: practice.into(), lap_time: Some(125.0), invalidated: true, ..slow.clone() })).await;
+    b.send(BridgeMessage::LapCompleted(LapCompleted { session_id: practice.into(), lap: 2, lap_time: None, ..slow.clone() })).await;
+    b.send(BridgeMessage::LapCompleted(LapCompleted { session_id: practice.into(), lap: 3, ..slow })).await;
+    watching.wait_for(is_lap(3)).await;
+    let (status, v) = call(&r.app, "GET", "/api/teams/nmfs/season", Some(&r.eng), None).await;
+    assert_eq!(status, 200, "{v}");
+    let season: Vec<SeasonSession> = serde_json::from_value(v).unwrap();
+    let told: Vec<_> = season.iter().map(|s| (s.session.kind, s.drivers.clone(), s.best_lap_s, s.result.as_ref().map(place))).collect();
+    let max = |laps, driven_s| vec![DriverTime { driver: "max".into(), laps, driven_s }];
+    assert_eq!(told, [(SessionKind::Practice, max(3, 255.0), Some(130.0), None), (SessionKind::Race, max(3, 390.0), Some(130.0), Some(place(&last)))]);
+
+    for path in ["/api/sessions/nmfs_RACE_1000/race", "/api/teams/nmfs/season"] {
+        assert_eq!(call(&r.app, "GET", path, Some(&bob), None).await.0, 403, "{path}");
+    }
+    assert_eq!(call(&r.app, "GET", "/api/sessions/nmfs_RACE_1/race", Some(&r.eng), None).await.0, 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]
