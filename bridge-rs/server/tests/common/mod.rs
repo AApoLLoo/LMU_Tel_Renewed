@@ -127,6 +127,9 @@ pub type FakeBridge = FakeClient<ServerMessage>;
 /// A site screen.
 pub type FakeSite = FakeClient<SiteEvent>;
 
+/// Longest wait for what must come: only a failing test waits that long.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 impl<In: DeserializeOwned> FakeClient<In> {
     pub async fn open(url: String, origin: Option<&str>) -> Self {
         let mut req = url.into_client_request().unwrap();
@@ -162,14 +165,14 @@ impl<In: DeserializeOwned> FakeClient<In> {
     }
 
     pub async fn recv(&mut self) -> In {
-        self.recv_within(Duration::from_secs(2)).await.expect("expected a server message")
+        self.recv_within(PATIENCE).await.expect("expected a server message")
     }
 
-    /// Skips messages until one matches, within 2 s.
+    /// Skips messages until one matches.
     pub async fn wait_for(&mut self, pred: impl Fn(&In) -> bool) -> In {
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(PATIENCE, async {
             loop {
-                let m = self.recv_within(Duration::from_secs(2)).await.expect("connection open");
+                let m = self.recv_within(PATIENCE).await.expect("connection open");
                 if pred(&m) {
                     return m;
                 }
@@ -181,7 +184,7 @@ impl<In: DeserializeOwned> FakeClient<In> {
 
     /// Reads until the server closes; returns the close reason ("" without a frame).
     pub async fn closed_reason(&mut self) -> String {
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(PATIENCE, async {
             loop {
                 match self.ws.next().await {
                     Some(Ok(Message::Close(f))) => return f.map(|f| f.reason.to_string()).unwrap_or_default(),

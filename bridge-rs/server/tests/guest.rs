@@ -32,7 +32,21 @@ async fn call(at: &str, method: &str, path: &str, token: &str, body: Option<Valu
     (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
 }
 
-/// The app's bridge, driving in `session`.
+/// Asks again until the answer is right: the server writes in its own time, longer on a slow disk.
+async fn until<T>(ask: impl AsyncFn() -> T, right: impl Fn(&T) -> bool) -> T {
+    let asking = async {
+        loop {
+            let answer = ask().await;
+            if right(&answer) {
+                return answer;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), asking).await.expect("the right answer")
+}
+
+/// The app's bridge, driving in `session`, which is written.
 async fn drive(e: &Embedded, session: &str) -> FakeBridge {
     let mut b = FakeBridge::open(format!("{}/ws/bridge", e.origin.replacen("http", "ws", 1)), None).await;
     b.send(BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "test".into(), team_id: "seul".into(), token: e.token.clone() })).await;
@@ -40,6 +54,9 @@ async fn drive(e: &Embedded, session: &str) -> FakeBridge {
     b.send(BridgeMessage::Presence(Presence { state: DriverState::Driving, driver_name: "Max".into(), vehicle_index: Some(0), session_kind: SessionKind::Race })).await;
     b.wait_for(|m| matches!(m, ServerMessage::ActiveDriverChanged { .. })).await;
     b.send(BridgeMessage::SessionStarted(SessionStarted { session_id: session.into(), kind: SessionKind::Race, track: "Spa".into(), driver_name: "Max".into(), elapsed_s: None })).await;
+    let mine = e.origin.trim_start_matches("http://");
+    let written = |(_, list): &(u16, Value)| list.as_array().unwrap().iter().any(|s| s["id"] == session && s["track"] == "Spa");
+    until(async || call(mine, "GET", "/api/teams/seul/sessions", &e.token, None).await, written).await;
     b
 }
 
@@ -52,9 +69,23 @@ fn env() -> BridgeMessage {
     BridgeMessage::Env(Env { time_scale: Some(1), setup: vec![SetupValue::default()], ..Env::default() })
 }
 
-async fn watch(at: &str, door: &Door) -> (FakeSite, Snapshot) {
+/// The driver's own page, open.
+async fn my_page(e: &Embedded) -> FakeSite {
+    let mut me = FakeSite::open(format!("{}/ws/site", e.origin.replacen("http", "ws", 1)), Some(&e.origin)).await;
+    me.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: e.token.clone(), team_id: "seul".into() }).await;
+    me.wait_for(|m| matches!(m, SiteEvent::Snapshot(_))).await;
+    me
+}
+
+/// A visitor at the door, not answered yet.
+async fn knock(at: &str, door: &Door) -> FakeSite {
     let mut s = FakeSite::open(format!("ws://{at}/ws/site"), Some(ORIGIN)).await;
     s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone() }).await;
+    s
+}
+
+async fn watch(at: &str, door: &Door) -> (FakeSite, Snapshot) {
+    let mut s = knock(at, door).await;
     assert!(matches!(s.recv().await, SiteEvent::Welcome { role: TeamRole::Member }));
     let SiteEvent::Snapshot(snap) = s.recv().await else { panic!("expected the snapshot") };
     (s, snap)
@@ -68,7 +99,6 @@ async fn guest_reads_the_last_session_only() {
     let _b = drive(&e, LAST).await;
     trace(&e, OLD).await;
     trace(&e, LAST).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
 
     let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
@@ -141,8 +171,7 @@ async fn guest_never_gets_strategy_chat_or_hidden_setup() {
     let e = solo(dir.path()).await;
     let mut b = drive(&e, LAST).await;
     b.send(env()).await;
-    let mut me = FakeSite::open(format!("{}/ws/site", e.origin.replacen("http", "ws", 1)), Some(&e.origin)).await;
-    me.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: e.token.clone(), team_id: "seul".into() }).await;
+    let mut me = my_page(&e).await;
     me.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({ "secret": 1 }) }).await;
     me.send(SiteRequest::ChatSend { text: "note à moi".into() }).await;
     me.wait_for(|m| matches!(m, SiteEvent::Chat(_))).await;
@@ -176,7 +205,6 @@ async fn guest_sees_the_runs_and_their_setup_only_if_shown() {
     drop(drive(&e, OLD).await);
     let mut b = drive(&e, LAST).await;
     b.send(BridgeMessage::RunStarted(RunStarted { session_id: LAST.into(), fuel_l: Some(50.0), setup: vec![SetupValue::default()], ..RunStarted::default() })).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
     let show = Arc::new(AtomicBool::new(false));
     let door = e.door(show.clone()).await.unwrap();
     let at = serve(&door).await;
@@ -185,7 +213,7 @@ async fn guest_sees_the_runs_and_their_setup_only_if_shown() {
         assert_eq!(s, 200, "{v}");
         serde_json::from_value::<Training>(v).unwrap().runs
     };
-    let hidden = runs().await;
+    let hidden = until(runs, |r| !r.is_empty()).await;
     assert_eq!((hidden.len(), hidden[0].start.fuel_l, hidden[0].start.setup.len()), (1, Some(50.0), 0));
     show.store(true, Ordering::Relaxed);
     assert_eq!(runs().await[0].start.setup.len(), 1);
@@ -237,8 +265,7 @@ fn lap(session: &str) -> BridgeMessage {
 
 /// Rejected with this message, whatever came first.
 async fn refused(at: &str, door: &Door) -> String {
-    let mut s = FakeSite::open(format!("ws://{at}/ws/site"), Some(ORIGIN)).await;
-    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone() }).await;
+    let mut s = knock(at, door).await;
     let SiteEvent::Rejected { reason: SiteRejectReason::Closed, message } = s.recv().await else { panic!("expected a refusal") };
     message
 }
@@ -248,7 +275,9 @@ async fn alone_is_open_until_closed() {
     let dir = temp_dir();
     let e = solo(dir.path()).await;
     let mut b = drive(&e, LAST).await;
+    let mut me = my_page(&e).await;
     b.send(lap(LAST)).await;
+    me.wait_for(|m| matches!(m, SiteEvent::Lap(_))).await;
     trace(&e, LAST).await;
     let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
@@ -309,8 +338,7 @@ async fn the_fifth_visitor_waits() {
     }
     assert_eq!(refused(&at, &door).await, "Garage plein : 4 visiteurs au plus");
     inside.pop().unwrap().close().await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    watch(&at, &door).await;
+    until(async || knock(&at, &door).await.recv().await, |e| matches!(e, SiteEvent::Welcome { .. })).await;
     e.stop().await;
 }
 
@@ -376,7 +404,7 @@ async fn the_card_says_how_the_race_goes() {
     let mut b = drive(&e, LAST).await;
     let me = FieldVehicle { is_player: true, driver: "Max V".into(), class: "GT3".into(), ..FieldVehicle::default() };
     b.send(BridgeMessage::Field(Field { session: SessionInfo { track: "Spa".into(), ..SessionInfo::default() }, vehicles: vec![me] })).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    until(card, |c| c.live.is_some()).await;
     show(&e, "timing").await;
     let live = card().await.live.expect("a rival sees it on the game's standings too");
     assert_eq!((live.track.as_str(), live.driver.as_str(), live.class_cars), ("Spa", "Max V", 1));

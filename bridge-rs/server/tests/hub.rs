@@ -6,8 +6,9 @@ use protocol::*;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
+/// A driver who speaks once stays: writing their laps may take long on a slow machine.
 fn timings() -> Timings {
-    Timings { presence_ttl: Duration::from_millis(300), tick: Duration::from_millis(50), idle_stop: Duration::from_millis(200) }
+    Timings { presence_ttl: Duration::from_secs(60), tick: Duration::from_millis(50), idle_stop: Duration::from_millis(200) }
 }
 
 async fn setup() -> (TestApp, Hub) {
@@ -31,9 +32,9 @@ fn site_out() -> (SiteOut, Site) {
 }
 
 impl Site {
-    /// Next event matching `pred`, within 2 s.
+    /// Next event matching `pred`, within 10 s.
     async fn wait(&mut self, pred: impl Fn(&SiteEvent) -> bool) -> SiteEvent {
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let e = self.events.recv().await.expect("site channel open");
                 if pred(&e) {
@@ -130,7 +131,8 @@ async fn lap_sectors_survive_a_restart() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn presence_expires_and_active_driver_changes() {
-    let (_app, hub) = setup().await;
+    let (app, _) = setup().await;
+    let hub = Hub::with_timings(Store::local(app.db.clone()), Timings { presence_ttl: Duration::from_millis(300), ..timings() });
     let team = hub.team("nmfs");
     let (lea_out, mut lea_rx) = bridge_out();
     let (max_out, _max_rx) = bridge_out();
@@ -263,9 +265,7 @@ async fn stopped_team_closes_its_clients() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_site_is_dropped_others_continue() {
-    let (app, _) = setup().await;
-    // The driver speaks once: writing 120 laps must not outlast their presence.
-    let hub = Hub::with_timings(Store::local(app.db.clone()), Timings { presence_ttl: Duration::from_secs(60), ..timings() });
+    let (_app, hub) = setup().await;
     let team = hub.team("nmfs");
     let (out, _rx) = bridge_out();
     let (max, _) = team.bridge_join("max".into(), out).await;
