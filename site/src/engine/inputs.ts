@@ -61,8 +61,10 @@ export const driverColors = (plan: RacePlan, members: string[]) => (user: string
 
 function driversOf(s: LiveState, plan: RacePlan, team: TeamInfo): Driver[] {
   const driven = drivenSeconds(s.laps)
-  const colorOf = driverColors(plan, team.members)
-  return team.members.map((user) => ({
+  // A visitor is not told the lineup: those who drove, then who is in the car.
+  const users = team.members.length ? team.members : [...new Set([...s.laps.map((l) => l.driver), ...(s.activeDriver ? [s.activeDriver] : [])])]
+  const colorOf = driverColors(plan, users)
+  return users.map((user) => ({
     user,
     color: colorOf(user),
     drivenS: driven[user] ?? 0,

@@ -11,7 +11,7 @@ const emptySnapshot: SiteEvent = {
   t: 'snapshot', session: null, laps: [], stints: [],
   averages: { fuel_per_lap: null, ve_per_lap: null, lap_time: null, laps_used: 0 },
   presence: [], active_driver: null, strategy: { version: 0, plan: {}, edited_by: null },
-  chat: [], car: null, field: null, env: null, field_history: { laps: [], stops: [] },
+  chat: [], car: null, field: null, env: null, field_history: { laps: [], stops: [] }, cautions: [],
 }
 
 function renderShell() {
@@ -102,6 +102,19 @@ test('a_visit_shows_no_plan', async () => {
   const last = band.getAllByRole('button').at(-1)!
   const now = parseFloat(screen.getByTestId('race-summary').style.left)
   expect(parseFloat(last.style.left) + parseFloat(last.style.width)).toBeCloseTo(now, 0)
+})
+
+test('a_visit_tells_the_drivers_apart', async () => {
+  const s = await visited('recap')
+  const drivers = [...new Set(s.laps.map((l) => l.driver))]
+  expect(drivers.length).toBeGreaterThan(1)
+  const times = within((await screen.findByText('Temps de conduite')).closest('section, div.nmfs-panel, [class*=panel]') as HTMLElement)
+  const colors = new Map(times.getAllByRole('listitem').map((li) => [li.querySelector('.truncate')!.textContent, (li.querySelector('.rounded-full') as HTMLElement).style.backgroundColor]))
+  expect([...colors.keys()]).toEqual(drivers)
+  expect(new Set(colors.values()).size).toBe(drivers.length)
+  // On the band, each past run has the colour of who drove it.
+  const band = within(screen.getByLabelText('La course')).getAllByRole('button')
+  expect(band.map((b) => b.style.backgroundColor)).toEqual(s.stints.map((r) => colors.get(r.driver)))
 })
 
 test('a_visit_does_not_say_there_is_nothing_to_decide', async () => {

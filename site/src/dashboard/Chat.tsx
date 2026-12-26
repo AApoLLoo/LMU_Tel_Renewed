@@ -1,5 +1,6 @@
 // The team's chat, over any tab: a button that counts what was not read yet, and the lines.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { LiveState } from '../live/store'
 import { useLive } from '../live/useLive'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/Field'
@@ -8,13 +9,18 @@ import { useDashboard } from './context'
 const TEXT_MAX = 1000
 /** The first time on this PC, what was said longer ago is not news. */
 const NEWS_MS = 3_600_000
+/** Sent, not said yet: with the last line and the notice there were then. */
+interface Sent { text: string; after: number; notice: LiveState['notice'] }
 const saidAt = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export function Chat() {
   const { store, team, sendChat, me, notify } = useDashboard()
   const lines = useLive(store, (s) => s.chat)
+  const notice = useLive(store, (s) => s.notice)
+  const cut = useLive(store, (s) => s.status === 'reconnecting')
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
+  const [sent, setSent] = useState<Sent[]>([])
   // When the last line read was said, kept for the next time: a message may come while I am on another page.
   const key = `nmfs.chat.${team.id}`
   const [read, setRead] = useState(() => Number(localStorage.getItem(key)) || Date.now() - NEWS_MS)
@@ -22,6 +28,14 @@ export function Chat() {
   if (open && read < last) setRead(last)
   useEffect(() => localStorage.setItem(key, String(read)), [key, read])
   const unread = lines?.filter((l) => l.at_ms > read).length ?? 0
+
+  // Refused by the server, or perhaps lost with the connection: given back to be sent again.
+  const unsaid = sent.filter((m) => !lines?.some((l) => l.at_ms > m.after && l.text === m.text))
+  const back = unsaid.filter((m) => cut || (notice && notice !== m.notice))
+  if (back.length || unsaid.length < sent.length) {
+    setSent(unsaid.filter((m) => !back.includes(m)))
+    if (back.length) setText([...back.map((m) => m.text), text].filter(Boolean).join(' '))
+  }
 
   // Said while this page is not looked at: Windows says it. What was there at first is not news.
   const heard = useRef<number | null>(null)
@@ -38,7 +52,10 @@ export function Chat() {
   }, [open, lines])
   const say = (e: FormEvent) => {
     e.preventDefault()
-    if (text.trim() && sendChat?.(text.trim())) setText('')
+    const said = text.trim()
+    if (!said || !sendChat?.(said)) return
+    setSent([...sent, { text: said, after: last, notice }])
+    setText('')
   }
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">

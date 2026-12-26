@@ -49,7 +49,7 @@ export function MyGarage({ mine, seenBy, canChange, change, offer }: {
       </div>
       <p className="mt-3 text-sm text-fg-2">{level.shows}{!canChange && " Le chef de l'équipe choisit."}</p>
       {isAlone() && <MySetups mine={mine} offer={offer} />}
-      {canChange && !isAlone() && (
+      {canChange && (
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={async (e) => {
           e.preventDefault()
           await change({ name })

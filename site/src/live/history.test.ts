@@ -2,10 +2,11 @@ import { demoSnapshot } from './demo'
 import { EMPTY_HISTORY, recordHistory } from './history'
 import { createLiveStore, type LiveState } from './store'
 
+/** As from a server that says nothing of the yellows before. */
 function base(): LiveState {
   const store = createLiveStore()
   store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
-  return store.getState()
+  return { ...store.getState(), cautions: null }
 }
 
 /** Our car on `lap` with `ahead` s to the car in front; the car behind us `behind` s back. */
@@ -32,6 +33,29 @@ test('open_caution_has_no_end', () => {
   const h = recordHistory(recordHistory(EMPTY_HISTORY, at(s, { phase: 5, elapsed: 10 })), at(s, { phase: 6, elapsed: 20 }))
   expect(h.cautions).toEqual([{ from: 20, to: null, lap: 45 }])
   expect(h.inCaution).toBe(true)
+})
+
+test('the_yellows_before_the_page_come_from_the_server', () => {
+  const s = base()
+  const me = s.field!.vehicles.find((v) => v.is_player)!
+  const end = (lap: number) => s.fieldHistory.laps.find((l) => l.vehicle_id === me.id && l.lap === lap)!.end_s!
+  const last = end(me.laps!) + 1
+  const told = { ...s, cautions: [{ from_s: end(4) + 1, to_s: end(6) }, { from_s: last, to_s: null }] }
+  const now = me.laps! + 1
+  // Still out: the same one goes on, and ends here.
+  let h = recordHistory(EMPTY_HISTORY, at(told, { phase: 6, elapsed: 4500 }))
+  const before = { from: end(4) + 1, to: end(6), lap: 5 }
+  expect(h.cautions).toEqual([before, { from: last, to: null, lap: now }])
+  h = recordHistory(h, at(told, { phase: 5, elapsed: 4600 }))
+  expect(h.cautions).toEqual([before, { from: last, to: 4600, lap: now }])
+  h = recordHistory(h, at(told, { phase: 6, elapsed: 4700 }))
+  expect(h.cautions).toHaveLength(3)
+  // After a cut, what the server says is right.
+  h = recordHistory(h, at({ ...told, cautions: [{ from_s: end(4) + 1, to_s: end(6) }] }, { phase: 5, elapsed: 4800 }))
+  expect([h.cautions, h.inCaution]).toEqual([[before], false])
+  // A yellow that began while nobody was there to say it.
+  h = recordHistory(EMPTY_HISTORY, at({ ...s, cautions: [] }, { phase: 6, elapsed: 4500 }))
+  expect(h.cautions).toEqual([{ from: 4500, to: null, lap: now }])
 })
 
 test('another_session_starts_a_new_history', () => {

@@ -53,6 +53,17 @@ test('inputs_null_until_car_and_field', () => {
   expect(driveInputs(noCar, DEMO_PLAN, team).drivers).toHaveLength(3)
 })
 
+test('without_a_lineup_the_drivers_are_those_seen', () => {
+  const s = stateAt(4500)
+  const [first, second] = [...new Set(s.laps.map((l) => l.driver))]
+  const names = (over: Partial<LiveState>) => driveInputs({ ...s, ...over }, DEFAULT_PLAN, { members: [] }).drivers.map((d) => d.user)
+  expect(names({ laps: s.laps.filter((l) => l.driver === first), activeDriver: second! })).toEqual([first, second])
+  expect(names({ laps: [], activeDriver: null })).toEqual([])
+  const drivers = driveInputs(s, DEFAULT_PLAN, { members: [] }).drivers
+  expect(new Set(drivers.map((d) => d.color)).size).toBe(drivers.length)
+  expect(drivers[0]!.drivenS).toBeGreaterThan(0)
+})
+
 test('averages_come_from_server', () => {
   const s = { ...stateAt(4500), averages: { fuel_per_lap: 2.75, ve_per_lap: 0.06, lap_time: 99.5, laps_used: 5 } }
   const input = strategyInputs(s, DEMO_PLAN, team)!

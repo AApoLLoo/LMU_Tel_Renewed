@@ -2,7 +2,7 @@
 // so a selector reading an untouched slice sees the same object and its component skips a render.
 import type {
   FieldHistory, FieldLap,
-  Averages, Car, ChatLine, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
+  Averages, Car, Caution, ChatLine, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
 } from '../protocol'
 
 export type ConnStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'rejected'
@@ -24,6 +24,8 @@ export interface LiveState {
   env: Env | null
   /** Every car's laps and stops this session, kept by the server. */
   fieldHistory: FieldHistory
+  /** The yellows of the session when the server last told them; null from an older garage, which does not. */
+  cautions: Caution[] | null
   /** The last run out of the pits announced since this page is connected: the training page then reads the session again. */
   lastRun: { session_id: string; first_lap: number } | null
   /** When the last car or field arrived: tells live data from a stale screen. */
@@ -57,6 +59,7 @@ const initial: LiveState = {
   field: null,
   env: null,
   fieldHistory: { laps: [], stops: [] },
+  cautions: null,
   lastRun: null,
   lastDataAt: null,
   notice: null,
@@ -77,7 +80,7 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'snapshot': {
       const { t: _t, active_driver, field_history, ...rest } = e
       // Connection state (status, role) and the local notice are not server state.
-      return { ...rest, activeDriver: active_driver, fieldHistory: field_history ?? { laps: [], stops: [] }, status: s.status, role: s.role, notice: s.notice, lastRun: null, lastDataAt: null }
+      return { ...rest, activeDriver: active_driver, fieldHistory: field_history ?? { laps: [], stops: [] }, cautions: e.cautions ?? null, status: s.status, role: s.role, notice: s.notice, lastRun: null, lastDataAt: null }
     }
     case 'car': {
       const { t: _t, ...car } = e
@@ -109,7 +112,7 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'session': {
       const { t: _t, ...session } = e
       // The previous session's laps are not this one's, and their numbers would hide the new ones.
-      return { ...s, session, laps: [], fieldHistory: { laps: [], stops: [] } }
+      return { ...s, session, laps: [], fieldHistory: { laps: [], stops: [] }, cautions: [] }
     }
     case 'field_lap': {
       const { t: _t, ...l } = e

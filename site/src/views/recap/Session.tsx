@@ -57,7 +57,7 @@ const ICON: Record<Moment['kind'], { icon: typeof Flag; color: string }> = {
   best: { icon: Timer, color: 'text-best' }, stop: { icon: Repeat, color: 'text-us' }, caution: { icon: Flag, color: 'text-flag' },
 }
 
-function Moments({ items }: { items: Moment[] }) {
+function Moments({ items, fromNow }: { items: Moment[]; /** Nobody told of the yellows before. */ fromNow: boolean }) {
   return (
     <Card title="Moments clés">
       {items.length === 0 && <p className="text-sm text-fg-2">Rien à signaler pour l’instant.</p>}
@@ -74,7 +74,7 @@ function Moments({ items }: { items: Moment[] }) {
           )
         })}
       </ol>
-      <p className="mt-2 text-xs text-fg-3">Neutralisations : seulement celles vues depuis l’ouverture de cette page.</p>
+      {fromNow && <p className="mt-2 text-xs text-fg-3">Neutralisations : seulement celles vues depuis l’ouverture de cette page.</p>}
     </Card>
   )
 }
@@ -129,7 +129,7 @@ export function Session({ onImage }: { onImage?: (sessionId: string) => void }) 
       </section>
       <Pace laps={laps} colorOf={(user) => team.drivers.find((d) => d.user === user)?.color ?? '#7a8296'} />
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-        <Moments items={moments(laps, cautions)} />
+        <Moments items={moments(laps, cautions)} fromNow={state.cautions === null} />
         <div className="flex min-w-0 flex-col gap-4">
           <DriverPaceCard rows={pace} />
           <DriveTimeCard rows={drive.rows} minAtRisk={drive.minAtRisk} maxSeconds={plan.race.drive_max_s} />

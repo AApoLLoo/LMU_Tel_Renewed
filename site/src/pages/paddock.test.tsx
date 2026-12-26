@@ -147,8 +147,9 @@ test('i_choose_what_the_others_see', async () => {
   await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ level: 'timing' }))
   await waitFor(() => expect((screen.getByRole('button', { name: 'Fermé' }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 })
   expect([pressed('Discret'), pressed('Ouvert')]).toEqual(['true', 'false'])
-  // Alone, the garage bears the driver's name.
-  expect(screen.queryByLabelText('Nom du garage')).toBeNull()
+  type('Nom du garage', 'Antoine Racing')
+  fireEvent.click(screen.getByRole('button', { name: 'Renommer' }))
+  await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)?.body).toEqual({ name: 'Antoine Racing' }))
 })
 
 test('the_leader_decides_for_the_team', async () => {

@@ -26,7 +26,7 @@ const snapshot = (over: Partial<Snapshot> = {}): SiteEvent => ({
   car: null,
   field: null,
   env: null,
-  field_history: { laps: [], stops: [] },
+  field_history: { laps: [], stops: [] }, cautions: [],
   ...over,
 })
 

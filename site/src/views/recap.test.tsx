@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import { DEMO_MEMBERS, demoSnapshot } from '../live/demo'
@@ -22,6 +22,20 @@ test('the_flag_leads_to_the_final_summary', async () => {
   expect(screen.queryByRole('button', { name: 'Voir le résumé' })).toBeNull()
   expect(within(screen.getByRole('list', { name: 'Moments clés' })).getAllByText(/passe le volant à/).length).toBeGreaterThan(10)
   expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/)
+})
+
+test('the_summary_holds_the_yellows_before_the_page', async () => {
+  const yellows = () => within(screen.getByRole('list', { name: 'Moments clés' })).queryAllByText('Neutralisation').length
+  const only = /seulement celles vues depuis/
+  setup(4000)
+  fireEvent.click(screen.getByRole('tab', { name: 'Résumé' }))
+  await screen.findByText(/provisoire/)
+  expect([yellows(), screen.queryByText(only)]).toEqual([3, null])
+  cleanup()
+  // A garage visited with an older app says nothing of them.
+  setup(4000, ({ cautions: _, ...s }) => s as ReturnType<typeof demoSnapshot>)
+  await screen.findByText(/provisoire/)
+  expect([yellows(), screen.queryByText(only) !== null]).toEqual([0, true])
 })
 
 test('before_the_flag_the_summary_is_provisional', async () => {

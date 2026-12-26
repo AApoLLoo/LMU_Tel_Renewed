@@ -3,7 +3,7 @@
 // site's demoRace.ts. Strategy edits stay local to the browser.
 import type {
   FieldHistory, FieldLap, FieldStop,
-  Averages, Car, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PracticeTest, PresenceEntry, RaceResult, Run, Seal, SeasonSession, SiteEvent, Snapshot, Stint,
+  Averages, Car, Caution, Env, Field, FieldVehicle, ForecastNode, LapRecord, LapSample, PracticeTest, PresenceEntry, RaceResult, Run, Seal, SeasonSession, SiteEvent, Snapshot, Stint,
 } from '../protocol'
 import type { Lineup, Member } from '../api/client'
 import type { RaceSource, TraceSource, TrainingSource } from '../dashboard/context'
@@ -102,6 +102,8 @@ const lapTimeOf = (car: number, lap: number, t: number) =>
 // Full-course yellow every 25 min, through LMU's phases: pending, pits closed, pits open, resume.
 const YELLOW_EVERY = 1500
 const YELLOW_FOR = 240
+const yellowsUntil = (t: number): Caution[] =>
+  Array.from({ length: Math.floor(t / YELLOW_EVERY) + 1 }, (_, i) => ({ from_s: i * YELLOW_EVERY, to_s: i * YELLOW_EVERY + YELLOW_FOR > t ? null : i * YELLOW_EVERY + YELLOW_FOR }))
 const yellowPhaseAt = (t: number) => {
   const c = t % YELLOW_EVERY
   return c < 30 ? 1 : c < 90 ? 2 : c < 210 ? 4 : c < YELLOW_FOR ? 6 : 0
@@ -415,6 +417,7 @@ export function demoSnapshot(raceSeconds: number): Snapshot {
     field: fieldAt(t),
     env: envAt(t),
     field_history: fieldHistoryAt(t),
+    cautions: yellowsUntil(t),
   }
 }
 
@@ -577,7 +580,7 @@ export function demoTraces(store: LiveStore): TraceSource {
 /** The same race once run, a week ago: to see it again and make its picture. */
 export function demoRaces(): RaceSource {
   const summary = { session_id: 'demo_KEPT', kind: 'race' as const, track: TRACK_NAME, started_at_ms: Date.now() - 7 * 86_400_000 }
-  const { laps, stints, field, field_history } = demoSnapshot(RACE_SECONDS)
+  const { laps, stints, field, field_history, cautions } = demoSnapshot(RACE_SECONDS)
   const us = field!.vehicles.find((v) => v.is_player)!
   const result: RaceResult = {
     finish_status: 1, position: us.position, class_position: us.class_position, cars: CARS.length, class_cars: CARS.filter((c) => c[1] === us.class).length,
@@ -593,7 +596,7 @@ export function demoRaces(): RaceSource {
   const seal: Seal = { session_id: summary.session_id, track: TRACK_NAME, at_ms: summary.started_at_ms, lap: 0, opened: true, over: true, plan: { stops, laps: laps.length }, stops: [], laps: laps.length, class_position: us.class_position }
   return {
     season: () => Promise.resolve([race]),
-    load: () => Promise.resolve({ session: summary, laps, stints, field: field_history!, cautions: Array.from({ length: RACE_SECONDS / YELLOW_EVERY }, (_, i) => ({ from_s: i * YELLOW_EVERY, to_s: i * YELLOW_EVERY + YELLOW_FOR })), result, plan: DEMO_PLAN, seal }),
+    load: () => Promise.resolve({ session: summary, laps, stints, field: field_history!, cautions, result, plan: DEMO_PLAN, seal }),
   }
 }
 

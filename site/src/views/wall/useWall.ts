@@ -8,6 +8,7 @@ import { calculateRainCall, type RainCall } from '../../engine/rainCall'
 import { calculateStrategy, type Stint, type StrategyData, type StrategyInput } from '../../engine/strategyEngine'
 import { clockAtLap, intoLapSeconds, stintBounds } from '../../engine/stintTimes'
 import { trackLimits } from '../../engine/trackLimits'
+import type { Driver } from '../../engine/types'
 import { tyreShortfall, tyreWear, wearFromLaps } from '../../engine/tyreWear'
 import { useState } from 'react'
 import { exitGaps, pitWhatIf, type WhatIf } from '../../engine/pitWhatIf'
@@ -117,14 +118,14 @@ function readLap(state: LiveState, history: RaceHistory, data: StrategyData, cur
 }
 
 /** What is known without a plan: the runs with who drove them, and what a lap really burns. */
-const ranOnly = (d: StrategyData, state: LiveState): StrategyData => ({
+const ranOnly = (d: StrategyData, state: LiveState, drivers: Driver[]): StrategyData => ({
   ...d,
   fuelSaving: undefined,
   activeFuelCons: state.averages.fuel_per_lap ?? 0,
   targetFuelCons: state.averages.fuel_per_lap ?? 0,
   stints: d.stints.filter((s) => s.isDone || s.isCurrent).map((s) => {
     const driver = s.isDone && state.stints[s.id]?.driver
-    return driver ? { ...s, driverId: driver, driver: { ...s.driver, user: driver } } : s
+    return driver ? { ...s, driverId: driver, driver: drivers.find((x) => x.user === driver) ?? { ...s.driver, user: driver } } : s
   }),
 })
 
@@ -148,7 +149,7 @@ export function useWall(): WallData | null {
   const team = { members }
   const input = strategyInputs(state, plan, team)
   const all = input && calculateStrategy(input)
-  const data = all && hidden ? ranOnly(all, state) : all
+  const data = all && hidden ? ranOnly(all, state, input.drivers) : all
   const next = data?.stints.find((s) => s.isNext)
   const myLap = state.field?.vehicles.find((v) => v.is_player)?.laps
   const lap = useOncePer(`${myLap}|${history.lastLap}|${state.fieldHistory.stops.length}|${next?.startLap}`, () =>
