@@ -14,6 +14,7 @@ test('an_absence_past_midnight_covers_both_days', () => {
 test('an_absence_inside_the_stint_counts', () => {
   expect(isAway([[12 * 60, 13 * 60]], at(26, 11), at(26, 15))).toBe(true)
   expect(isAway([[12 * 60, 13 * 60]], at(26, 13), at(26, 15))).toBe(false)
+  expect(isAway([[60, 60]], at(26, 11), at(26, 12)), 'the same time twice: the whole day').toBe(true)
   expect(isAway([], at(26, 0), at(27, 0))).toBe(false)
   expect(isAway(undefined, at(26, 0), at(27, 0))).toBe(false)
 })

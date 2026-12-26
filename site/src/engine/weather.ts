@@ -58,7 +58,7 @@ export function wetPlan(b: ScenarioBase, followed: ScenarioPlan, periods: RainPe
   if (!periods.some((p) => p.fromS <= 0)) turn(0, false)
   for (const p of periods) {
     turn(p.fromS, true)
-    if (p.toS < b.remainingS) turn(p.toS, false)
+    turn(p.toS, false)
   }
 
   let stints: Stints = { ...followed.stints }

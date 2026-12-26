@@ -82,6 +82,8 @@ test('those_who_are_away_are_skipped_in_turn', () => {
   const nobody = simulate(base({ nowMs: midnight, away: { a: [[36, 50]], b: [[36, 50]] } }), plan())
   expect(nobody.stints.map((s) => s.driver)).toEqual(['a', 'b', 'a', 'b'])
   expect(nobody.alerts).toEqual([{ kind: 'away', user: 'a', stint: 2 }])
+  // The last stint is planned until 1:09, but the flag falls at 1:00.
+  expect(absent(simulate(base({ nowMs: midnight, away: { b: [[62, 90]] } }), plan({ 3: { driver: 'b', laps: 10 } })))).toEqual([])
 })
 
 test('a_plan_that_spares_the_absent_is_proposed_first', () => {
@@ -93,6 +95,10 @@ test('a_plan_that_spares_the_absent_is_proposed_first', () => {
   expect(absent(simulate(b, first!))).toEqual([])
   expect(propose(b, chosen).every((p) => absent(simulate(b, p)).length <= 1)).toBe(true)
   expect(propose(b, plan()).map((p) => p.name)).not.toContain('Selon les disponibilités')
+  // Without new tyres, the third stint would start 20 s earlier, before its driver is back.
+  const turns = plan({ 1: { driver: 'b' }, 2: { driver: 'a' }, 3: { driver: 'b' } })
+  const offered = (away: ScenarioBase['away']) => propose(base({ tyreDegS: 0, nowMs: midnight, away }), turns).some((p) => /Pneus/.test(p.name))
+  expect([offered({}), offered({ a: [[33, 34]] })]).toEqual([true, false])
 })
 
 test('a_running_race_starts_from_the_car', () => {

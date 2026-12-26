@@ -56,7 +56,9 @@ test('what_is_planned_after_the_cut_moves_along', () => {
 
 test('a_race_already_wet_starts_from_the_tyres_on_the_car', () => {
   const b = base({ live: true, lap: 14, stint: 1, ranLaps: 4, driver: 'b', fuelNowL: 30, remainingS: 2000 })
-  expect(laid(b, {}, rain(-100, 300), true).switches).toEqual([{ lap: 17, atS: 300, wet: false }])
+  const drying = laid(b, {}, rain(-100, 300), true)
+  expect(drying.switches).toEqual([{ lap: 17, atS: 300, wet: false }])
+  expect(drying.stints[1], 'the stint being run keeps its tyres').toEqual({ laps: 7 })
   expect(laid(b, {}, rain(-100, 300), false).switches[0]).toEqual({ lap: 15, atS: 100, wet: true })
   expect(laid(b, {}, [], true).switches, 'on wets, and no rain ahead').toEqual([{ lap: 15, atS: 100, wet: false }])
   expect(laid(b, {}, [], false).switches).toEqual([])

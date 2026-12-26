@@ -147,6 +147,11 @@ describe('calculateStrategy: stints', () => {
     expect(plan({}).slice(0, 3)).toEqual([['a', false], ['c', false], ['a', false]])
     expect(plan({ stintConfig: { 1: { driver: 'b' } } }).slice(0, 3)).toEqual([['a', false], ['b', true], ['c', false]])
     expect(plan({ nowMs: undefined }).slice(0, 2)).toEqual([['a', false], ['b', false]])
+    const nobody = Object.fromEntries(['a', 'b', 'c'].map((u) => [u, [[30, 90]] as [number, number][]]))
+    expect(plan({ away: nobody }).slice(0, 3)).toEqual([['a', false], ['b', true], ['c', true]])
+    // Back since the lap began: what is run is run.
+    const car = { is_player: true, position: 1, lap_distance_m: 900, estimated_lap_s: 100 } as FieldVehicle
+    expect(plan({ away: { a: [[1430, 0]] }, allVehicles: [car], trackLength: 1000 })[0]).toEqual(['a', false])
     expect(plan({ sessionMode: 'PRACTICE', stintConfig: { 1: { driver: 'b' } } })[1]).toEqual(['b', false])
   })
 
