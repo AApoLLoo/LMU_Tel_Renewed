@@ -2,6 +2,7 @@
 // Drivers are account names; the per-stint settings come from the shared RacePlan.
 import type { FieldVehicle, PitStopTimes } from '../protocol'
 import type { StintConfig } from '../strategy/plan'
+import { isAway, type Away } from './availability'
 import { DEFAULT_LAP_TIME, DEFAULT_STATIONARY_TIME, MAX_STINTS, PIT_LANE_LOSS } from './constants'
 import { stopSeconds, tyreChange } from './pitStop'
 import type { Driver } from './types'
@@ -54,6 +55,9 @@ export interface StrategyInput {
   pitStopTimes?: PitStopTimes | null
   /** Pit lane time measured on the team's stops; the default without one. */
   pitLaneLoss?: number | null
+  /** When each driver cannot drive, and what time it is; nobody is away without both. */
+  away?: Record<string, Away[]>
+  nowMs?: number
 }
 
 export interface Stint {
@@ -79,6 +83,10 @@ export interface Stint {
   ranLaps: number
   /** Stationary time of the stop before this stint, from the game's crew timings (future stints only). */
   stopS?: number
+  /** Its driver said they could not drive then. */
+  away?: boolean
+  /** On rain tyres. */
+  wet?: boolean
 }
 
 export interface FuelSaving {
@@ -150,6 +158,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     veCurrent = 0,
     pitStopTimes,
     pitLaneLoss = null,
+    away = {}, nowMs,
   } = input
 
   // 1. Race targets
@@ -163,7 +172,10 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 
   // Race: seconds from my last crossing of the line to the flag, less the stops once planned; my car then
   // finishes its lap. Elsewhere: two tanks at most.
-  let secondsLeft = secondsToFlag(raceTimeRemaining, leaderAvgLapTime, intoLap(allVehicles.find((v) => v.position === 1), trackLength)) + intoLap(mine, trackLength) * myAvg
+  const intoMyLap = intoLap(mine, trackLength) * myAvg
+  let secondsLeft = secondsToFlag(raceTimeRemaining, leaderAvgLapTime, intoLap(allVehicles.find((v) => v.position === 1), trackLength)) + intoMyLap
+  /** At my last crossing of the line. */
+  const secondsAtLine = secondsLeft
   const timedLaps = raceTimeRemaining > 0 ? Math.ceil(raceTimeRemaining / myAvg) : maxLapsFuel
   const lapsTarget = currentLap + Math.max(1, Math.min(timedLaps, maxLapsFuel * 2))
   const lapsLeftAt = (lap: number, stopLoss: number) =>
@@ -179,11 +191,11 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 
   const configuredDriver = (idx: number): string | undefined => stintConfig[idx]?.driver || undefined
 
-  const nextDriver = (prev: string | undefined): string | undefined => {
-    if (!drivers.length) return undefined
-    const prevIdx = drivers.findIndex((d) => d.user === prev)
-    if (prevIdx < 0) return drivers[0]?.user
-    return drivers[(prevIdx + 1) % drivers.length]?.user
+  /** The next one in turn who can drive then; the next one all the same when nobody can. */
+  const nextDriver = (prev: string | undefined, gone: (user: string) => boolean = () => false): string | undefined => {
+    const first = drivers.findIndex((d) => d.user === prev) + 1
+    const turn = drivers.map((_, k) => drivers[(first + k) % drivers.length]!.user)
+    return turn.find((u) => !gone(u)) ?? turn[0]
   }
 
   // A. Past stints
@@ -216,16 +228,6 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     if (simIdx > currentStintIndex + (isRaceSession ? MAX_STINTS : 2)) break
     const config = stintConfig[simIdx] ?? {}
 
-    const configured = configuredDriver(simIdx)
-    let user = configured
-    if (!user && simIdx === currentStintIndex) {
-      user = activeDriver // the current stint is driven by whoever is in the car now
-    } else if (!user && drivers.length > 0) {
-      const prevStint = stints[stints.length - 1]
-      user = nextDriver(prevStint ? prevStint.driverId : activeDriver)
-    }
-    const d = safeDriver(drivers, user)
-
     // What is in the car burns at today's rate; the stints to come are planned on what the team aims for.
     const aim = (cons: number, target: number | null | undefined) => (simIdx > currentStintIndex && target ? Math.min(cons, target) : cons)
     const stintFuelCons = aim(activeFuelCons, manualFuelTarget)
@@ -243,6 +245,18 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     const ranLaps = simIdx === currentStintIndex ? currentStintRun : 0
     if (config.laps && config.laps > 0) lapsDuration = Math.min(Math.max(1, config.laps - ranLaps), stintMaxLaps)
     lapsDuration = Math.max(1, Math.min(lapsDuration, lapsLeft))
+
+    const startMs = (nowMs ?? 0) + (secondsAtLine - secondsLeft - intoMyLap) * 1000
+    const gone = (u: string) => nowMs !== undefined && isAway(away[u], Math.max(startMs, nowMs), startMs + lapsDuration * myAvg * 1000)
+    const configured = configuredDriver(simIdx)
+    let user = configured
+    if (!user && simIdx === currentStintIndex) {
+      user = activeDriver // the current stint is driven by whoever is in the car now
+    } else if (!user && drivers.length > 0) {
+      const prevStint = stints[stints.length - 1]
+      user = nextDriver(prevStint ? prevStint.driverId : activeDriver, gone)
+    }
+    const d = safeDriver(drivers, user)
 
     const fuelNeeded = lapsDuration * stintFuelCons
     let veDisplay = '-'
@@ -284,6 +298,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
       isCurrent: simIdx === currentStintIndex,
       isNext: simIdx === currentStintIndex + 1,
       isDone: false, note: stintNotes[simIdx] ?? '',
+      away: isRaceSession && gone(d.user), wet: config.wet,
     })
 
     secondsLeft -= lapsDuration * myAvg + (simIdx > currentStintIndex ? pitLossSeconds(stopS || strategyEstPitTime, pitLaneLoss) : 0)

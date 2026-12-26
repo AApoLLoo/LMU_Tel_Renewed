@@ -596,6 +596,27 @@ async fn a_setup_is_saved_beside_mine() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_shared_strategy_reaches_my_friends() {
+    let max = App::create("Max").await;
+    assert_eq!(App::new().await.own("GET", "/pc/paddock/strategies", None).await.0, 404, "in no Paddock");
+    let lea = App::join("Léa", &max).await;
+    lea.sees(&["Max"]).await;
+    for name in ["Le Mans 24 h", "La mienne"] {
+        assert_eq!(max.own("PUT", "/pc/strategies", Some(json!({ "name": name, "track": "Le Mans", "plan": { "race": { "duration_h": 24 } } }))).await.0, 200);
+    }
+    assert_eq!(lea.own("GET", "/pc/paddock/strategies", None).await, (200, json!([])), "nothing goes out by itself");
+    let share = async |shared: bool| max.own("PUT", "/pc/strategies/shared", Some(json!({ "name": "Le Mans 24 h", "shared": shared }))).await.0;
+    assert_eq!(share(true).await, 200);
+    let (_, all) = lea.own("GET", "/pc/paddock/strategies", None).await;
+    assert_eq!((all.as_array().unwrap().len(), &all[0]["name"], &all[0]["from"], &all[0]["plan"]["race"]["duration_h"]), (1, &json!("Le Mans 24 h"), &json!("Max"), &json!(24)));
+    assert_eq!(max.own("GET", "/pc/paddock/strategies", None).await, (200, json!([])), "mine are not a friend's");
+    assert_eq!(share(false).await, 200);
+    assert_eq!(lea.own("GET", "/pc/paddock/strategies", None).await, (200, json!([])));
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_choice_of_setups_lasts_until_i_leave() {
     let max = Pc::create("Max").await;
     let lea = Pc::join("Léa", &max).await;

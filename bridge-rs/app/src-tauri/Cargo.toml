@@ -38,6 +38,8 @@ data-encoding = "2"
 flate2 = "1.1.11"
 # Where Steam, then the game, are installed.
 winreg = "0.56"
+# The notifications of Windows.
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 getrandom = "0.4"
 # The errors of the app's own server, shown in the Journal.
 tracing = "0.1"

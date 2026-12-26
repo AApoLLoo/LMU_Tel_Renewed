@@ -33,9 +33,14 @@ export interface SavedStrategy {
   /** Null: no circuit was known when it was saved. */
   track: string | null
   saved_at_ms: number
+  /** The others of my Paddock see it. */
+  shared?: boolean
   /** As it was written: read with parsePlan. */
   plan: unknown
 }
+
+/** `from`: the friend who shares it. */
+export type FriendStrategy = SavedStrategy & { from: string }
 
 /** The strategies kept on this PC. Every answer is the whole list, the latest first. */
 export interface SavedSource {
@@ -43,6 +48,9 @@ export interface SavedSource {
   /** Takes the place of the one with the same name. */
   save: (s: Pick<SavedStrategy, 'name' | 'track' | 'plan'>) => Promise<SavedStrategy[]>
   remove: (name: string) => Promise<SavedStrategy[]>
+  share?: (name: string, shared: boolean) => Promise<SavedStrategy[]>
+  /** What the others of my Paddock share; null when I am in none. */
+  friends?: () => Promise<FriendStrategy[] | null>
 }
 
 /** The plan of a race that nobody else reads before the flag. */
@@ -63,6 +71,10 @@ export interface DashboardValue {
   team: { id: string; role: TeamRole | null }
   /** Account names of the team's members: the drivers. */
   members: string[]
+  /** Mine, when I am one of them. */
+  me?: string
+  /** In the app only: shows a line outside the page, in Windows. */
+  notify?: (title: string, text: string) => void
   /** Stable: the connection's or the demo's. */
   editStrategy: (baseVersion: number, plan: RacePlan) => void
   /** False when it could not be sent. */

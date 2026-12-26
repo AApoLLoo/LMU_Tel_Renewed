@@ -3794,6 +3794,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+ "windows",
  "winreg",
  "wiremock",
 ]

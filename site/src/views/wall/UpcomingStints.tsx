@@ -50,7 +50,7 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
                 <td className="font-mono">{hhmm(wall.changeAt(s))}</td>
                 <td>
                   <span className="mr-1.5 inline-block size-2 rounded-full" style={{ backgroundColor: s.driver.color }} aria-hidden />
-                  {s.driverId || WAITING}{s.isCurrent && <span className="ml-1 text-fg-3">en piste</span>}
+                  {s.driverId || WAITING}{s.isCurrent && <span className="ml-1 text-fg-3">en piste</span>}{s.away && <span className="ml-1 text-xs text-flag">indisponible</span>}
                 </td>
                 <td className="text-right font-mono">
                   {isSel ? (
@@ -62,7 +62,7 @@ export function UpcomingStints({ wall, selected, onSelect }: { wall: WallData; s
                   ) : `${wall.span(s).from + 1}–${wall.span(s).to}`}
                 </td>
                 <td className={`text-right font-mono ${s.isCurrent ? 'text-fg-3' : ''}`}>{fuel}</td>
-                <td className={`pl-4 ${tyres === 0 || s.isCurrent ? 'text-fg-3' : ''}`}>{s.isCurrent ? WAITING : tyres === 0 ? 'garder' : tyres}</td>
+                <td className={`pl-4 ${tyres === 0 || s.isCurrent ? 'text-fg-3' : s.wet ? 'text-rain' : ''}`}>{s.isCurrent ? WAITING : s.wet ? 'pluie' : tyres === 0 ? 'garder' : tyres}</td>
                 <td>
                   <span className="flex items-center gap-2">
                     <span className="w-24 whitespace-nowrap font-mono">{duration(driven)}</span>

@@ -7,7 +7,7 @@ import App from "./App";
 const online: BootState = {
   logged_in: true,
   team: ["nmfs", "NMFS 24h"],
-  config: { mode: "online", team_id: "nmfs", team_label: "NMFS 24h", record_laps: false, debug: false, relay: false, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
+  config: { mode: "online", team_id: "nmfs", team_label: "NMFS 24h", record_laps: false, debug: false, relay: false, notify: true, server_url: "x", site_url: "y", username: "Max", share_name: "Max", hosting: false },
   solo: { kind: "off" },
   version: "0.1.0",
 };
@@ -84,7 +84,7 @@ it("online_address_can_be_set_before_signing_in", async () => {
   await screen.findByRole("button", { name: "Se connecter" });
   fireEvent.change(screen.getByLabelText("Adresse du serveur"), { target: { value: "https://equipe.fr" } });
   await click("Appliquer");
-  expect(invokeMock).toHaveBeenCalledWith("set_options", { recordLaps: false, debug: false, relay: false, serverUrl: "https://equipe.fr", siteUrl: "y" });
+  expect(invokeMock).toHaveBeenCalledWith("set_options", { options: { record_laps: false, debug: false, relay: false, notify: true, server_url: "https://equipe.fr", site_url: "y" } });
   expect(screen.getByRole("button", { name: "Se connecter" })).toBeTruthy();
 });
 

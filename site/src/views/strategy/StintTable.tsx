@@ -7,6 +7,8 @@ import { nudgeLaps, setNote, setStint, type RacePlan } from '../../strategy/plan
 
 type Edit = (fn: (p: RacePlan) => RacePlan) => void
 
+/** Four rain tyres. */
+const WET = 'pluie'
 const small = 'h-8 min-w-8 rounded border border-line bg-ink-bg px-1.5 text-sm font-bold text-fg-1 hover:text-fg-1'
 
 export function StintTable({ stints, drivers, showEnergy, selected, onSelect, edit, changeAt }: {
@@ -75,6 +77,7 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                       {!drivers.some((d) => d.user === s.driverId) && <option value={s.driverId}>{s.driverId || '—'}</option>}
                       {drivers.map((d) => <option key={d.user} value={d.user} className="bg-ink-bg">{d.user}</option>)}
                     </select>
+                    {s.away && <span className="text-xs text-flag">indisponible</span>}
                   </span>
                 </td>
                 <td className="p-2 text-center font-mono text-fg-1">{s.isDone ? '—' : s.fuel}</td>
@@ -83,12 +86,16 @@ export function StintTable({ stints, drivers, showEnergy, selected, onSelect, ed
                   {s.id === 0 ? <span className="text-fg-3">—</span> : (
                     <select
                       aria-label={`Pneus du relais ${n}`}
-                      value={String(tyreChange(s.tyres))}
+                      value={s.wet ? WET : String(tyreChange(s.tyres))}
                       onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => { e.currentTarget.blur(); edit((p) => setStint(p, s.id, { tyres: e.target.value })) }}
-                      className="min-h-8 rounded bg-transparent font-mono text-fg-1"
+                      onChange={(e) => {
+                        e.currentTarget.blur()
+                        const wet = e.target.value === WET
+                        edit((p) => setStint(p, s.id, { tyres: wet ? '4' : e.target.value, wet: wet || undefined }))
+                      }}
+                      className={`min-h-8 rounded bg-transparent font-mono ${s.wet ? 'text-rain' : 'text-fg-1'}`}
                     >
-                      {['4', '2', '0'].map((t) => <option key={t} value={t} className="bg-ink-bg">{t}</option>)}
+                      {['4', '2', '0', WET].map((t) => <option key={t} value={t} className="bg-ink-bg">{t}</option>)}
                     </select>
                   )}
                 </td>

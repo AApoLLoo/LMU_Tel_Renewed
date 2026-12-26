@@ -33,6 +33,8 @@ pub struct Config {
     pub debug: bool,
     /// Without a direct link, one through a public relay is accepted.
     pub relay: bool,
+    /// Windows shows what happens while nobody looks at the app.
+    pub notify: bool,
     pub server_url: String,
     /// The team site, shown beside the bridge.
     pub site_url: String,
@@ -52,6 +54,7 @@ impl Default for Config {
             record_laps: true,
             debug: false,
             relay: false,
+            notify: true,
             server_url: DEFAULT_SERVER_URL.into(),
             site_url: DEFAULT_SITE_URL.into(),
             share_name: String::new(),

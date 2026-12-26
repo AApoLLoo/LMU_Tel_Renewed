@@ -29,11 +29,13 @@ export interface RainParams {
   lapTime: number
 }
 
+export const onRainTyres = (compound: string) => /WET|RAIN|INTER/i.test(compound)
+
 const chance = (n: ForecastNode) => (n.rain_chance ?? 0) / 100
 
 export function calculateRainCall(p: RainParams): RainCall | undefined {
   const wetness = p.trackWetness
-  const onWets = /WET|RAIN|INTER/i.test(p.compound)
+  const onWets = onRainTyres(p.compound)
   const forecastUsable = p.forecast.length > 0 && p.sessionDuration > 0
   const position = forecastUsable ? p.elapsed / p.sessionDuration : 0
   // The node in force now: the last one already started.

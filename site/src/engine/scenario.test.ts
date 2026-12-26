@@ -16,7 +16,7 @@ const base = (over: Partial<ScenarioBase> = {}): ScenarioBase => ({
   tankL: 50, fuelPerLap: 5, fuelNowL: null, vePerLap: 0, veNowPct: null,
   laneS: 20, stopTimes: crew, stopEstS: 60,
   drivers: [{ user: 'a', color: '#111', drivenS: 0 }, { user: 'b', color: '#222', drivenS: 0 }],
-  driveMinS: 0, driveMaxS: 0, tyresUsed: 0, tyresAvailable: null, ...over,
+  driveMinS: 0, driveMaxS: 0, tyresUsed: 0, tyresAvailable: null, nowMs: null, away: {}, ...over,
 })
 const plan = (stints = {}, savePct = 0) => ({ stints, savePct })
 
@@ -65,6 +65,34 @@ test('driving_time_and_alerts', () => {
   expect(r.wheel.a! + r.wheel.b!).toBeLessThan(3600)
   expect(r.alerts.map((a) => a.kind)).toEqual(expect.arrayContaining(['over_max', 'under_min', 'tyres']))
   expect(simulate(base(), plan()).alerts).toEqual([])
+})
+
+/** Started at midnight UTC: stints from 0:00, 0:17:32, 0:35:05 and 0:52:37. */
+const midnight = Date.UTC(2026, 11, 26)
+const absent = (r: ReturnType<typeof simulate>) => r.stints.filter((s) => s.away).map((s) => s.id)
+
+test('those_who_are_away_are_skipped_in_turn', () => {
+  const drivers = ['a', 'b', 'c'].map((user) => ({ user, color: '#111', drivenS: 0 }))
+  const b = base({ drivers, nowMs: midnight, away: { b: [[20, 40]], c: [[50, 55]] } })
+  const r = simulate(b, plan())
+  expect(r.stints.map((s) => s.driver)).toEqual(['a', 'c', 'a', 'b'])
+  expect(absent(r)).toEqual([])
+  expect(simulate({ ...b, nowMs: null }, plan()).stints.map((s) => s.driver), 'the start is unknown').toEqual(['a', 'b', 'c', 'a'])
+  // Nobody can: the turn goes on, and it is said.
+  const nobody = simulate(base({ nowMs: midnight, away: { a: [[36, 50]], b: [[36, 50]] } }), plan())
+  expect(nobody.stints.map((s) => s.driver)).toEqual(['a', 'b', 'a', 'b'])
+  expect(nobody.alerts).toEqual([{ kind: 'away', user: 'a', stint: 2 }])
+})
+
+test('a_plan_that_spares_the_absent_is_proposed_first', () => {
+  const b = base({ nowMs: midnight, away: { b: [[20, 40]] } })
+  const chosen = plan({ 1: { driver: 'b', tyres: '2' } })
+  expect(simulate(b, chosen).alerts).toEqual([{ kind: 'away', user: 'b', stint: 1 }])
+  const [first] = propose(b, chosen)
+  expect(first).toMatchObject({ name: 'Selon les disponibilités', stints: { 1: { tyres: '2' } } })
+  expect(absent(simulate(b, first!))).toEqual([])
+  expect(propose(b, chosen).every((p) => absent(simulate(b, p)).length <= 1)).toBe(true)
+  expect(propose(b, plan()).map((p) => p.name)).not.toContain('Selon les disponibilités')
 })
 
 test('a_running_race_starts_from_the_car', () => {
@@ -125,6 +153,7 @@ test('base_from_the_race_being_run', () => {
   const b = scenarioBase(s, parsePlan(s.strategy.plan), team)
   expect(b).toMatchObject({ live: true, stint: 3, driver: s.activeDriver })
   expect(b.remainingS).toBeCloseTo(21600 - 4500)
+  expect(b.nowMs).toBeGreaterThan(Date.now() - 1000)
   expect(b.fuelPerLap).toBeCloseTo(s.averages.fuel_per_lap!)
   expect(b.ranLaps).toBe(b.lap - (s.stints[3]!.first_lap - 1))
   // Measured on the demo's own laps: it loses 0.08 s per lap of tyre age.
@@ -144,9 +173,9 @@ test('measured_feeds_scenarios_without_a_car', () => {
 test('measured_comes_before_the_practice_being_driven_unless_on_another_track', () => {
   const s = stateAt(4500)
   s.field!.session.kind = 'practice'
-  const on = (track: string) => scenarioBase(s, parsePlan({ measured: { ...measured, track } }), team)
+  const on = (track: string) => scenarioBase(s, parsePlan({ measured: { ...measured, track } }), team, 0)
   expect(on(s.field!.session.track)).toMatchObject({ lapTimeS: 138.2, tyreDegS: 0.07, fuelPerLap: 2.6, vePerLap: 4.2 })
-  expect(on('Spa')).toEqual(scenarioBase(s, DEFAULT_PLAN, team))
+  expect(on('Spa')).toEqual(scenarioBase(s, DEFAULT_PLAN, team, 0))
   // Tyres not measured by those runs: the setting, not the laps being driven.
   const unknown = scenarioBase(s, parsePlan({ race: { tyre_deg_s: 0.31 }, measured: { ...measured, track: s.field!.session.track, tyre_deg_s: null } }), team)
   expect(unknown.tyreDegS).toBe(0.31)
@@ -155,7 +184,7 @@ test('measured_comes_before_the_practice_being_driven_unless_on_another_track', 
 test('race_in_progress_ignores_measured', () => {
   const s = stateAt(4500)
   const plan = parsePlan(s.strategy.plan)
-  expect(scenarioBase(s, { ...plan, measured: { ...measured, track: s.field!.session.track } }, team)).toEqual(scenarioBase(s, plan, team))
+  expect(scenarioBase(s, { ...plan, measured: { ...measured, track: s.field!.session.track } }, team, 0)).toEqual(scenarioBase(s, plan, team, 0))
 })
 
 test('practice_before_the_race_prepares_the_race_with_measured_figures', () => {

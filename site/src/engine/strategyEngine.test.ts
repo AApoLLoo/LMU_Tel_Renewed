@@ -140,6 +140,16 @@ describe('calculateStrategy: stints', () => {
     expect(s.stints.map((st) => st.driverId)).toEqual(['a', 'b', 'a'])
   })
 
+  it('skips those who are away in turn, and says when the chosen one is', () => {
+    // On a clock that starts at midnight UTC, the second stint runs past 0:30.
+    const at = { nowMs: Date.UTC(2026, 11, 26), drivers: ['a', 'b', 'c'].map((user) => ({ user, color: '#fff', drivenS: 0 })), away: { b: [[30, 40]] as [number, number][] } }
+    const plan = (over: Partial<StrategyInput>) => calculateStrategy(baseInput({ ...at, ...over })).stints.map((s) => [s.driverId, s.away])
+    expect(plan({}).slice(0, 3)).toEqual([['a', false], ['c', false], ['a', false]])
+    expect(plan({ stintConfig: { 1: { driver: 'b' } } }).slice(0, 3)).toEqual([['a', false], ['b', true], ['c', false]])
+    expect(plan({ nowMs: undefined }).slice(0, 2)).toEqual([['a', false], ['b', false]])
+    expect(plan({ sessionMode: 'PRACTICE', stintConfig: { 1: { driver: 'b' } } })[1]).toEqual(['b', false])
+  })
+
   it('uses the configured driver for a stint', () => {
     const s = calculateStrategy(baseInput({ stintConfig: { 1: { driver: 'a' } } }))
     expect(s.stints[1]!.driverId).toBe('a')

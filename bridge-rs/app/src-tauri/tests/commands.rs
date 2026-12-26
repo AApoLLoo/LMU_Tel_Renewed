@@ -1,5 +1,5 @@
 use nmfs_bridge_lib::auth_store::{MemoryStore, TokenStore};
-use nmfs_bridge_lib::commands::{Core, export_ui_bindings};
+use nmfs_bridge_lib::commands::{Core, Options, export_ui_bindings};
 use nmfs_bridge_lib::config::{Config, DEFAULT_SITE_URL, Mode};
 use std::sync::Arc;
 use wiremock::matchers::{body_json, header, method, path};
@@ -12,6 +12,10 @@ async fn core_with(server: &MockServer) -> (Core, Arc<MemoryStore>, tempfile::Te
     let (core, err) = Core::load(dir.path().to_path_buf(), tokens.clone(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
     assert!(err.is_none());
     (core, tokens, dir)
+}
+
+fn options(server: &str, site: &str) -> Options {
+    Options { record_laps: false, debug: false, relay: false, notify: true, server_url: server.into(), site_url: site.into() }
 }
 
 #[tokio::test]
@@ -44,7 +48,7 @@ async fn login_errors_are_readable_french() {
     assert_eq!(core.login("max", "bad").await.unwrap_err(), "Pseudo ou mot de passe incorrect");
     assert_eq!(tokens.get(), None);
 
-    core.set_options(false, false, false, "http://127.0.0.1:1".into(), DEFAULT_SITE_URL.into()).unwrap();
+    core.set_options(options("http://127.0.0.1:1", DEFAULT_SITE_URL)).unwrap();
     assert!(core.login("max", "x").await.unwrap_err().starts_with("Serveur injoignable"));
 }
 
@@ -93,16 +97,17 @@ async fn teams_then_choose_gives_engine_params() {
 fn set_options_rejects_bad_url() {
     let dir = tempfile::tempdir().unwrap();
     let (mut core, _) = Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
-    assert!(core.set_options(true, true, false, "pas une url".into(), DEFAULT_SITE_URL.into()).unwrap_err().contains("serveur"));
-    assert!(core.set_options(true, true, false, "https://exemple.fr".into(), "ftp://x".into()).unwrap_err().contains("site"));
-    assert!(!core.boot_state().config.relay, "a relay is a choice");
-    core.set_options(true, true, true, "https://exemple.fr/".into(), "http://127.0.0.1:4173/".into()).unwrap();
+    assert!(core.set_options(options("pas une url", DEFAULT_SITE_URL)).unwrap_err().contains("serveur"));
+    assert!(core.set_options(options("https://exemple.fr", "ftp://x")).unwrap_err().contains("site"));
+    let c = core.boot_state().config;
+    assert!(!c.relay && c.notify, "a relay is a choice");
+    core.set_options(Options { record_laps: true, debug: true, relay: true, notify: false, ..options("https://exemple.fr/", "http://127.0.0.1:4173/") }).unwrap();
     let b = core.boot_state();
-    assert!(b.config.record_laps && b.config.debug && b.config.relay);
-    // The links follow it, and still do after a restart.
-    let kept = |c: &Core| c.paddock.relay.load(std::sync::atomic::Ordering::Relaxed);
-    assert!(kept(&core));
-    assert!(kept(&Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default())).0));
+    assert!(b.config.record_laps && b.config.debug && b.config.relay && !b.config.notify);
+    // What runs follows it, and still does after a restart.
+    let kept = |c: &Core| [&*c.paddock.relay, &c.notifier.on].map(|o| o.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(kept(&core), [true, false]);
+    assert_eq!([true, false], kept(&Core::load(dir.path().to_path_buf(), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default())).0));
     assert_eq!(b.config.server_url, "https://exemple.fr");
     assert_eq!(b.config.site_url, "http://127.0.0.1:4173");
 }

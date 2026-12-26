@@ -1,9 +1,22 @@
 // The strategies kept on this PC, whatever the race: the one on screen joins them under a name, any of them takes its place.
 import { useEffect, useState } from 'react'
-import type { SavedSource, SavedStrategy } from '../../dashboard/context'
+import type { FriendStrategy, SavedSource, SavedStrategy } from '../../dashboard/context'
 import { Button } from '../../ui/Button'
 import { TextField } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+
+const NAME_LIMIT = 60
+
+/** A name that takes the place of none of mine. */
+function ownName(s: FriendStrategy, mine: SavedStrategy[]): string {
+  for (let n = 1; ; n++) {
+    const end = ` (${s.from})${n > 1 ? ` ${n}` : ''}`
+    const name = s.name.slice(0, NAME_LIMIT - end.length) + end
+    if (!mine.some((m) => m.name === name)) return name
+  }
+}
+
+const about = (s: SavedStrategy) => [s.track, new Date(s.saved_at_ms).toLocaleDateString('fr-FR')]
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : 'Erreur inconnue')
 
@@ -20,9 +33,12 @@ export function SavedStrategies({ source, current, live, onLoad, onClose }: {
   const [name, setName] = useState('')
   const [replacing, setReplacing] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
+  /** Null: I am in no Paddock. */
+  const [friends, setFriends] = useState<FriendStrategy[] | null>(null)
 
   useEffect(() => {
     source.list().then(setAll, (e: unknown) => setFailed(reason(e)))
+    source.friends?.().then(setFriends, (e: unknown) => setFailed(reason(e)))
   }, [source])
 
   const change = async (answer: Promise<SavedStrategy[]>) => {
@@ -50,7 +66,7 @@ export function SavedStrategies({ source, current, live, onLoad, onClose }: {
       <form onSubmit={submit} className="flex flex-col gap-3">
         <p className="text-sm text-fg-2">Garde la stratégie à l’écran sur ce PC : réglages, relais, notes et variantes.</p>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
-          <TextField label="Nom" placeholder="Le Mans 24 h" maxLength={60} value={name} onChange={(e) => { setName(e.target.value); setReplacing(false) }} />
+          <TextField label="Nom" placeholder="Le Mans 24 h" maxLength={NAME_LIMIT} value={name} onChange={(e) => { setName(e.target.value); setReplacing(false) }} />
           <Button type="submit" disabled={!name.trim() || !all}>Enregistrer</Button>
         </div>
         {replacing && (
@@ -69,7 +85,7 @@ export function SavedStrategies({ source, current, live, onLoad, onClose }: {
               <li key={s.name} aria-label={s.name} className="flex items-center gap-2 py-1">
                 <div className="min-w-0 flex-1">
                   <p className="break-words font-medium">{s.name}</p>
-                  <p className="text-sm text-fg-3">{removing === s.name ? 'Supprimer pour de bon ?' : [s.track, new Date(s.saved_at_ms).toLocaleDateString('fr-FR')].filter(Boolean).join(' · ')}</p>
+                  <p className="text-sm text-fg-3">{removing === s.name ? 'Supprimer pour de bon ?' : [...about(s), friends && s.shared && 'partagée'].filter(Boolean).join(' · ')}</p>
                 </div>
                 {removing === s.name ? (
                   <>
@@ -78,6 +94,11 @@ export function SavedStrategies({ source, current, live, onLoad, onClose }: {
                   </>
                 ) : (
                   <>
+                    {friends && source.share && (
+                      <Button variant="ghost" className="px-3" aria-pressed={s.shared === true} aria-label={`Partager ${s.name}`} onClick={() => void change(source.share!(s.name, !s.shared))}>
+                        {s.shared ? 'Ne plus partager' : 'Partager'}
+                      </Button>
+                    )}
                     <Button className="px-3" aria-label={`Charger ${s.name}`} onClick={() => { onLoad(s.plan); onClose() }}>Charger</Button>
                     <Button variant="ghost" className="w-10 px-0 text-fg-3" aria-label={`Supprimer ${s.name}`} onClick={() => setRemoving(s.name)}>✕</Button>
                   </>
@@ -85,11 +106,31 @@ export function SavedStrategies({ source, current, live, onLoad, onClose }: {
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-fg-3">
-            Charger remplace la stratégie à l’écran, Ctrl + Z la ramène.{live && ' En course, les réglages et les relais déjà faits ne changent pas.'}
-          </p>
         </>
       )}
+      {friends && friends.length > 0 && (
+        <section aria-label="Chez mes amis" className="mt-5 border-t border-line pt-3">
+          <h3 className="text-sm font-semibold">Chez mes amis</h3>
+          <ul className="-mr-2 mt-1 flex max-h-[30vh] flex-col gap-1 overflow-y-auto pr-2">
+            {friends.map((s) => (
+              <li key={`${s.from} ${s.name}`} aria-label={`${s.name}, de ${s.from}`} className="flex items-center gap-2 py-1">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-medium">{s.name}</p>
+                  <p className="text-sm text-fg-3">{[s.from, ...about(s)].filter(Boolean).join(' · ')}</p>
+                </div>
+                <Button variant="ghost" className="px-3" disabled={!all} aria-label={`Garder ${s.name}, de ${s.from}`} onClick={() => void change(source.save({ name: ownName(s, all ?? []), track: s.track, plan: s.plan }))}>Garder</Button>
+                <Button className="px-3" aria-label={`Charger ${s.name}, de ${s.from}`} onClick={() => { onLoad(s.plan); onClose() }}>Charger</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {(all?.length || friends?.length) ? (
+        <p className="mt-3 text-xs text-fg-3">
+          Charger remplace la stratégie à l’écran, Ctrl + Z la ramène.{live && ' En course, les réglages et les relais déjà faits ne changent pas.'}
+        </p>
+      ) : null}
+      {source.friends && friends === null && !failed && <p className="mt-2 text-xs text-fg-3">Dans un Paddock, tu peux aussi les partager avec tes amis.</p>}
     </Modal>
   )
 }

@@ -2,6 +2,7 @@
 // A lap costs the base pace, plus wear × tyre age, plus what saving fuel costs; a stop costs the lane plus the crew's work.
 // It ranks plans; it does not predict the result: traffic, rain and cautions are left out.
 import type { PitStopTimes } from '../protocol'
+import { isAway, type Away } from './availability'
 import type { LiveState } from '../live/store'
 import type { Measured, RacePlan, StintConfig } from '../strategy/plan'
 import { driveInputs, raceSettings, strategyInputs, usesVE, vePercent, type TeamInfo } from './inputs'
@@ -48,6 +49,10 @@ export interface ScenarioBase {
   /** Changed so far. */
   tyresUsed: number
   tyresAvailable: number | null
+  /** The real time at 0; null before the race when nobody said when it starts. */
+  nowMs: number | null
+  /** When each driver cannot drive. */
+  away: Record<string, Away[]>
 }
 
 export interface ScenarioPlan {
@@ -73,9 +78,13 @@ export interface SimStint {
   tyreAge: number
   /** Time stopped before it; 0 for the first. */
   stopS: number
+  /** Its driver said they could not drive then. */
+  away: boolean
+  /** On rain tyres. */
+  wet: boolean
 }
 
-export interface ScenarioAlert { kind: 'over_max' | 'under_min' | 'tyres'; user?: string }
+export interface ScenarioAlert { kind: 'over_max' | 'under_min' | 'tyres' | 'away'; user?: string; /** Its index. */ stint?: number }
 
 export interface SimResult {
   stints: SimStint[]
@@ -120,9 +129,15 @@ export function simulate(b: ScenarioBase, plan: ScenarioPlan): SimResult {
     const prev = stints[stints.length - 1]
     const max = first ? ran + Math.max(1, lasts(fuel, ve)) : Math.max(1, lasts(b.tankL, 100))
     const planned = Math.min(max, Math.max(ran + 1, cfg.laps && cfg.laps > 0 ? Math.round(cfg.laps) : max))
-    const next = () => b.drivers[(b.drivers.findIndex((d) => d.user === prev?.driver) + 1) % Math.max(1, b.drivers.length)]?.user ?? ''
+    const gone = (user: string) => b.nowMs !== null && isAway(b.away[user], b.nowMs + t * 1000, b.nowMs + Math.min(b.remainingS, t + (planned - ran) * b.lapTimeS) * 1000)
+    const next = () => {
+      const after = b.drivers.findIndex((d) => d.user === prev?.driver) + 1
+      const turn = b.drivers.map((_, k) => b.drivers[(after + k) % b.drivers.length]!.user)
+      return turn.find((u) => !gone(u)) ?? turn[0] ?? ''
+    }
     const driver = first && b.live && b.driver ? b.driver : cfg.driver || next()
 
+    const away = gone(driver)
     const change = first ? 0 : tyreChange(cfg.tyres)
     let stopS = 0
     if (!first) {
@@ -140,7 +155,7 @@ export function simulate(b: ScenarioBase, plan: ScenarioPlan): SimResult {
 
     const s: SimStint = {
       id, driver, color: color(driver), from: lap - ran, to: lap, startS: t - ran * b.lapTimeS, endS: t, maxLaps: max,
-      tyres: change, tyreAge: first ? Math.max(0, age - ran) : age, stopS,
+      tyres: change, tyreAge: first ? Math.max(0, age - ran) : age, stopS, away, wet: cfg.wet === true,
     }
     const start = t
     while (lap - s.from < planned && t < b.remainingS) {
@@ -161,7 +176,7 @@ export function simulate(b: ScenarioBase, plan: ScenarioPlan): SimResult {
     stints.push(s)
   }
 
-  const alerts: ScenarioAlert[] = []
+  const alerts: ScenarioAlert[] = stints.filter((s) => s.away).map((s) => ({ kind: 'away', user: s.driver, stint: s.id }))
   if (stints.length) {
     for (const { user } of b.drivers) {
       if (b.driveMaxS > 0 && wheel[user]! > b.driveMaxS) alerts.push({ kind: 'over_max', user })
@@ -185,7 +200,9 @@ const MAX_SAVE_PCT = 10
 const mapStints = (stints: Record<string, StintConfig>, ids: number[], f: (cfg: StintConfig, k: number) => StintConfig) =>
   ({ ...stints, ...Object.fromEntries(ids.map((id, k) => [id, f(stints[id] ?? {}, k)])) })
 
-/** Other ways to run what is left that beat `current`, best first. */
+const absences = (r: SimResult) => r.stints.filter((s) => s.away).length
+
+/** Other ways to run what is left that beat `current`, best first. One that spares the absent comes before all. */
 export function propose(b: ScenarioBase, current: ScenarioPlan): (ScenarioPlan & { name: string })[] {
   const ref = simulate(b, current)
   const last = ref.stints[ref.stints.length - 1]
@@ -193,6 +210,9 @@ export function propose(b: ScenarioBase, current: ScenarioPlan): (ScenarioPlan &
   const coming = Array.from({ length: last.id - b.stint + 2 }, (_, k) => b.stint + 1 + k)
   const freed = Object.fromEntries(Object.entries(current.stints).map(([id, { laps: _laps, ...cfg }]) => [id, cfg]))
   const out: (ScenarioPlan & { name: string })[] = []
+  // Those chosen by hand who are away then give their stint to whoever is next in turn.
+  const chosen = ref.stints.filter((s) => s.away && s.id !== b.stint && current.stints[s.id]?.driver).map((s) => s.id)
+  const present = { name: 'Selon les disponibilités', stints: mapStints(current.stints, chosen, ({ driver: _driver, ...cfg }) => cfg), savePct: current.savePct }
 
   if (Object.values(current.stints).some((s) => s.laps)) out.push({ name: 'Relais pleins', stints: freed, savePct: current.savePct })
   out.push({ name: 'Pneus doublés', stints: mapStints(current.stints, coming, (s, k) => ({ ...s, tyres: k % 2 ? '4' : '0' })), savePct: current.savePct })
@@ -206,11 +226,13 @@ export function propose(b: ScenarioBase, current: ScenarioPlan): (ScenarioPlan &
     out.push({ name: `Économie de ${p.toFixed(1).replace('.', ',')} %`, stints: freed, savePct: p })
     break
   }
-  return out
-    .map((p) => ({ p, gain: gainSeconds(simulate(b, p), ref) }))
-    .filter((x) => x.gain > WORTH_S)
+  const better = out
+    .map((p) => ({ p, sim: simulate(b, p) }))
+    .map((x) => ({ ...x, gain: gainSeconds(x.sim, ref) }))
+    .filter((x) => x.gain > WORTH_S && absences(x.sim) <= absences(ref))
     .sort((x, y) => y.gain - x.gain)
     .map((x) => x.p)
+  return absences(simulate(b, present)) < absences(ref) ? [present, ...better] : better
 }
 
 /** What the plan asks to save against today's consumption, in %. */
@@ -226,9 +248,9 @@ export const otherTrack = (s: LiveState, measured: Measured): string | null => {
 }
 
 /** From the race being run; without one, from the start of the race with what practice measured, or the settings. */
-export function scenarioBase(s: LiveState, plan: RacePlan, team: TeamInfo): ScenarioBase {
+export function scenarioBase(s: LiveState, plan: RacePlan, team: TeamInfo, nowMs = Date.now()): ScenarioBase {
   const race = raceSettings(s, plan).values
-  const input = strategyInputs(s, plan, team)
+  const input = strategyInputs(s, plan, team, nowMs)
   const live = input?.sessionMode === 'RACE'
   const slopes = splitTyreStints(s.laps, null).flatMap((x) => (x.slope === null ? [] : [x.slope]))
   const tyreDegS = slopes.length ? Math.max(0, median(slopes)!) : race.tyre_deg_s
@@ -268,5 +290,7 @@ export function scenarioBase(s: LiveState, plan: RacePlan, team: TeamInfo): Scen
     driveMaxS: race.drive_max_s,
     tyresUsed: live ? Array.from({ length: input.currentStint }, (_, k) => tyreChange(plan.stints[k + 1]?.tyres)).reduce<number>((a, n) => a + n, 0) : 0,
     tyresAvailable: s.env?.tyres_available ?? null,
+    nowMs: live ? nowMs : plan.start_at_ms,
+    away: plan.away,
   }
 }

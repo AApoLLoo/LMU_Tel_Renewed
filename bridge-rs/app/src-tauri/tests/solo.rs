@@ -1,7 +1,7 @@
 //! Alone: the app runs its own server, and nothing mixes with the online space.
 
 use nmfs_bridge_lib::auth_store::{MemoryStore, TokenStore};
-use nmfs_bridge_lib::commands::{Core, SoloState, check_mode_change};
+use nmfs_bridge_lib::commands::{Core, Options, SoloState, check_mode_change};
 use nmfs_bridge_lib::config::Mode;
 use nmfs_bridge_lib::engine::UiState;
 use protocol::DriverState;
@@ -18,6 +18,10 @@ fn load(dir: &Path) -> (Core, Arc<MemoryStore>) {
 fn old_config(dir: &Path, server_url: &str) {
     let json = serde_json::json!({ "team_id": "Vortex", "team_label": "Vortex", "username": "Max", "record_laps": false, "debug": false, "server_url": server_url, "site_url": "http://127.0.0.1:4173" });
     std::fs::write(dir.join("config.json"), json.to_string()).unwrap();
+}
+
+fn options(record_laps: bool, server: &str, site: &str) -> Options {
+    Options { record_laps, debug: false, relay: false, notify: true, server_url: server.into(), site_url: site.into() }
 }
 
 #[tokio::test]
@@ -93,7 +97,7 @@ fn old_remote_config_stays_online() {
 fn chosen_options_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     old_config(dir.path(), "http://127.0.0.1:8080");
-    load(dir.path()).0.set_options(false, false, false, "http://127.0.0.1:8080".into(), "http://127.0.0.1:4173".into()).unwrap();
+    load(dir.path()).0.set_options(options(false, "http://127.0.0.1:8080", "http://127.0.0.1:4173")).unwrap();
     assert!(!load(dir.path()).0.boot_state().config.record_laps);
 }
 
@@ -140,7 +144,7 @@ async fn solo_token_never_in_keyring_nor_config() {
     tokens.set("online-jwt").unwrap();
     core.open_space(dir.path()).await;
     let token = core.engine_params().unwrap().token;
-    core.set_options(true, true, false, "https://exemple.fr".into(), "https://site.fr".into()).unwrap();
+    core.set_options(options(true, "https://exemple.fr", "https://site.fr")).unwrap();
     assert_eq!(tokens.get().as_deref(), Some("online-jwt"));
     assert!(!std::fs::read_to_string(dir.path().join("config.json")).unwrap().contains(&token));
 

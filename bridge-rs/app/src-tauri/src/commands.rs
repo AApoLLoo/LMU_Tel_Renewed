@@ -7,6 +7,7 @@ use crate::backup::{self, Backup};
 use crate::config::{Config, DEFAULT_SITE_URL, Mode};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
+use crate::notify::{self, Notifier};
 use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::paddock::{House, Paddock};
 use crate::peer::{Invite, Kind, clean_name};
@@ -20,7 +21,7 @@ use nmfs_server::embedded::Embedded;
 use nmfs_server::race::Pass;
 use lmu_reader::{GameSource, ShmNames, ShmSource};
 use protocol::DriverState;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -103,6 +104,17 @@ fn web_address(raw: &str, what: &str) -> Result<String, String> {
     }
 }
 
+/// What the driver changes in the settings.
+#[derive(Deserialize, TS, Debug, Clone)]
+pub struct Options {
+    pub record_laps: bool,
+    pub debug: bool,
+    pub relay: bool,
+    pub notify: bool,
+    pub server_url: String,
+    pub site_url: String,
+}
+
 pub struct Core {
     dir: PathBuf,
     tokens: Arc<dyn TokenStore>,
@@ -112,6 +124,7 @@ pub struct Core {
     here_error: String,
     /// Not held by the lock of `Core`: entering it takes seconds.
     pub paddock: Arc<Paddock>,
+    pub notifier: Arc<Notifier>,
     pub log: LogSink,
     /// False in tests: no PC is looked for on the Internet.
     pub rendezvous: bool,
@@ -138,7 +151,9 @@ impl Core {
         let moved = move_old_laps(&dir.join("laps")).map_err(|e| format!("Tours en attente non repris : {e}"));
         let paddock = Arc::new(Paddock::new(&dir, paddock_keys));
         paddock.relay.store(config.relay, Ordering::Relaxed);
-        let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), paddock, log: LogSink::discard(), rendezvous: true };
+        let notifier = paddock.notifier.clone();
+        notifier.on.store(config.notify, Ordering::Relaxed);
+        let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), paddock, notifier, log: LogSink::discard(), rendezvous: true };
         (core, err.or(moved.err()))
     }
 
@@ -165,7 +180,7 @@ impl Core {
 
     /// What the app itself answers at this PC's address, whatever the space.
     fn extra(&self) -> Router {
-        strategies::router(&self.dir).merge(self.paddock.router())
+        strategies::router(&self.dir).merge(notify::router(self.notifier.clone())).merge(self.paddock.router())
     }
 
     async fn enter(&mut self, here: Here) {
@@ -583,16 +598,13 @@ impl Core {
         self.save()
     }
 
-    pub fn set_options(&mut self, record_laps: bool, debug: bool, relay: bool, server_url: String, site_url: String) -> Result<(), String> {
-        let server_url = web_address(&server_url, "serveur")?;
-        let site_url = web_address(&site_url, "site")?;
-        self.config.record_laps = record_laps;
-        self.config.debug = debug;
-        self.config.relay = relay;
+    pub fn set_options(&mut self, o: Options) -> Result<(), String> {
+        let server_url = web_address(&o.server_url, "serveur")?;
+        let site_url = web_address(&o.site_url, "site")?;
+        self.config = Config { record_laps: o.record_laps, debug: o.debug, relay: o.relay, notify: o.notify, server_url, site_url, ..self.config.clone() };
         // Links under way follow it.
-        self.paddock.relay.store(relay, Ordering::Relaxed);
-        self.config.server_url = server_url;
-        self.config.site_url = site_url;
+        self.paddock.relay.store(o.relay, Ordering::Relaxed);
+        self.notifier.on.store(o.notify, Ordering::Relaxed);
         self.save()
     }
 
@@ -658,6 +670,7 @@ pub fn export_ui_bindings(dir: &Path) {
     LogLine::export_all_to(dir).expect("export LogLine");
     TeamInfo::export_all_to(dir).expect("export TeamInfo");
     Backup::export_all_to(dir).expect("export Backup");
+    Options::export_all_to(dir).expect("export Options");
 }
 
 // ---- Tauri glue ----
@@ -925,10 +938,10 @@ pub async fn get_boot_state(state: State<'_, AppState>) -> Result<BootState, Str
 }
 
 #[tauri::command]
-pub async fn set_options(app: AppHandle, state: State<'_, AppState>, record_laps: bool, debug: bool, relay: bool, server_url: String, site_url: String) -> Result<(), String> {
+pub async fn set_options(app: AppHandle, state: State<'_, AppState>, options: Options) -> Result<(), String> {
     let mut core = state.core.lock().await;
     let old_site = core.site_session().map(|s| s.0);
-    core.set_options(record_laps, debug, relay, server_url, site_url)?;
+    core.set_options(options)?;
     if app.state::<AppState>().engine.lock().unwrap().is_some() {
         restart_engine(&app, &core);
     }

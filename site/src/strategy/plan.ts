@@ -1,5 +1,6 @@
 // The team's shared race plan. The server stores it as opaque JSON; its shape belongs to the site.
 // Reading it never throws: a missing or ill-typed field takes its default.
+import type { Away } from '../engine/availability'
 
 export interface StintConfig {
   /** Account name. */
@@ -8,6 +9,8 @@ export interface StintConfig {
   fuel?: number | 'FULL'
   laps?: number
   repaired?: boolean
+  /** On rain tyres. */
+  wet?: boolean
 }
 
 export interface RaceSettings {
@@ -84,6 +87,10 @@ export interface RacePlan {
   /** Consumption the followed plan needs; null when it asks for no saving. */
   target: { fuel_per_lap: number; ve_per_lap: number } | null
   measured: Measured | null
+  /** When each driver cannot drive, by account name. */
+  away: Record<string, Away[]>
+  /** The real time of the start, before the race; null when nobody said it. */
+  start_at_ms: number | null
 }
 
 export const DEFAULT_PLAN: RacePlan = {
@@ -96,6 +103,8 @@ export const DEFAULT_PLAN: RacePlan = {
   scenarios: [],
   target: null,
   measured: null,
+  away: {},
+  start_at_ms: null,
 }
 
 type Obj = Record<string, unknown>
@@ -121,6 +130,7 @@ function parseStint(v: unknown): StintConfig | undefined {
   if (num(v.fuel) || v.fuel === 'FULL') s.fuel = v.fuel
   if (num(v.laps)) s.laps = v.laps
   if (typeof v.repaired === 'boolean') s.repaired = v.repaired
+  if (v.wet === true) s.wet = true
   return s
 }
 
@@ -138,6 +148,10 @@ function parseScenarios(v: unknown): Scenario[] {
   }
   return out.slice(0, MAX_SCENARIOS)
 }
+
+const minute = (v: unknown) => num(v) && Number.isInteger(v) && v >= 0 && v < 1440
+const parseAway = (v: unknown): Away[] | undefined =>
+  (Array.isArray(v) ? (v as unknown[]).filter((r): r is Away => Array.isArray(r) && r.length === 2 && r.every(minute)) : undefined)
 
 function parseMeasured(v: unknown): Measured | null {
   if (!isObj(v) || typeof v.track !== 'string' || typeof v.vehicle !== 'string' || !num(v.laps) || !num(v.lap_time_s) || !num(v.fuel_per_lap) || !num(v.ve_per_lap)) return null
@@ -166,6 +180,8 @@ export function parsePlan(raw: unknown): RacePlan {
     scenarios: parseScenarios(p.scenarios),
     target: num(target.fuel_per_lap) && num(target.ve_per_lap) ? { fuel_per_lap: target.fuel_per_lap, ve_per_lap: target.ve_per_lap } : null,
     measured: parseMeasured(p.measured),
+    away: record(p.away, parseAway),
+    start_at_ms: num(p.start_at_ms) ? p.start_at_ms : null,
   }
 }
 
@@ -207,15 +223,15 @@ export function followScenario(plan: RacePlan, s: Pick<Scenario, 'stints'>, curr
 }
 
 /**
- * A strategy saved earlier takes the place of the one on screen. Colours and frozen stints stay: they belong to this
- * race. During one, so do its settings and what was run. Drivers the team does not have leave their stints.
+ * A strategy saved earlier takes the place of the one on screen. Colours, absences and frozen stints stay: they belong
+ * to this race. During one, so do its settings and what was run. Drivers the team does not have leave their stints.
  */
 export function loadStrategy(plan: RacePlan, saved: RacePlan, currentStint: number | null, members: string[]): RacePlan {
   const ours = (stints: Record<string, StintConfig>) => Object.fromEntries(Object.entries(stints).map(([id, { driver, ...cfg }]) =>
     [id, driver !== undefined && members.includes(driver) ? { driver, ...cfg } : cfg]))
   const stints = ours(saved.stints)
   const scenarios = saved.scenarios.map((s) => ({ ...s, stints: ours(s.stints) }))
-  if (currentStint === null) return { ...saved, drivers: plan.drivers, frozen: plan.frozen, stints, scenarios }
+  if (currentStint === null) return { ...saved, drivers: plan.drivers, away: plan.away, start_at_ms: plan.start_at_ms, frozen: plan.frozen, stints, scenarios }
   const notes = Object.fromEntries([
     ...Object.entries(plan.notes).filter(([id]) => Number(id) <= currentStint),
     ...Object.entries(saved.notes).filter(([id]) => Number(id) > currentStint),
@@ -232,6 +248,11 @@ export const setDriverColor = (plan: RacePlan, user: string, color: string): Rac
   ...plan,
   drivers: { ...plan.drivers, [user]: { color } },
 })
+
+export const setAway = (plan: RacePlan, user: string, ranges: Away[]): RacePlan => {
+  const { [user]: _old, ...away } = plan.away
+  return { ...plan, away: ranges.length ? { ...away, [user]: ranges } : away }
+}
 
 /** An empty note removes it. */
 export function setNote(plan: RacePlan, index: number, text: string): RacePlan {

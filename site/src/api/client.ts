@@ -1,5 +1,5 @@
 // REST client for the team server (accounts, teams, recorded laps).
-import type { SavedStrategy } from '../dashboard/context'
+import type { FriendStrategy, SavedStrategy } from '../dashboard/context'
 import type { BestLap, GarageLevel, GaragePc, GhostList, LapUpload, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
@@ -95,6 +95,13 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     strategies: () => call<SavedStrategy[]>('GET', '/pc/strategies'),
     saveStrategy: (s: Pick<SavedStrategy, 'name' | 'track' | 'plan'>) => call<SavedStrategy[]>('PUT', '/pc/strategies', s),
     removeStrategy: (name: string) => call<SavedStrategy[]>('DELETE', `/pc/strategies?name=${encodeURIComponent(name)}`),
+    shareStrategy: (name: string, shared: boolean) => call<SavedStrategy[]>('PUT', '/pc/strategies/shared', { name, shared }),
+    friendStrategies: () => call<FriendStrategy[]>('GET', '/pc/paddock/strategies').catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return null
+      throw e
+    }),
+    /** Shown by Windows, outside the page. */
+    notify: (title: string, text: string) => call<null>('POST', '/pc/notify', { title, text }),
     /** Answered by the app on this PC: every answer is the whole state. */
     paddock: () => call<PaddockState>('GET', '/pc/paddock'),
     createPaddock: (me: string, name: string) => call<PaddockState>('PUT', '/pc/paddock', { me, name }),

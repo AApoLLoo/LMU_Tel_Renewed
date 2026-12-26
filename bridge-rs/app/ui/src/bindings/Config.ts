@@ -12,7 +12,11 @@ username: string | null, record_laps: boolean, debug: boolean,
 /**
  * Without a direct link, one through a public relay is accepted.
  */
-relay: boolean, server_url: string, 
+relay: boolean, 
+/**
+ * Windows shows what happens while nobody looks at the app.
+ */
+notify: boolean, server_url: string, 
 /**
  * The team site, shown beside the bridge.
  */

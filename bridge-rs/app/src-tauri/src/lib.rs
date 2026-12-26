@@ -10,6 +10,7 @@ pub mod engine;
 pub mod lap_queue;
 pub mod link;
 pub mod log;
+pub mod notify;
 pub mod old_name;
 pub mod paddock;
 pub mod peer;
@@ -150,6 +151,8 @@ pub fn run() {
             tauri::async_runtime::block_on(async {
                 let state = handle.state::<AppState>();
                 let mut core = state.core.lock().await;
+                let front = handle.clone();
+                let _ = core.notifier.show.set(notify::toasts(move || show_main(&front)));
                 core.log = commands::app_log(&handle);
                 core.open_space(&commands::site_dir(&handle)).await;
             });

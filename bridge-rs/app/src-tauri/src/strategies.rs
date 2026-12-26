@@ -1,11 +1,11 @@
-//! The strategies kept on this PC, the same alone and in a team race. Only the page of this PC
-//! reaches them: neither a friend nor the other PCs of a team do.
+//! The strategies kept on this PC, the same alone and in a team race. The others of the Paddock read
+//! those that the driver shares; only the page of this PC changes them.
 
 use crate::config::replace_file;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use axum::{Json, Router};
 use nmfs_server::store::now_ms;
 use serde::{Deserialize, Serialize};
@@ -17,11 +17,17 @@ const FILE: &str = "strategies.json";
 /// In characters.
 const NAME_LIMIT: usize = 60;
 
+/// Shared at once: what a friend's PC reads must stay small.
+const SHARED_MAX: usize = 20;
+
 #[derive(Serialize, Deserialize)]
-struct Saved {
+pub struct Saved {
     name: String,
     track: Option<String>,
     saved_at_ms: i64,
+    /// The others of the Paddock see it.
+    #[serde(default)]
+    shared: bool,
     /// Its shape belongs to the site.
     plan: Map<String, Value>,
 }
@@ -38,13 +44,24 @@ struct Named {
     name: String,
 }
 
+#[derive(Deserialize)]
+struct Share {
+    name: String,
+    shared: bool,
+}
+
 /// Held while the file is read then written.
 type Shelf = Arc<Mutex<PathBuf>>;
 
 /// `dir` is `%APPDATA%\NMFS`. Every answer is the whole list, the latest first.
 pub fn router(dir: &Path) -> Router {
     let shelf: Shelf = Arc::new(Mutex::new(dir.join(FILE)));
-    Router::new().route("/pc/strategies", get(list).put(save).delete(remove)).with_state(shelf)
+    Router::new().route("/pc/strategies", get(list).put(save).delete(remove)).route("/pc/strategies/shared", put(share)).with_state(shelf)
+}
+
+/// Those that go out to the Paddock.
+pub fn shared(dir: &Path) -> Vec<Saved> {
+    read(&dir.join(FILE)).unwrap_or_default().into_iter().filter(|s| s.shared).take(SHARED_MAX).collect()
 }
 
 fn refuse(code: StatusCode, why: String) -> Response {
@@ -88,9 +105,14 @@ async fn save(State(shelf): State<Shelf>, Json(new): Json<New>) -> Response {
         return refuse(StatusCode::BAD_REQUEST, format!("Donne un nom de {NAME_LIMIT} caractères au plus"));
     }
     update(&shelf, |all| {
+        let shared = all.iter().any(|s| s.name == name && s.shared);
         all.retain(|s| s.name != name);
-        all.insert(0, Saved { name, track: new.track, saved_at_ms: now_ms(), plan: new.plan });
+        all.insert(0, Saved { name, track: new.track, saved_at_ms: now_ms(), shared, plan: new.plan });
     })
+}
+
+async fn share(State(shelf): State<Shelf>, Json(s): Json<Share>) -> Response {
+    update(&shelf, |all| all.iter_mut().filter(|o| o.name == s.name).for_each(|o| o.shared = s.shared))
 }
 
 async fn remove(State(shelf): State<Shelf>, Query(n): Query<Named>) -> Response {
@@ -134,6 +156,24 @@ mod tests {
         assert_eq!(all[0]["plan"]["race"]["duration_h"], 6);
         assert_eq!(names(&ask(&app, "DELETE", "?name=..", Value::Null).await.1), ["Le Mans 24 h"]);
         assert_eq!(names(&ask(&app, "DELETE", "?name=Le%20Mans%2024%20h", Value::Null).await.1), [""; 0]);
+    }
+
+    #[tokio::test]
+    async fn shared_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = router(dir.path());
+        let out = || super::shared(dir.path()).into_iter().map(|s| s.name).collect::<Vec<_>>();
+        for name in ["a", "b"] {
+            ask(&app, "PUT", "", json!({ "name": name, "plan": {} })).await;
+        }
+        assert_eq!(out(), [""; 0]);
+        let (code, all) = ask(&app, "PUT", "/shared", json!({ "name": "a", "shared": true })).await;
+        assert_eq!((code, names(&all), &all[1]["shared"]), (200, vec!["b", "a"], &json!(true)));
+        // The new version of a shared strategy is shared too.
+        ask(&app, "PUT", "", json!({ "name": "a", "plan": { "x": 1 } })).await;
+        assert_eq!(out(), ["a"]);
+        ask(&app, "PUT", "/shared", json!({ "name": "a", "shared": false })).await;
+        assert_eq!(out(), [""; 0]);
     }
 
     #[tokio::test]

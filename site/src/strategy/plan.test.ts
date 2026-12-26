@@ -1,4 +1,4 @@
-import { addScenario, boxThisLap, DEFAULT_PLAN, editScenario, followScenario, loadStrategy, nudgeLaps, removeScenario, freezeStint, parsePlan, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
+import { addScenario, boxThisLap, DEFAULT_PLAN, editScenario, followScenario, loadStrategy, nudgeLaps, removeScenario, freezeStint, parsePlan, setAway, setDriverColor, setNote, setRace, setStint, stableJson } from './plan'
 
 test('empty_plan_is_default', () => {
   expect(parsePlan({})).toEqual(DEFAULT_PLAN)
@@ -148,4 +148,20 @@ test('during_a_race_only_what_comes_is_loaded', () => {
   expect(p.notes).toEqual({ 0: 'départ', 3: 'nuit' })
   expect([p.race, p.measured, p.frozen]).toEqual([NOW.race, NOW.measured, NOW.frozen])
   expect([p.target, p.scenarios.length]).toEqual([KEPT.target, 1])
+})
+
+test('absences_are_read_changed_and_never_taken_from_a_saved_strategy', () => {
+  const p = parsePlan({ away: { max: [[60, 300], [5], 'x', [-1, 20], [10, 1440]], lea: 'x' }, start_at_ms: 1000, stints: { 0: { laps: 5, wet: true }, 1: { laps: 5, wet: 'x' } } })
+  expect(p.away.max).toEqual([[60, 300]])
+  expect(p.away.lea ?? []).toEqual([])
+  expect([p.start_at_ms, p.stints['0']!.wet, p.stints['1']!.wet]).toEqual([1000, true, undefined])
+  expect(parsePlan({ start_at_ms: 'x' }).start_at_ms).toBeNull()
+
+  const more = setAway(p, 'tom', [[0, 60]])
+  expect([more.away.max, more.away.tom, p.away.tom]).toEqual([[[60, 300]], [[0, 60]], undefined])
+  expect('tom' in setAway(more, 'tom', []).away).toBe(false)
+
+  // Who is absent, and when we start, belong to this race, not to the strategy that comes.
+  const loaded = loadStrategy(p, parsePlan({ away: { max: [[1, 2]] }, start_at_ms: 5 }), null, ['max'])
+  expect([loaded.away.max, loaded.start_at_ms]).toEqual([[[60, 300]], 1000])
 })

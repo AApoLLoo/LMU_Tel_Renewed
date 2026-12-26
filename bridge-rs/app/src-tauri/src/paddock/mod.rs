@@ -7,10 +7,12 @@ mod page;
 
 use crate::auth_store::TokenStore;
 use crate::log::{Level, LogSink};
+use crate::notify::Notifier;
 use crate::peer::mesh::{self, Net};
 use crate::peer::proxy::{self, Way};
 use crate::peer::{CONNECT_WAIT, DIRECT_WAIT, Invite, Kind, LinkState, TICK, clean_name, http};
 use crate::setups;
+use crate::strategies;
 use crate::team::{new_secret, pc_id};
 use crate::team_keys::{Joined, TeamKeys};
 use axum::body::{Body, to_bytes};
@@ -139,6 +141,7 @@ pub struct Paddock {
     pub show_setup: Arc<AtomicBool>,
     /// Links may go through a relay.
     pub relay: Arc<AtomicBool>,
+    pub notifier: Arc<Notifier>,
     /// What the page of this PC signs in with.
     page: Mutex<Option<String>>,
     now: Mutex<Now>,
@@ -160,7 +163,7 @@ impl Paddock {
     /// `dir` is `%APPDATA%\NMFS`.
     pub fn new(dir: &Path, keys: Arc<dyn TokenStore>) -> Paddock {
         let now = Now { open: false, room: None, problem: None, me: String::new(), rendezvous: true, log: LogSink::discard() };
-        Paddock { dir: dir.into(), keys, mine: Arc::default(), game: Arc::default(), show_setup: Arc::default(), relay: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
+        Paddock { dir: dir.into(), keys, mine: Arc::default(), game: Arc::default(), show_setup: Arc::default(), relay: Arc::default(), notifier: Arc::default(), page: Mutex::default(), now: Mutex::new(now), busy: Default::default() }
     }
 
     /// Goes back to the Paddock this PC is in, if any. `me` is offered as a name the first time.
@@ -600,6 +603,7 @@ impl Room {
             .route("/paddock/leave", post(gone))
             .route("/paddock/setups", get(files))
             .route("/paddock/setup", post(file))
+            .route("/paddock/strategies", get(plans))
             .route("/paddock/ghosts", get(ghost_list))
             .route("/paddock/ghosts/{id}", get(ghost_lap))
             .route(&format!("{VISITS}/{{*rest}}"), any(visit))
@@ -650,6 +654,10 @@ async fn gone(State(at): State<At>) -> StatusCode {
 
 async fn files(State(at): State<At>) -> Json<Vec<SetupFile>> {
     Json(at.room.offered())
+}
+
+async fn plans(State(at): State<At>) -> Json<Vec<strategies::Saved>> {
+    Json(strategies::shared(&at.room.dir))
 }
 
 /// One of the files offered, and no other.

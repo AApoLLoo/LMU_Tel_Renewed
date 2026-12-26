@@ -2,6 +2,7 @@
 // Everything here is played by engine/scenario.ts; edits go to the shared plan, hypotheses stay on this screen.
 import { useState, type ReactNode } from 'react'
 import { gainSeconds, propose, simulate, targetSavePct, type ScenarioBase, type SimResult, type SimStint } from '../../engine/scenario'
+import { hhmm } from '../../engine/stintTimes'
 import { duration, seconds, trackTime } from '../../format'
 import { addScenario, editScenario, followScenario, MAX_SCENARIOS, removeScenario, setStint, type RacePlan, type Scenario, type StintConfig } from '../../strategy/plan'
 import { useStintShortcuts } from '../../strategy/useStintShortcuts'
@@ -18,8 +19,9 @@ const TYRES = { 4: 'quatre pneus neufs', 2: 'deux pneus neufs', 0: 'pneus gardé
 
 interface Lane { id: string; name: string; stints: Record<string, StintConfig>; savePct: number; sim: SimResult }
 
-/** Full, half or empty: four, two or no new tyre at the stop. */
-function TyreMark({ n }: { n: 0 | 2 | 4 }) {
+/** Full, half or empty: four, two or no new tyre at the stop. A drop: rain tyres. */
+function TyreMark({ n, wet = false }: { n: 0 | 2 | 4; wet?: boolean }) {
+  if (wet) return <svg viewBox="0 0 10 10" className="size-2.5 shrink-0" role="img" aria-label="pneus pluie"><path d="M5 .5C7 3.4 8.4 5 8.4 6.6a3.4 3.4 0 0 1-6.8 0C1.6 5 3 3.4 5 .5Z" fill="currentColor" /></svg>
   return (
     <svg viewBox="0 0 10 10" className="size-2.5 shrink-0" role="img" aria-label={TYRES[n]}>
       <circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" strokeWidth="1.6" />
@@ -157,9 +159,11 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
     if (laps !== lanes.find((l) => l.id === laneId)?.stints[id]?.laps) change(laneId, id, { laps })
   }
 
+  const isWet = (l: Lane) => l.sim.stints.some((s) => s.wet)
+  const here = (s: number) => hhmm(base.nowMs === null ? null : base.nowMs + s * 1000)
   const wheelMax = Math.max(1, base.driveMaxS, ...Object.values(lane.sim.wheel))
   const alertText = lane.sim.alerts.map((a) =>
-    a.kind === 'tyres' ? `${lane.sim.tyres} pneus pour ${base.tyresAvailable} autorisés` : a.kind === 'over_max' ? `${a.user} dépasse le maximum` : `${a.user} n’atteint pas le minimum`)
+    a.kind === 'away' ? `Relais ${a.stint! + 1} : ${a.user} n’est pas disponible` : a.kind === 'tyres' ? `${lane.sim.tyres} pneus pour ${base.tyresAvailable} autorisés` : a.kind === 'over_max' ? `${a.user} dépasse le maximum` : `${a.user} n’atteint pas le minimum`)
 
   return (
     <>
@@ -181,7 +185,9 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
                 <button type="button" aria-pressed={on} onClick={() => setActive(l.id)} className="min-w-0 rounded-md px-2 text-left">
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="truncate font-medium" title={l.name}>{l.name}</span>
-                    {l.id !== PLAN && <b className={`whitespace-nowrap font-mono ${Math.abs(gain) < 1 ? 'text-fg-2' : gain > 0 ? 'text-pos' : 'text-neg'}`}>{signed(gain)}</b>}
+                    {/* Nothing here knows the pace of a wet lap. */}
+                    {l.id !== PLAN && (isWet(l) !== isWet(lanes[0]!) ? <span className="whitespace-nowrap text-xs text-rain">{isWet(l) ? 's’il pleut' : 's’il fait sec'}</span>
+                      : <b className={`whitespace-nowrap font-mono ${Math.abs(gain) < 1 ? 'text-fg-2' : gain > 0 ? 'text-pos' : 'text-neg'}`}>{signed(gain)}</b>)}
                   </span>
                   <span className="block text-xs text-fg-3">
                     <span data-testid="lane-laps" className="font-mono text-fg-2">{fr(l.sim.laps)}</span> tours, {l.sim.stops} arrêts, {l.sim.tyres} pneus
@@ -192,11 +198,11 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
                   {l.sim.stints.map((s, i) => (
                     <button key={s.id} type="button" aria-label={`${l.name}, relais ${s.id + 1} · ${s.driver}`} data-laps={s.to - s.from}
                       onClick={() => { setActive(l.id); onSelect(s.id) }}
-                      title={`Relais ${s.id + 1} · ${s.driver} · ${s.to - s.from} tours · ${i ? TYRES[s.tyres] : 'départ'}`}
+                      title={`Relais ${s.id + 1} · ${s.driver} · ${s.to - s.from} tours · ${s.wet ? 'pneus pluie' : i ? TYRES[s.tyres] : 'départ'}`}
                       className={`absolute inset-y-0 overflow-hidden rounded-md border-r-2 border-transparent bg-clip-padding px-1.5 text-left text-xs font-semibold leading-tight text-ink-deep ${on && s.id === selected ? 'outline outline-2 outline-offset-1 outline-white' : ''} ${on ? '' : 'brightness-[.8]'}`}
                       style={{ left: x(s.startS), width: `${((s.endS - s.startS) / (t1 - t0)) * 100}%`, backgroundColor: s.color }}>
                       <span className="block truncate">{s.driver}</span>
-                      <span className="flex items-center gap-1 font-mono">{i > 0 && <TyreMark n={s.tyres} />}{s.to - s.from}</span>
+                      <span className="flex items-center gap-1 font-mono">{(i > 0 || s.wet) && <TyreMark n={s.tyres} wet={s.wet} />}{s.to - s.from}</span>
                       {i < l.sim.stints.length - 1 && (
                         <span data-testid={`edge-${s.id}`} aria-hidden className="absolute inset-y-0 right-0 w-3 cursor-ew-resize border-r-4 border-ink-deep/30 hover:border-ink-deep"
                           onClick={(e) => e.stopPropagation()}
@@ -219,7 +225,7 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
             )
           })}
           <div className="grid gap-x-4 px-2 lg:grid-cols-[15rem_minmax(0,1fr)]">
-            <span className="hidden items-center gap-1.5 px-2 text-xs text-fg-3 lg:flex"><TyreMark n={4} />neufs <TyreMark n={2} />deux <TyreMark n={0} />gardés</span>
+            <span className="hidden items-center gap-1.5 px-2 text-xs text-fg-3 lg:flex"><TyreMark n={4} />neufs <TyreMark n={2} />deux <TyreMark n={0} />gardés <TyreMark n={4} wet />pluie</span>
             <div className="relative h-4 font-mono text-xs text-fg-3">
               {ticks.filter((t) => t > t0 + (t1 - t0) * 0.02 && t < t1 - (t1 - t0) * 0.02).map((t) => <span key={t} className="absolute -translate-x-1/2" style={{ left: x(t) }}>{trackTime(tod(t))}</span>)}
             </div>
@@ -260,7 +266,9 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
                 <h3 className="text-2xl font-bold italic">Relais {stint.id + 1}</h3>
                 <p className="text-sm text-fg-2">
                   {stint.driver}, de <span className="font-mono">{trackTime(tod(stint.startS))}</span> à <span className="font-mono">{trackTime(tod(stint.endS))}</span>, tours <span className="font-mono">{stint.from + 1}–{stint.to}</span>
+                  {base.nowMs !== null && <>. À ta montre : <span className="font-mono">{here(stint.startS)}</span> à <span className="font-mono">{here(stint.endS)}</span></>}
                 </p>
+                {stint.away && <p className="text-sm text-flag">{stint.driver} n’est pas disponible à ce moment.</p>}
               </div>
               <div>
                 <div className="mb-1 text-xs text-fg-3">Longueur</div>
@@ -277,8 +285,9 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
                     options={base.drivers.map((d) => ({ id: d.user, text: d.user, color: d.color }))} />
                   {stint.stopS > 0 && (
                     <>
-                      <Segments label="Pneus à l’arrêt" value={String(stint.tyres) as '4' | '2' | '0'} onChange={(tyres) => change(lane.id, stint.id, { tyres })}
-                        options={[{ id: '4', text: 'Quatre' }, { id: '2', text: 'Deux' }, { id: '0', text: 'Garder' }]} />
+                      <Segments label="Pneus à l’arrêt" value={stint.wet ? 'wet' : String(stint.tyres) as '4' | '2' | '0'}
+                        onChange={(t) => change(lane.id, stint.id, { tyres: t === 'wet' ? '4' : t, wet: t === 'wet' || undefined })}
+                        options={[{ id: '4', text: 'Quatre' }, { id: '2', text: 'Deux' }, { id: '0', text: 'Garder' }, { id: 'wet', text: 'Pluie' }]} />
                       <p className="text-sm text-fg-2">
                         Arrêt de <span className="font-mono">{seconds(stint.stopS, 0)}</span>, plus <span className="font-mono">{seconds(base.laneS, 0)}</span> de voie.
                         {stint.tyreAge > 0 && <> Pneus de <span className="font-mono">{Math.round(stint.tyreAge)}</span> tours au départ du relais.</>}

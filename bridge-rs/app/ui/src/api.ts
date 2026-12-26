@@ -4,6 +4,7 @@ import type { Backup } from "./bindings/Backup";
 import type { BootState } from "./bindings/BootState";
 import type { Lineup } from "./bindings/Lineup";
 import type { Mode } from "./bindings/Mode";
+import type { Options } from "./bindings/Options";
 import type { TeamInfo } from "./bindings/TeamInfo";
 
 export const api = {
@@ -12,7 +13,7 @@ export const api = {
   logout: () => invoke<void>("logout"),
   listTeams: () => invoke<Lineup[]>("list_teams"),
   chooseTeam: (teamId: string, label: string) => invoke<void>("choose_team", { teamId, label }),
-  setOptions: (o: { recordLaps: boolean; debug: boolean; relay: boolean; serverUrl: string; siteUrl: string }) => invoke<void>("set_options", o),
+  setOptions: (options: Options) => invoke<void>("set_options", { options }),
   setMode: (mode: Mode) => invoke<void>("set_mode", { mode }),
   retrySolo: () => invoke<void>("retry_solo"),
   setPanel: (open: boolean) => invoke<void>("set_panel", { open }),

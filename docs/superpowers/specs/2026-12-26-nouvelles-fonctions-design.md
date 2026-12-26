@@ -36,3 +36,25 @@ envoyer si ça ne marche pas.
 
 **Version publiée.** En dernier, quand tout est construit : version 0.2.0, installeur, signature et
 `latest.json` dans une « release » GitHub.
+
+## Lot 2 : équipe et stratégie
+
+**Disponibilités.** Dans le plan partagé, chaque pilote a des absences « de HH:MM à HH:MM », répétées
+chaque jour et gardées en temps universel (chacun les lit à son heure). La rotation automatique saute un
+pilote absent pendant son relais ; s'ils le sont tous, elle ne change rien. Un pilote choisi à la main
+n'est jamais remplacé : le relais est marqué « indisponible » dans le tableau, le direct et les
+scénarios. « Proposer » offre « Selon les disponibilités ». Avant la course, il faut l'heure réelle du
+départ ; sans elle, rien n'est signalé.
+
+**Rappel de relais.** Sur le PC du pilote qui va prendre le volant : une notification Windows 30 min puis
+10 min avant, d'après le plan suivi. Si le relais recule de plus de 5 min, le rappel est redonné. L'appli
+peut être réduite près de l'heure, mais la page de la course doit y être ouverte.
+
+**Météo.** D'après la météo que le jeu donne pour la course : les périodes où la pluie est probable (50 %
+ou plus), le tour où passer en pneus pluie, celui où revenir aux slicks. « Préparer le plan pluie »
+ajoute un scénario : le plan suivi, coupé à ces tours ; un arrêt déjà prévu à deux tours près sert au
+changement. Aucun écart en secondes n'est affiché pour ce plan : l'appli ne sait pas ce que coûte un
+tour sous la pluie.
+
+**Partager une stratégie.** Dans « Mes stratégies », un interrupteur par stratégie : les autres PC du
+Paddock la voient et peuvent la charger ou la garder. L'équipe, elle, partage déjà le plan à l'écran.

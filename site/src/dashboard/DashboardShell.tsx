@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
 import { useFreezePlan } from '../strategy/useFreezePlan'
+import { useStintReminder } from '../strategy/useStintReminder'
 import { DashboardContext, planHidden, useDashboard, type DashboardValue, type LapPair } from './context'
 import { RaceStrip } from '../views/wall/RaceStrip'
 import { useSharedWall, WallProvider } from '../views/wall/WallContext'
@@ -62,6 +63,13 @@ function PlanFreezer() {
   return null
 }
 
+/** Tells me that my stint is coming, whichever tab is open. */
+function StintReminder({ me, notify }: { me: string; notify: NonNullable<DashboardValue['notify']> }) {
+  const { store, members, editStrategy } = useDashboard()
+  useStintReminder({ store, send: editStrategy, members, me, notify })
+  return null
+}
+
 /** The race band under the header, once a car is running. */
 function RaceBand() {
   const { wall, selected, select } = useSharedWall()
@@ -109,6 +117,7 @@ export function DashboardShell({ value, actions, banner }: { value: DashboardVal
       </WallProvider>
       <Notice value={value} />
       {!value.readOnly && <PlanFreezer />}
+      {!value.readOnly && value.me && value.notify && <StintReminder me={value.me} notify={value.notify} />}
     </DashboardContext.Provider>
   )
 }

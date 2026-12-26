@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { DashboardContext, type DashboardValue, type SavedStrategy } from '../../dashboard/context'
+import { DashboardContext, type DashboardValue, type SavedSource, type SavedStrategy } from '../../dashboard/context'
 import { DEMO_MEMBERS, demoSnapshot } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import { parsePlan, type RacePlan } from '../../strategy/plan'
@@ -17,7 +17,7 @@ function shelf(...all: SavedStrategy[]) {
   }
 }
 
-function setup(t: number | null, saved?: ReturnType<typeof shelf>, plan: unknown = {}) {
+function setup(t: number | null, saved?: SavedSource, plan: unknown = {}) {
   const store = createLiveStore()
   if (t !== null) {
     const snap = demoSnapshot(t)
@@ -118,4 +118,34 @@ test('a_refusal_is_shown', async () => {
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('illisibles'))
   // Not said to be empty: they are only unreadable.
   expect(screen.queryByText(/Aucune stratégie enregistrée/)).toBeNull()
+})
+
+test('shared_with_the_paddock_when_asked', async () => {
+  let mine = [kept('Monza')]
+  const share = vi.fn(async (n: string, shared: boolean) => (mine = mine.map((s) => (s.name === n ? { ...s, shared } : s))))
+  setup(null, { ...shelf(...mine), share, friends: async () => [] })
+  const dialog = await open()
+  await press('Partager Monza', dialog)
+  expect(share).toHaveBeenCalledExactlyOnceWith('Monza', true)
+  expect(dialog.getByText('Le Mans · 12/12/2026 · partagée')).toBeTruthy()
+  await press('Partager Monza', dialog)
+  expect(share).toHaveBeenLastCalledWith('Monza', false)
+})
+
+test('no_sharing_outside_a_paddock', async () => {
+  setup(null, { ...shelf(kept('Monza')), share: vi.fn(), friends: async () => null })
+  const dialog = await open()
+  expect(dialog.queryByRole('button', { name: 'Partager Monza' })).toBeNull()
+  expect(dialog.getByText(/Dans un Paddock/)).toBeTruthy()
+})
+
+test('a_friend_s_strategy_is_loaded_or_kept', async () => {
+  const s = shelf(kept('24 h (Léa)'))
+  const { plan } = setup(null, { ...s, share: vi.fn(), friends: async () => [{ ...kept('24 h', { race: { duration_h: 6 } }), from: 'Léa' }] })
+  const dialog = await open()
+  await press('Garder 24 h, de Léa', dialog)
+  // Mine with that name stays.
+  expect(s.save.mock.calls[0]![0].name).toBe('24 h (Léa) 2')
+  await press('Charger 24 h, de Léa', dialog)
+  expect(plan().race.duration_h).toBe(6)
 })

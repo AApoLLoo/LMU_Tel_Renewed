@@ -11,13 +11,14 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use futures_util::future::join_all;
 use iroh::endpoint::Connection;
 use nmfs_server::guest::VISITS;
 use nmfs_server::http::laps::UPLOAD_LIMIT;
 use nmfs_server::store::now_ms;
 use protocol::{GhostList, PaddockState, SetupFile};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tokio::time::timeout;
 
@@ -26,6 +27,8 @@ type Home = State<Arc<Paddock>>;
 const GONE: &str = "Ce garage n'est plus là";
 const CUT: &str = "Liaison coupée avec ce garage";
 const LIST_LIMIT: usize = 256 * 1024;
+/// The strategies that one PC shares.
+const PLANS_LIMIT: usize = 4 * 1024 * 1024;
 
 /// A Paddock to open, or the code of one to join.
 #[derive(Deserialize)]
@@ -58,6 +61,7 @@ impl Paddock {
             .route("/pc/paddock/setups", get(my_setups).put(offer))
             .route("/pc/paddock/ghosts", get(challenges).put(leave_lap).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)))
             .route("/pc/paddock/ghosts/{id}", get(ghost).delete(withdraw))
+            .route("/pc/paddock/strategies", get(their_plans))
             .route("/pc/garages/{garage}/setups", get(their_setups))
             .route("/pc/garages/{garage}/setup", put(save_setup))
             .route_layer(from_fn_with_state(self.clone(), only_my_page))
@@ -158,6 +162,20 @@ async fn withdraw(State(p): Home, Path(id): Path<String>) -> Response {
 async fn ghost(State(p): Home, Path(id): Path<String>) -> Response {
     let lap = p.current().and_then(|r| r.ghosts.lock().unwrap().lap(&id));
     lap.map_or_else(|| refuse(StatusCode::NOT_FOUND, "Ce tour n'est pas sur ce PC"), |l| Json(l).into_response())
+}
+
+/// The strategies shared by everyone here, each with the name of who shares it.
+async fn their_plans(State(p): Home) -> Response {
+    let Some(room) = p.current() else { return refuse(StatusCode::NOT_FOUND, OUT) };
+    let asked = room.mesh.seen().into_iter().filter_map(|pc| Some((pc.name, room.mesh.conn(pc.id)?))).map(async |(from, conn)| {
+        // An older app has no such list.
+        let list = timeout(CONNECT_WAIT, http::get(&conn, "/paddock/strategies", PLANS_LIMIT)).await.ok()?.ok()?;
+        let mut plans: Vec<Map<String, Value>> = serde_json::from_slice(&list).ok()?;
+        plans.iter_mut().for_each(|s| drop(s.insert("from".into(), from.clone().into())));
+        Some(plans)
+    });
+    let all: Vec<_> = join_all(asked).await.into_iter().flatten().flatten().collect();
+    Json(all).into_response()
 }
 
 async fn their_setups(State(p): Home, Path(garage): Path<String>) -> Response {

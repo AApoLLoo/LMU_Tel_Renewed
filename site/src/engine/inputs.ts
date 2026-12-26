@@ -106,7 +106,7 @@ export function usesVE(s: LiveState, plan: RacePlan): boolean {
   return cls ? isHybridCategory(cls) || measured : measured || raceSettings(s, plan).values.ve_per_lap > 0
 }
 
-export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): StrategyInput | null {
+export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo, nowMs = Date.now()): StrategyInput | null {
   const { car, field } = s
   if (!car || !field) return null
   const race = raceSettings(s, plan).values
@@ -145,6 +145,7 @@ export function strategyInputs(s: LiveState, plan: RacePlan, team: TeamInfo): St
     veCurrent: vePercent(car.ve_fraction) ?? 0,
     pitStopTimes: s.env?.pit_stop_times ?? null,
     pitLaneLoss: pitLaneLoss(s.laps, s.averages.lap_time) ?? race.lane_s,
+    away: plan.away, nowMs,
   }
 }
 

@@ -9,6 +9,7 @@ import { clockAtLap, hhmm, intoLapSeconds, stintBounds } from '../engine/stintTi
 import { reviewStints } from '../engine/stintReview'
 import { otherTrack, scenarioBase } from '../engine/scenario'
 import { calculateStrategy, type Stint } from '../engine/strategyEngine'
+import { raceRain } from '../engine/weather'
 import { useSampled } from '../live/useLive'
 import { loadStrategy, parsePlan } from '../strategy/plan'
 import { useStrategy } from '../strategy/useStrategy'
@@ -17,6 +18,7 @@ import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Kbd } from '../ui/Kbd'
 import { DriveTimeCard } from './strategy/AlertCards'
+import { Availability } from './strategy/Availability'
 import { Scenarios } from './strategy/Scenarios'
 import { useSharedWall } from './wall/WallContext'
 import { FuelCalculator } from './strategy/FuelCalculator'
@@ -25,14 +27,16 @@ import { SavedStrategies } from './strategy/SavedStrategies'
 import { SealCard } from './strategy/SealCard'
 import { StintReview } from './strategy/StintReview'
 import { StintTable } from './strategy/StintTable'
+import { Weather } from './strategy/Weather'
 
 export default function StintsView() {
-  const { store, members, editStrategy, saved, seals } = useDashboard()
+  const { store, members, me, editStrategy, saved, seals } = useDashboard()
   const state = useSampled(store)
   const { plan, edit, undo, canUndo } = useStrategy(store, editStrategy)
   const { selected, select } = useSharedWall()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [savedOpen, setSavedOpen] = useState(false)
+  const [awayOpen, setAwayOpen] = useState(false)
   const teamInfo = { members }
   const now = useNow(30_000)
 
@@ -45,7 +49,10 @@ export default function StintsView() {
   const tod = (s: number) => (base.live && session?.time_of_day_s != null ? session.time_of_day_s + s * (state.env?.time_scale || 1) : plan.race.start_tod_s + s)
 
   const race = raceSettings(state, plan)
-  const settings = settingsOpen && <RaceSettings plan={plan} {...race} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />
+  const settings = <>
+    {settingsOpen && <RaceSettings plan={plan} {...race} drivers={drivers} edit={edit} onClose={() => setSettingsOpen(false)} />}
+    {awayOpen && <Availability plan={plan} drivers={drivers} me={me} live={base.live} edit={edit} onClose={() => setAwayOpen(false)} />}
+  </>
   // The settings in use, the game's included: they are what is on screen.
   const mine = saved && savedOpen && (
     <SavedStrategies source={saved} live={base.live} current={{ track: session?.track || plan.measured?.track || null, plan: { ...plan, race: race.values } }}
@@ -66,8 +73,10 @@ export default function StintsView() {
       actions={<>
         <Button variant="ghost" disabled={!canUndo} onClick={undo}>Annuler</Button>
         {saved && <Button onClick={() => setSavedOpen(true)}>Mes stratégies</Button>}
+        <Button onClick={() => setAwayOpen(true)}>Disponibilités</Button>
         <Button onClick={() => setSettingsOpen(true)}>Réglages de course</Button>
       </>} />
+    <Weather base={base} rain={raceRain(state, plan)} plan={plan} edit={edit} tod={tod} />
   </>
 
   if (!data || !input) {

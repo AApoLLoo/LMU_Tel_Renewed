@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, errorText } from "../api";
 import type { BootState } from "../bindings/BootState";
 import type { Mode } from "../bindings/Mode";
+import type { Options } from "../bindings/Options";
 import Addresses from "./Addresses";
 import Backups from "./Backups";
 
@@ -39,21 +40,23 @@ function Switch({ label, help, on, onToggle }: { label: string; help: string; on
 }
 
 export default function Settings({ boot, update, onChanged, onModeChanged, onTeam, onInstall, onChangeTeam, onBack }: Props) {
-  const [recordLaps, setRecordLaps] = useState(boot.config.record_laps);
-  const [debug, setDebug] = useState(boot.config.debug);
-  const [relay, setRelay] = useState(boot.config.relay);
+  const [options, setOptions] = useState<Options>(() => {
+    const { record_laps, debug, relay, notify, server_url, site_url } = boot.config;
+    return { record_laps, debug, relay, notify, server_url, site_url };
+  });
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Applied at once; the switch goes back if the bridge refuses.
-  async function apply(change: Partial<Parameters<typeof api.setOptions>[0]>, revert: () => void) {
+  async function apply(change: Partial<Options>) {
     setError(null);
+    setOptions({ ...options, ...change });
     try {
-      await api.setOptions({ recordLaps, debug, relay, serverUrl: boot.config.server_url, siteUrl: boot.config.site_url, ...change });
+      await api.setOptions({ ...options, ...change });
       onChanged();
       return true;
     } catch (e) {
-      revert();
+      setOptions(options);
       setError(errorText(e));
       return false;
     }
@@ -72,18 +75,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
     }
   }
   const online = boot.config.mode === "online";
-  const toggleRecord = () => {
-    setRecordLaps(!recordLaps);
-    apply({ recordLaps: !recordLaps }, () => setRecordLaps(recordLaps));
-  };
-  const toggleDebug = () => {
-    setDebug(!debug);
-    apply({ debug: !debug }, () => setDebug(debug));
-  };
-  const toggleRelay = () => {
-    setRelay(!relay);
-    apply({ relay: !relay }, () => setRelay(relay));
-  };
+  const toggle = (option: "record_laps" | "debug" | "relay" | "notify") => ({ on: options[option], onToggle: () => apply({ [option]: !options[option] }) });
 
   return (
     <div className="flex min-h-full flex-col">
@@ -111,15 +103,16 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
         <section>
           <h3 className="mb-2 ml-1 text-xs text-fg-3">Données</h3>
           <div className="divide-y divide-line rounded-[14px] border border-line bg-ink-card">
-            <Switch label="Enregistrer mes tours" help="Pour l'analyse du rythme et de l'usure sur le site" on={recordLaps} onToggle={toggleRecord} />
-            <Switch label="Journal détaillé" help="À activer si on te le demande pour un bug" on={debug} onToggle={toggleDebug} />
+            <Switch label="Enregistrer mes tours" help="Pour l'analyse du rythme et de l'usure sur le site" {...toggle("record_laps")} />
+            <Switch label="Journal détaillé" help="À activer si on te le demande pour un bug" {...toggle("debug")} />
           </div>
         </section>
         {!online && (
           <section>
-            <h3 className="mb-2 ml-1 text-xs text-fg-3">Liaison avec les autres PC</h3>
-            <div className="rounded-[14px] border border-line bg-ink-card">
-              <Switch label="Relais de secours" help="Si vos box refusent la liaison directe : à allumer sur les deux PC. Un serveur public fait suivre, sans pouvoir lire." on={relay} onToggle={toggleRelay} />
+            <h3 className="mb-2 ml-1 text-xs text-fg-3">Avec les autres PC</h3>
+            <div className="divide-y divide-line rounded-[14px] border border-line bg-ink-card">
+              <Switch label="Notifications" help="Windows te prévient : ton relais approche, un ami prend la piste, ton défi est battu, un message au muret" {...toggle("notify")} />
+              <Switch label="Relais de secours" help="Si vos box refusent la liaison directe : à allumer sur les deux PC. Un serveur public fait suivre, sans pouvoir lire." {...toggle("relay")} />
             </div>
           </section>
         )}
@@ -131,7 +124,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
             <ChevronRight size={16} strokeWidth={1.5} className="text-fg-3" aria-hidden />
           </button>
         </section>}
-        {online && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ serverUrl, siteUrl }, () => {})} />}
+        {online && <Addresses config={boot.config} onApply={(serverUrl, siteUrl) => apply({ server_url: serverUrl, site_url: siteUrl })} />}
         <Backups />
         {error && (
           <p role="alert" className="rounded-[9px] border border-neg/30 bg-neg/12 px-3 py-2 text-xs">

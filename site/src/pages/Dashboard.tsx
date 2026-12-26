@@ -41,17 +41,20 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
     addTest: (t) => client.addTest(id, t),
   }), [client, id])
   const saved = useMemo<SavedSource | undefined>(
-    () => (isSolo() ? { list: client.strategies, save: client.saveStrategy, remove: client.removeStrategy } : undefined),
+    () => (isSolo() ? { list: client.strategies, save: client.saveStrategy, remove: client.removeStrategy, share: client.shareStrategy, friends: client.friendStrategies } : undefined),
     [client],
   )
   const seals = useMemo<SealSource | undefined>(
     () => (isSolo() ? { load: () => client.seal(id), seal: (session, lap, plan) => client.sealPlan(id, session, lap, plan), open: (session) => client.openSeal(id, session) } : undefined),
     [client, id],
   )
+  // Nothing waits for it, and a notification that does not come must not stop the page.
+  const notify = useMemo<DashboardValue['notify']>(() => (isSolo() ? (title, text) => void client.notify(title, text).catch(() => {}) : undefined), [client])
   const role = lineup?.myRole ?? null
+  const me = user?.username
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, sendChat, loadTrack, traces, training, saved, seals }),
-    [store, id, role, members, editStrategy, sendChat, loadTrack, traces, training, saved, seals],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), me, notify, editStrategy, sendChat, loadTrack, traces, training, saved, seals }),
+    [store, id, role, members, me, notify, editStrategy, sendChat, loadTrack, traces, training, saved, seals],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 
