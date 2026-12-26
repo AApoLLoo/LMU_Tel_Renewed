@@ -49,6 +49,21 @@ test('no_stop_seen_low_confidence_from_class', () => {
   expect(nextStop(rivalStints(h, 3, 'Car 3', 16), 14)).toEqual({ lap: 17, confidence: 'low' })
 })
 
+test('a_stint_whose_start_was_not_seen_says_nothing_of_the_length', () => {
+  // The app opened at lap 100: the stop of lap 105 did not end a stint of 105 laps.
+  const late = car(1, 140, [105, 130])
+  const h = { ...late, laps: late.laps.filter((l) => l.lap > 100) }
+  const one = { ...h, stops: h.stops.slice(0, 1) }
+  expect(nextStop(rivalStints(one, 1, 'Car 1', 110), null)).toBeNull()
+  expect(classStintLaps(one, 'LMP2')).toBeNull()
+  // The class tells the length, his last stop when it began.
+  expect(nextStop(rivalStints(one, 1, 'Car 1', 110), 30)).toEqual({ lap: 135, confidence: 'low' })
+  // The stop itself is known all the same.
+  expect(rivalStints(one, 1, 'Car 1', 110)[0]!.stopS).toBe(60)
+  expect(nextStop(rivalStints(h, 1, 'Car 1', 140), null)).toEqual({ lap: 155, confidence: 'medium' })
+  expect(classStintLaps(h, 'LMP2')).toBe(25)
+})
+
 test('threat_kinds', () => {
   const at = (lap: number) => ({ lap, confidence: 'high' as const })
   const loss = 60

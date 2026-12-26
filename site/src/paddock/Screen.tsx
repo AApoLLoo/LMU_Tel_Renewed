@@ -27,7 +27,7 @@ const RETRY_MS = 10_000
 
 type MakeSocket = (url: string) => WebSocketLike
 
-const near = (n: GarageNear | null) => (n ? <>{n.driver} <b className="font-mono font-bold text-fg-1">{seconds(n.gap_s)}</b></> : WAITING)
+const near = (n: GarageNear | null) => (n ? <span className="flex justify-end gap-2"><span className="truncate">{n.driver}</span> <b className="shrink-0 font-mono font-bold text-fg-1">{seconds(n.gap_s)}</b></span> : WAITING)
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (

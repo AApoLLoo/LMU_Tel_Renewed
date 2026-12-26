@@ -26,7 +26,7 @@ function show(ids: string[], screens: number, auto = true) {
       return s
     },
     close: (id: string) => { closed.add(id); return s },
-    pin: (i: number, id = slots[i]!.garage) => { slots = slots.map((x, n) => (n === i ? { garage: id, pinned: true } : x)); return s },
+    pin: (i: number, id = slots[i]!.garage, pinned = true) => { slots = slots.map((x, n) => (n === i ? { garage: id, pinned } : x)); return s },
     on: () => slots.map((x) => x.garage),
     said: (id: string) => d!.events[id]?.text,
     turning: () => d!.turning,
@@ -155,7 +155,8 @@ test('a_pinned_screen_never_moves', () => {
   const s = show(['a', 'b', 'c'], 2).pin(0).run(20).set('c', { finished: true }).run()
   expect(s.on()).toEqual(['a', 'c'])
   expect(s.close('a').run().on()).toEqual(['a', 'c'])
-  expect(show(['a', 'b'], 1).pin(0, MY_RACE).set('b', { finished: true }).run(90).on()).toEqual([MY_RACE])
+  // My own race was put there by hand: it stays, pinned or not.
+  for (const pinned of [true, false]) expect(show(['a', 'b'], 1).pin(0, MY_RACE, pinned).set('b', { finished: true }).run(90).on()).toEqual([MY_RACE])
 })
 
 test('quiet_garages_take_turns', () => {

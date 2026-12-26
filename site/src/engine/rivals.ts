@@ -8,6 +8,8 @@ export interface RivalStint {
   laps: number
   /** Ended by a stop; the running stint is not done. */
   done: boolean
+  /** Seen from its first lap: `laps` is its real length. */
+  whole: boolean
   medianLapS: number | null
   /** Pit entry to exit of the stop that ended it; null when unseen or still running. */
   stopS: number | null
@@ -36,13 +38,15 @@ export function rivalStints(h: FieldHistory, vehicleId: number, vehicle: string,
     median(laps.filter((l) => l.lap > from && l.lap <= to && !l.pit && l.lap_time !== null && l.lap_time > 0).map((l) => l.lap_time!))
   const out: RivalStint[] = []
   let from = 0
+  let whole = laps.some((l) => l.lap === 1) // opened during the race, the app does not know the stops before
   for (const st of stops) {
     if (st.lap <= from) continue // a second stop counted on the same lap
     const stopS = st.pit_in_s !== null && st.pit_out_s !== null ? st.pit_out_s - st.pit_in_s : null
-    out.push({ fromLap: from, toLap: st.lap, laps: st.lap - from, done: true, medianLapS: pace(from, st.lap), stopS })
+    out.push({ fromLap: from, toLap: st.lap, laps: st.lap - from, done: true, whole, medianLapS: pace(from, st.lap), stopS })
     from = st.lap
+    whole = true
   }
-  if (currentLap > from) out.push({ fromLap: from, toLap: currentLap, laps: currentLap - from, done: false, medianLapS: pace(from, currentLap), stopS: null })
+  if (currentLap > from) out.push({ fromLap: from, toLap: currentLap, laps: currentLap - from, done: false, whole, medianLapS: pace(from, currentLap), stopS: null })
   return out
 }
 
@@ -56,7 +60,7 @@ export function classStintLaps(h: FieldHistory, cls: string): number | null {
     if (!c || l.lap > c.last) cars.set(k, { id: l.vehicle_id, vehicle: l.vehicle, last: l.lap })
   }
   const perCar = [...cars.values()]
-    .map((c) => median(rivalStints(h, c.id, c.vehicle, c.last).filter((s) => s.done).map((s) => s.laps)))
+    .map((c) => median(rivalStints(h, c.id, c.vehicle, c.last).filter((s) => s.done && s.whole).map((s) => s.laps)))
     .filter((m): m is number => m !== null)
   return median(perCar)
 }
@@ -67,11 +71,11 @@ export function nextStop(stints: RivalStint[], fallbackStintLaps: number | null)
   const lastStop = done.length ? done[done.length - 1]!.toLap : 0
   const current = stints.length ? stints[stints.length - 1]!.toLap : 0
   const at = (len: number, confidence: Confidence) => ({ lap: Math.max(lastStop + len, current + 1), confidence })
-  if (done.length >= 2) {
-    const lens = done.map((s) => s.laps)
+  const lens = done.filter((s) => s.whole).map((s) => s.laps)
+  if (lens.length >= 2) {
     return at(median(lens)!, Math.max(...lens) - Math.min(...lens) <= REGULAR_SPREAD ? 'high' : 'medium')
   }
-  if (done.length === 1) return at(done[0]!.laps, 'medium')
+  if (lens.length === 1) return at(lens[0]!, 'medium')
   return fallbackStintLaps === null ? null : at(fallbackStintLaps, 'low')
 }
 
