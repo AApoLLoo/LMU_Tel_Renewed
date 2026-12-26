@@ -94,7 +94,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool, pc: Option<Str
     }
 
     let visit = s.guest.as_ref().and_then(|g| g.visit.as_ref().map(|v| (g, v)));
-    let mut sight = Sight { level: GarageLevel::Open, engineer: None };
+    let mut sight = Sight { level: GarageLevel::Open, engineer: None, open: true };
     let mut _seat = None;
     if let Some((guest, visit)) = visit {
         sight = guest.sight(&s.db, pc.as_deref()).await;

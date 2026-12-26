@@ -14,6 +14,7 @@ use std::time::Duration;
 
 const OLD: &str = "seul_RACE_1765400000";
 const LAST: &str = "seul_RACE_1765500000";
+const NEXT: &str = "seul_RACE_1765600000";
 
 async fn solo(dir: &Path) -> Embedded {
     start(EmbeddedConfig { db_path: dir.join("nmfs.db"), site_dir: dir.join("site"), port: 0, username: "pilote".into(), team_id: "seul".into(), extra: Default::default() }).await.unwrap()
@@ -629,14 +630,27 @@ async fn a_new_host_opens_the_seal() {
 async fn a_new_host_ends_the_yellow() {
     let dir = temp_dir();
     let yellow = |at: f64, game_phase: u8| BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(at), game_phase, ..SessionInfo::default() }, ..Field::default() });
+    let told = |c: &[(f64, Option<f64>)]| c.iter().map(|&(from_s, to_s)| Caution { from_s, to_s }).collect::<Vec<_>>();
     let db = nmfs_server::db::connect(&dir.path().join("nmfs.db")).await.unwrap();
     let kept = async || sqlx::query_as::<_, (f64, Option<f64>)>("SELECT from_s, to_s FROM cautions").fetch_all(&db).await.unwrap();
+    let mut before = Vec::new();
     for (at, phase, expected) in [(50.0, 6, vec![(50.0, None)]), (80.0, 5, vec![(50.0, Some(80.0))])] {
         let e = solo(dir.path()).await;
+        let door = e.door(Arc::default()).await.unwrap();
+        let visit = serve(&door).await;
+        // Whoever opens the page now learns what it did not see.
+        assert_eq!(watch(&visit, &door).await.1.cautions, told(&before), "as the host before kept them");
         let mut b = drive(&e, LAST).await;
         b.send(yellow(at, phase)).await;
         assert_eq!(until(kept, |c| *c == expected).await, expected);
+        assert_eq!(watch(&visit, &door).await.1.cautions, told(&expected));
+        if phase == 5 {
+            drop(b);
+            let _b = drive(&e, NEXT).await;
+            assert_eq!(watch(&visit, &door).await.1.cautions, [], "another session");
+        }
         e.stop().await;
+        before = expected;
     }
     db.close().await;
 }
@@ -764,9 +778,16 @@ async fn the_engineer_sees_no_more_than_that() {
     let mut me = my_page(&e).await;
     mine(&e, "POST", "seal", plan(LAST, 0, &[30, 60], 90)).await;
     show(&e, "closed").await;
-    let door = e.door(Arc::default()).await.unwrap();
+    // What I ticked for the visitors of an open garage.
+    let door = e.door(Arc::new(AtomicBool::new(true))).await.unwrap();
     let at = serve(&door).await;
     invite(&e, LEA, "Léa").await;
+    for level in ["timing", "closed"] {
+        show(&e, level).await;
+        let (_, snap) = inside(knock_as(&at, &door, false, Some(LEA)).await).await;
+        assert_eq!(snap.env.unwrap().setup.len(), 0, "the setup is for an open garage: {level}");
+    }
+    let (mut s, _) = inside(knock_as(&at, &door, false, Some(LEA)).await).await;
     let ask = async |method: &str, path: String| {
         let r = reqwest::Client::new().request(method.parse().unwrap(), format!("http://{at}{path}")).header(nmfs_server::guest::WHO, LEA).bearer_auth(&door.token).json(&json!({})).send().await.unwrap();
         r.status().as_u16()
@@ -778,12 +799,13 @@ async fn the_engineer_sees_no_more_than_that() {
     }
     // Every one of the four places stays free for the visitors.
     show(&e, "open").await;
+    s.closed_reason().await;
     let (_s, snap) = inside(knock_as(&at, &door, false, Some(LEA)).await).await;
     let mut inside_too = Vec::new();
     for _ in 0..4 {
         inside_too.push(watch(&at, &door).await.0);
     }
-    assert_eq!(snap.env.unwrap().setup.len(), 0, "the setup is not shown");
+    assert_eq!(snap.env.unwrap().setup.len(), 1, "to everyone from now on");
     me.send(SiteRequest::ChatSend { text: "ok".into() }).await;
     let card: GarageCard = card(&at).await;
     assert_eq!(card.engineer, Some(GaragePc { id: LEA.into(), name: "Léa".into() }));

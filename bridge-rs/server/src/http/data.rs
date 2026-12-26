@@ -6,13 +6,13 @@ use super::training::run_of;
 use crate::AppState;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
-use crate::hub::{load_field_history, load_laps, stints};
+use crate::hub::{load_cautions, load_field_history, load_laps, stints};
 use crate::store::Stmt;
 use crate::teams::{can_manage, can_read, membership};
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use protocol::{Caution, DrivenRun, DriverTime, RaceRecord, RaceResult, SeasonSession, SessionKind, SessionSummary, Storage, StoredSession};
+use protocol::{DrivenRun, DriverTime, RaceRecord, RaceResult, SeasonSession, SessionKind, SessionSummary, Storage, StoredSession};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::Row;
@@ -86,13 +86,12 @@ async fn race(State(s): State<AppState>, user: AuthUser, Path(id): Path<String>)
     readable_session(&s, &user, &id).await?;
     let row = sqlx::query("SELECT s.*, x.* FROM sessions s LEFT JOIN results x ON x.session_id = s.id WHERE s.id = $1").bind(&id).fetch_one(&s.db).await?;
     let laps = load_laps(&s.db, &id).await?;
-    let cautions = sqlx::query("SELECT from_s, to_s FROM cautions WHERE session_id = $1 ORDER BY from_s").bind(&id).fetch_all(&s.db).await?;
     Ok(Json(RaceRecord {
         session: session(&row)?,
         stints: stints(&laps),
         laps,
         field: load_field_history(&s.db, &id).await?,
-        cautions: cautions.iter().map(|c| Caution { from_s: c.get("from_s"), to_s: c.get("to_s") }).collect(),
+        cautions: load_cautions(&s.db, &id).await?,
         result: result(&row),
         plan: row.get("plan"),
         seal: seals::of(&s.db, &id).await?,

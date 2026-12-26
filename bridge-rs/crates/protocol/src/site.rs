@@ -360,4 +360,7 @@ pub struct Snapshot {
     pub env: Option<Env>,
     #[serde(default)]
     pub field_history: FieldHistory,
+    /// The yellows of the session, the one that is out included. Missing from an older app.
+    #[serde(default)]
+    pub cautions: Vec<Caution>,
 }

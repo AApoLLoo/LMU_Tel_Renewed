@@ -207,6 +207,7 @@ fn site_events() -> Vec<SiteEvent> {
                 laps: vec![FieldLap { vehicle_id: 9, vehicle: "Rival #9".into(), driver: "Rival".into(), class: "LMP2".into(), lap: 3, lap_time: Some(101.0), pit: true, sectors_s: [None; 3], end_s: None }],
                 stops: vec![FieldStop { vehicle_id: 9, vehicle: "Rival #9".into(), lap: 3, pit_in_s: None, pit_out_s: None }],
             },
+            cautions: vec![Caution { from_s: 60.0, to_s: None }],
         }),
         SiteEvent::Car(sample_car()),
         SiteEvent::Field(Field::default()),

@@ -64,6 +64,8 @@ pub struct Sight {
     pub level: GarageLevel,
     /// The name of the engineer: the strategy and the chat too, to read and to write.
     pub engineer: Option<String>,
+    /// The garage is open to everyone. The setup its driver chose to show is for that only: an engineer invited in a closed one does not get it.
+    pub open: bool,
 }
 
 pub struct Door {
@@ -85,12 +87,14 @@ impl Guest {
 
     /// Read each time: the leader may close the garage at any moment, and the engineer's stint may end.
     pub(crate) async fn sight(&self, db: &SqlitePool, pc: Option<&str>) -> Sight {
-        let Some(visit) = &self.visit else { return Sight { level: GarageLevel::Open, engineer: None } };
+        let Some(visit) = &self.visit else { return Sight { level: GarageLevel::Open, engineer: None, open: true } };
         let row = sqlx::query_as::<_, (Option<String>, Option<String>)>("SELECT garage_level, (SELECT name FROM engineers WHERE team_id = teams.id AND pc = $2) FROM teams WHERE id = $1");
         match row.bind(&visit.team_id).bind(pc).fetch_one(db).await {
-            Ok((_, Some(engineer))) => Sight { level: GarageLevel::Open, engineer: Some(engineer) },
-            Ok((chosen, None)) => Sight { level: chosen.map_or_else(|| visit.by_default(), |l| serde_json::from_value(l.into()).unwrap_or_default()), engineer: None },
-            Err(_) => Sight { level: GarageLevel::Closed, engineer: None },
+            Ok((chosen, engineer)) => {
+                let chosen = chosen.map_or_else(|| visit.by_default(), |l| serde_json::from_value(l.into()).unwrap_or_default());
+                Sight { level: if engineer.is_some() { GarageLevel::Open } else { chosen }, engineer, open: chosen == GarageLevel::Open }
+            }
+            Err(_) => Sight { level: GarageLevel::Closed, engineer: None, open: false },
         }
     }
 
@@ -100,7 +104,7 @@ impl Guest {
             _ if self.visit.is_none() => Some(event),
             GarageLevel::Closed => None,
             GarageLevel::Timing => timing(event),
-            GarageLevel::Open => open(event, self.show_setup.load(Ordering::Relaxed), sight.engineer.is_some()),
+            GarageLevel::Open => open(event, sight.open && self.show_setup.load(Ordering::Relaxed), sight.engineer.is_some()),
         }
     }
 }
@@ -155,6 +159,7 @@ fn timing(event: SiteEvent) -> Option<SiteEvent> {
             field: s.field.map(timing_field),
             env: s.env.map(timing_env),
             field_history: s.field_history,
+            cautions: s.cautions,
         }),
         SiteEvent::Field(f) => SiteEvent::Field(timing_field(f)),
         SiteEvent::Env(e) => SiteEvent::Env(timing_env(e)),
@@ -404,6 +409,7 @@ mod tests {
             field: Some(field()),
             env: Some(env()),
             field_history: history(),
+            cautions: vec![Caution { from_s: 60.0, to_s: Some(90.0) }],
         };
         vec![
             SiteEvent::Snapshot(snapshot),
@@ -437,11 +443,11 @@ mod tests {
     type Listed = BTreeMap<String, BTreeSet<String>>;
 
     fn anyone(level: GarageLevel) -> Sight {
-        Sight { level, engineer: None }
+        Sight { level, engineer: None, open: level == GarageLevel::Open }
     }
 
     fn engineer() -> Sight {
-        Sight { level: GarageLevel::Open, engineer: Some("léa".into()) }
+        Sight { level: GarageLevel::Open, engineer: Some("léa".into()), open: true }
     }
 
     /// The names of the values that go out, for each kind of event. The parts of the snapshot are checked apart.
@@ -513,6 +519,7 @@ mod tests {
             assert!(!shown(sight.clone(), false)["env"].contains("setup.value"));
             assert!(shown(sight, true)["env"].contains("setup.value"));
         }
+        assert!(!shown(Sight { open: false, ..engineer() }, true)["env"].contains("setup.value"));
     }
 
     /// The snapshot says no more than the events do.
@@ -561,7 +568,7 @@ mod tests {
 
     /// What a rival sees: nothing more than the game's own standings show.
     const TIMING: &str = "
-        snapshot: active_driver averages env field field_history laps session stints strategy
+        snapshot: active_driver averages cautions env field field_history laps session stints strategy
         welcome: role
         rejected: message reason
         field: session.ambient_c session.cloud_coverage session.elapsed_s session.end_s session.game_phase session.grip_level session.kind session.max_laps

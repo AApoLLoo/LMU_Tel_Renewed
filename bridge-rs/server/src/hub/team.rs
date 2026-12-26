@@ -18,7 +18,10 @@ pub type ConnId = u64;
 pub const STRATEGY_MAX_BYTES: usize = 256 * 1024;
 pub const CHAT_MAX_CHARS: usize = 1000;
 const CHAT_HISTORY: usize = 100;
+/// What each message takes of a person's turn…
 const CHAT_INTERVAL: Duration = Duration::from_secs(1);
+/// …and how far ahead of it they may be: ten messages at once.
+const CHAT_AHEAD: Duration = Duration::from_secs(9);
 pub const SITE_EVENTS_CAPACITY: usize = 256;
 /// LMU's phase once the session is over.
 const SESSION_OVER: u8 = 8;
@@ -196,6 +199,7 @@ fn empty_snapshot() -> Snapshot {
         field: None,
         env: None,
         field_history: Default::default(),
+        cautions: Vec::new(),
     }
 }
 
@@ -229,7 +233,8 @@ struct TeamTask {
     sites: HashMap<ConnId, SiteConn>,
     strategy: StrategyDoc,
     chat: VecDeque<ChatLine>,
-    last_chat: HashMap<String, Instant>,
+    /// Until when each person has taken their turn.
+    chat_until: HashMap<String, Instant>,
     car: Option<Car>,
     field: Option<Field>,
     env: Option<Env>,
@@ -239,8 +244,8 @@ struct TeamTask {
     finished: bool,
     /// What was kept of its result: written again when it changes.
     result: Option<(i8, Option<u32>, Option<u32>)>,
-    /// When the yellow that is out began.
-    caution: Option<f64>,
+    /// The yellows of the session: the one that is out has no end.
+    cautions: Vec<Caution>,
     /// The team's car is out of the pits; unknown until it is seen.
     out: Option<bool>,
 }
@@ -260,7 +265,7 @@ impl TeamTask {
             sites: HashMap::new(),
             strategy: StrategyDoc::default(),
             chat: VecDeque::new(),
-            last_chat: HashMap::new(),
+            chat_until: HashMap::new(),
             car: None,
             field: None,
             env: None,
@@ -268,7 +273,7 @@ impl TeamTask {
             field_history: FieldHistory::default(),
             finished: false,
             result: None,
-            caution: None,
+            cautions: Vec::new(),
             out: None,
         }
     }
@@ -351,7 +356,7 @@ impl TeamTask {
         }
         if let Some(s) = &session {
             self.field_history = load_field_history(&db, &s.session_id).await?;
-            self.caution = sqlx::query_scalar("SELECT from_s FROM cautions WHERE session_id = $1 AND to_s IS NULL").bind(&s.session_id).fetch_optional(&db).await?;
+            self.cautions = load_cautions(&db, &s.session_id).await?;
         }
         let ttl = self.timings.presence_ttl.as_millis() as u64;
         self.state = RaceState::restore(&self.team_id, session, laps).with_ttl(ttl);
@@ -446,6 +451,7 @@ impl TeamTask {
             field: self.field.clone(),
             env: self.env.clone(),
             field_history: self.field_history.clone(),
+            cautions: self.cautions.clone(),
         }
     }
 
@@ -538,7 +544,7 @@ impl TeamTask {
                     self.tracker = FieldTracker::default();
                     self.field_history = FieldHistory::default();
                     self.result = None;
-                    self.caution = None;
+                    self.cautions.clear();
                     self.broadcast(&[SiteEvent::Session(s), SiteEvent::Stints { stints: Vec::new() }, SiteEvent::Averages(self.state.averages())]);
                 }
                 Change::Lap(l) => {
@@ -574,7 +580,7 @@ impl TeamTask {
             "UPDATE seals SET opened_at = COALESCE(opened_at, $3), over = 1 WHERE over = 0 AND session_id IN (SELECT id FROM sessions WHERE team_id = $1 AND id <> $2)",
         );
         // Their stint was in the session before.
-        let engineer = Stmt::new("DELETE FROM engineers WHERE team_id = $1 AND on_track = 1").bind(&self.team_id);
+        let engineer = Stmt::new("DELETE FROM engineers WHERE team_id = $1 AND on_track <> 0").bind(&self.team_id);
         self.save(vec![row, seals.bind(&self.team_id).bind(&s.session_id).bind(now()), engineer]).await
     }
 
@@ -582,8 +588,8 @@ impl TeamTask {
     async fn watch(&mut self, f: &Field) {
         let Some(me) = f.vehicles.iter().find(|v| v.is_player) else { return };
         let out = !me.in_pits && !me.in_garage;
-        if out && self.out == Some(false) && let Err(e) = self.new_stint().await {
-            tracing::error!(team = %self.team_id, "ending the engineer's stint failed: {e}");
+        if self.out != Some(out) && let Err(e) = self.follow_stint(out).await {
+            tracing::error!(team = %self.team_id, "following the engineer's stint failed: {e}");
             return;
         }
         self.out = Some(out);
@@ -633,23 +639,28 @@ impl TeamTask {
 
     async fn record_yellow(&mut self, f: &Field) {
         let (Some(session), Some(at)) = (self.state.session().map(|s| s.session_id.clone()), f.session.elapsed_s) else { return };
-        let (row, caution) = match (self.caution, f.session.game_phase == FULL_COURSE_YELLOW) {
-            (None, true) => (Stmt::new("INSERT INTO cautions (session_id, from_s) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(&session).bind(at), Some(at)),
-            (Some(from), false) => (Stmt::new("UPDATE cautions SET to_s = $3 WHERE session_id = $1 AND from_s = $2").bind(&session).bind(from).bind(at), None),
+        let running = self.cautions.iter().position(|c| c.to_s.is_none());
+        let row = match (running, f.session.game_phase == FULL_COURSE_YELLOW) {
+            (None, true) => Stmt::new("INSERT INTO cautions (session_id, from_s) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(&session).bind(at),
+            (Some(i), false) => Stmt::new("UPDATE cautions SET to_s = $3 WHERE session_id = $1 AND from_s = $2").bind(&session).bind(self.cautions[i].from_s).bind(at),
             _ => return,
         };
-        match self.save(vec![row]).await {
-            Ok(()) => self.caution = caution,
-            Err(e) => tracing::error!(team = %self.team_id, "saving a yellow failed: {e}"),
+        match (self.save(vec![row]).await, running) {
+            (Ok(()), Some(i)) => self.cautions[i].to_s = Some(at),
+            (Ok(()), None) => self.cautions.push(Caution { from_s: at, to_s: None }),
+            (Err(e), _) => tracing::error!(team = %self.team_id, "saving a yellow failed: {e}"),
         }
     }
 
-    async fn new_stint(&mut self) -> Result<(), StoreError> {
-        let on_track: Option<bool> = sqlx::query_scalar("SELECT on_track FROM engineers WHERE team_id = $1").bind(&self.team_id).fetch_optional(self.store.db()).await?;
-        let change = match on_track {
-            None => return Ok(()),
-            Some(true) => "DELETE FROM engineers WHERE team_id = $1",
-            Some(false) => "UPDATE engineers SET on_track = 1 WHERE team_id = $1",
+    /// Kept with the race, for a host that takes over in the middle of the stint. `on_track` is 0 before
+    /// it, 1 during it, and 2 once the car is back in the pits: the next exit is the end.
+    async fn follow_stint(&mut self, out: bool) -> Result<(), StoreError> {
+        let on_track: Option<i64> = sqlx::query_scalar("SELECT on_track FROM engineers WHERE team_id = $1").bind(&self.team_id).fetch_optional(self.store.db()).await?;
+        let change = match (on_track, out) {
+            (Some(0), true) => "UPDATE engineers SET on_track = 1 WHERE team_id = $1",
+            (Some(1), false) => "UPDATE engineers SET on_track = 2 WHERE team_id = $1",
+            (Some(2), true) => "DELETE FROM engineers WHERE team_id = $1",
+            _ => return Ok(()),
         };
         self.save(vec![Stmt::new(change).bind(&self.team_id)]).await
     }
@@ -842,16 +853,19 @@ impl TeamTask {
         if text.chars().count() > CHAT_MAX_CHARS {
             return Err(format!("Message trop long ({CHAT_MAX_CHARS} caractères maximum)"));
         }
-        if self.last_chat.get(&user).is_some_and(|t| t.elapsed() < CHAT_INTERVAL) {
-            return Err("Un message par seconde maximum".into());
+        let said = Instant::now();
+        let turn = self.chat_until.get(&user).map_or(said, |t| said.max(*t));
+        if turn > said + CHAT_AHEAD {
+            return Err("Trop de messages à la suite : attends quelques secondes".into());
         }
-        let at = now();
+        // The host before may have had a clock ahead of this one: what is said later is never dated earlier.
+        let at = now().max(self.chat.back().map_or(0, |l| l.at_ms as i64 + 1));
         let row = Stmt::new("INSERT INTO chat_messages (team_id, author, text, at) VALUES ($1, $2, $3, $4)").bind(&self.team_id).bind(&user).bind(&text).bind(at);
         self.save(vec![row]).await.map_err(|e| {
             tracing::error!(team = %self.team_id, "saving chat failed: {e}");
             "Message non enregistré".to_owned()
         })?;
-        self.last_chat.insert(user.clone(), Instant::now());
+        self.chat_until.insert(user.clone(), turn + CHAT_INTERVAL);
         let line = ChatLine { from: user, text, at_ms: at as u64 };
         if self.chat.len() == CHAT_HISTORY {
             self.chat.pop_front();
@@ -888,6 +902,11 @@ pub(crate) async fn load_laps(db: &SqlitePool, session: &str) -> sqlx::Result<Ve
         })
         .collect();
     Ok(laps)
+}
+
+pub(crate) async fn load_cautions(db: &SqlitePool, session: &str) -> sqlx::Result<Vec<Caution>> {
+    let rows = sqlx::query("SELECT from_s, to_s FROM cautions WHERE session_id = $1 ORDER BY from_s").bind(session).fetch_all(db).await?;
+    Ok(rows.iter().map(|c| Caution { from_s: c.get("from_s"), to_s: c.get("to_s") }).collect())
 }
 
 pub(crate) async fn load_field_history(db: &SqlitePool, session: &str) -> sqlx::Result<FieldHistory> {

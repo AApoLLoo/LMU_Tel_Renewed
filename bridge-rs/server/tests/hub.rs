@@ -223,20 +223,108 @@ async fn strategy_conflict_returns_current() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn chat_rate_limited_and_history_reloaded() {
+async fn chat_in_bursts_and_history_reloaded() {
     let (app, hub) = setup().await;
     let team = hub.team("nmfs");
     let (so, mut site) = site_out();
     team.site_join("lea".into(), so).await;
     team.chat("lea".into(), "box box".into()).await.unwrap();
     site.wait(|e| matches!(e, SiteEvent::Chat(c) if c.text == "box box" && c.from == "lea")).await;
-    assert!(team.chat("lea".into(), "encore".into()).await.is_err(), "1 message per second");
+    // Several short messages one after the other are all said…
+    for n in 2..=10 {
+        team.chat("lea".into(), format!("{n}")).await.unwrap();
+    }
+    // …but not without end.
+    let mut refused = false;
+    for _ in 0..100 {
+        refused |= team.chat("lea".into(), "encore".into()).await.is_err();
+    }
+    assert!(refused, "one after the other without end");
+    team.chat("max".into(), "ok".into()).await.unwrap();
     assert!(team.chat("max".into(), "x".repeat(1001)).await.is_err(), "too long");
     assert!(team.chat("max".into(), "   ".into()).await.is_err(), "empty");
     let hub2 = Hub::with_timings(Store::local(app.db.clone()), timings());
     let (so, _s) = site_out();
     let (_, snap) = hub2.team("nmfs").site_join("x".into(), so).await;
-    assert_eq!(snap.chat.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["box box"]);
+    let said: Vec<_> = snap.chat.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!((said[0], said[9], said[said.len() - 1]), ("box box", "10", "ok"));
+}
+
+/// Each host has its own clock: a line said later never bears an earlier time, or it would not be news.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_host_whose_clock_is_behind() {
+    let (app, hub) = setup().await;
+    hub.team("nmfs").chat("lea".into(), "avant".into()).await.unwrap();
+    sqlx::query("UPDATE chat_messages SET at = at + 600000").execute(&app.db).await.unwrap();
+    let hub = Hub::with_timings(Store::local(app.db.clone()), timings());
+    let team = hub.team("nmfs");
+    let (so, _s) = site_out();
+    team.site_join("max".into(), so).await;
+    for text in ["après", "encore"] {
+        team.chat("lea".into(), text.into()).await.unwrap();
+    }
+    let (so, _s) = site_out();
+    let (_, snap) = team.site_join("tom".into(), so).await;
+    let said: Vec<_> = snap.chat.iter().map(|c| c.at_ms).collect();
+    assert!(said.len() == 3 && said.is_sorted_by(|a, b| a < b), "{said:?}");
+}
+
+/// The host changes in the middle of the engineer's stint: the next one never saw the car come in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_host_ends_the_invitation() {
+    let (app, _) = setup().await;
+    // Where each host sees the car: in the pits, or not.
+    let drive = async |seen: &[bool]| {
+        let hub = Hub::with_timings(Store::local(app.db.clone()), timings());
+        let team = hub.team("nmfs");
+        let (out, _rx) = bridge_out();
+        let (conn, _) = team.bridge_join("max".into(), out).await;
+        team.bridge_message(conn, presence(DriverState::Driving)).await;
+        team.bridge_message(conn, session("nmfs_RACE_1000")).await;
+        for &in_pits in seen {
+            let me = FieldVehicle { is_player: true, in_pits, ..FieldVehicle::default() };
+            team.bridge_message(conn, BridgeMessage::Field(Field { vehicles: vec![me], ..Field::default() })).await;
+        }
+        // Answered once all the rest is done.
+        team.live().await;
+    };
+    drive(&[]).await;
+    // Invited on the track or before their stint, and whether they are still there at the end.
+    for (on_track, hosts, there) in [
+        (true, vec![vec![false, true], vec![false]], false),
+        (true, vec![vec![false], vec![true, false]], false),
+        (true, vec![vec![false], vec![false, true]], true),
+        (false, vec![vec![true], vec![false]], true),
+        (false, vec![vec![true, false, true], vec![false]], false),
+        (false, vec![vec![true], vec![false, true], vec![false]], false),
+        (false, vec![vec![true, false], vec![true, false]], false),
+    ] {
+        sqlx::query("INSERT INTO engineers (team_id, pc, name, on_track) VALUES ('nmfs', 'pc-lea', 'Léa', $1) ON CONFLICT (team_id) DO UPDATE SET on_track = EXCLUDED.on_track").bind(on_track).execute(&app.db).await.unwrap();
+        for seen in &hosts {
+            drive(seen).await;
+        }
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM engineers").fetch_one(&app.db).await.unwrap();
+        assert_eq!(left == 1, there, "{on_track} {hosts:?}");
+    }
+}
+
+/// In the pits, a stint begun is over too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_ends_the_stint_of_a_car_in_the_pits() {
+    let (app, hub) = setup().await;
+    let team = hub.team("nmfs");
+    let (out, _rx) = bridge_out();
+    let (conn, _) = team.bridge_join("max".into(), out).await;
+    team.bridge_message(conn, presence(DriverState::Driving)).await;
+    team.bridge_message(conn, session("nmfs_RACE_1000")).await;
+    team.live().await;
+    sqlx::query("INSERT INTO engineers (team_id, pc, name, on_track) VALUES ('nmfs', 'pc-lea', 'Léa', 1)").execute(&app.db).await.unwrap();
+    let me = FieldVehicle { is_player: true, in_pits: true, ..FieldVehicle::default() };
+    team.bridge_message(conn, BridgeMessage::Field(Field { vehicles: vec![me], ..Field::default() })).await;
+    team.bridge_message(conn, session("nmfs_RACE_2000")).await;
+    team.live().await;
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM engineers").fetch_one(&app.db).await.unwrap();
+    assert_eq!(left, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
