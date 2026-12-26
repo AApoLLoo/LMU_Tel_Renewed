@@ -273,7 +273,9 @@ async fn a_race_is_kept_to_be_told_again() {
     assert_eq!(ends, [(1, Some(229.7)), (2, Some(230.0)), (3, Some(230.0))]);
     assert_eq!((running.result, running.plan, running.seal), (None, None, None));
 
-    b.send(race_field(330.0, 5, 3, 3, 1)).await;
+    // The leader ends the session while we are on our last lap.
+    b.send(race_field(325.0, 8, 2, 3, 0)).await;
+    b.send(race_field(330.0, 8, 3, 3, 1)).await;
     b.send(lap(2)).await;
     watching.wait_for(is_lap(2)).await;
     let flag = record().await;
@@ -282,8 +284,14 @@ async fn a_race_is_kept_to_be_told_again() {
     assert_eq!(place(&result), (1, Some(3), Some(2), 3, 2, Some(3)));
     assert_eq!((result.vehicle_id, result.vehicle.as_str(), result.class.as_str()), (1, "Auto 1", "GT3"));
     assert_eq!(flag.plan, Some(json!({ "stints": 6 })));
-    // Someone else is penalised after the flag.
-    b.send(race_field(340.0, 8, 3, 2, 1)).await;
+    // Someone else is penalised after the flag; the lap back to the pits is none of the race's.
+    b.send(race_field(340.0, 8, 4, 2, 1)).await;
+    // The standings go blank as the session closes.
+    let BridgeMessage::Field(mut blank) = race_field(345.0, 8, 4, 2, 1) else { unreachable!() };
+    for v in &mut blank.vehicles {
+        (v.position, v.class_position) = (None, None);
+    }
+    b.send(BridgeMessage::Field(blank)).await;
     b.send(lap(3)).await;
     watching.wait_for(is_lap(3)).await;
     let last = record().await.result.unwrap();

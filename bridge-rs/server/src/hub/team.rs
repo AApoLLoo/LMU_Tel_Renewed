@@ -607,7 +607,12 @@ impl TeamTask {
         }
         let row = Stmt::new(
             "INSERT INTO results (session_id, ended_at, finish_status, position, class_position, cars, class_cars, laps, vehicle_id, vehicle, class, plan) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-             ON CONFLICT (session_id) DO UPDATE SET finish_status = EXCLUDED.finish_status, position = EXCLUDED.position, class_position = EXCLUDED.class_position",
+             ON CONFLICT (session_id) DO UPDATE SET
+                 -- The session may end while the car is on its last lap; the one back to the pits does not count.
+                 laps = CASE WHEN results.finish_status = EXCLUDED.finish_status THEN results.laps ELSE EXCLUDED.laps END,
+                 finish_status = EXCLUDED.finish_status,
+                 position = COALESCE(EXCLUDED.position, results.position),
+                 class_position = COALESCE(EXCLUDED.class_position, results.class_position)",
         )
         .bind(&session)
         .bind(now())
