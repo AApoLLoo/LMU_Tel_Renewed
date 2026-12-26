@@ -12,7 +12,14 @@ pub const SITE_PROTOCOL_VERSION: u16 = 1;
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum SiteRequest {
     /// First message; the token never goes in the URL.
-    Hello { protocol_version: u16, token: String, team_id: String },
+    Hello {
+        protocol_version: u16,
+        token: String,
+        team_id: String,
+        /// Without laps nor history, and the car twice a second: for a screen among others.
+        #[serde(default)]
+        light: bool,
+    },
     /// Replaces the plan if `base_version` is still the current version.
     StrategyEdit {
         #[ts(type = "number")]

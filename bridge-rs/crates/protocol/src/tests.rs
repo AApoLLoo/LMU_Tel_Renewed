@@ -164,7 +164,7 @@ fn normalize(s: &str) -> String {
 
 fn site_requests() -> Vec<SiteRequest> {
     vec![
-        SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: "jwt".into(), team_id: "nmfs".into() },
+        SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: "jwt".into(), team_id: "nmfs".into(), light: false },
         SiteRequest::StrategyEdit { base_version: 3, plan: json!({"stints": [1, 2]}) },
         SiteRequest::ChatSend { text: "box box".into() },
     ]
@@ -246,6 +246,19 @@ fn roundtrip_every_site_message() {
     }
     let v = serde_json::to_value(SiteEvent::StrategyConflict { current: StrategyDoc::default() }).unwrap();
     assert_eq!(v["t"], "strategy_conflict");
+}
+
+/// What an app of the Paddock's first stage says.
+#[test]
+fn an_older_card_is_understood() {
+    let live: GarageLive = serde_json::from_value(json!({
+        "track": "Spa", "kind": "race", "driver": "Max", "class": "GT3", "class_position": 5, "class_cars": 14,
+        "remaining_s": 22320.0, "in_pits": false, "yellow": false, "best_lap_s": 138.2, "last_lap_s": null
+    }))
+    .unwrap();
+    assert_eq!((live.ahead, live.behind, live.finished), (None, None, false));
+    let hello = serde_json::from_value(json!({ "t": "hello", "protocol_version": 1, "token": "jwt", "team_id": "nmfs" })).unwrap();
+    assert_eq!(site_requests()[0], hello, "a full page");
 }
 
 #[test]

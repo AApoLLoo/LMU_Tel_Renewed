@@ -134,6 +134,6 @@ async fn a_database_error_is_not_a_bad_token() {
     b.send(BridgeMessage::Hello(Hello { protocol_version: PROTOCOL_VERSION, bridge_version: "t".into(), team_id: "nmfs".into(), token: max.clone() })).await;
     assert_eq!(b.recv_within(Duration::from_secs(2)).await, None, "closed without a word: the bridge tries again");
     let mut s = FakeSite::raw(&app, SITE_ORIGIN).await;
-    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: max, team_id: "nmfs".into() }).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: max, team_id: "nmfs".into(), light: false }).await;
     assert_eq!(s.recv_within(Duration::from_secs(2)).await, None);
 }

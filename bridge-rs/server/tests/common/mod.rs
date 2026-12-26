@@ -234,7 +234,7 @@ impl FakeSite {
     /// Connected from the site's origin with `hello` sent; `welcome` and `snapshot` not read yet.
     pub async fn connect(app: &TestApp, token: &str, team: &str) -> FakeSite {
         let mut s = Self::raw(app, SITE_ORIGIN).await;
-        s.send(SiteRequest::Hello { protocol_version: protocol::SITE_PROTOCOL_VERSION, token: token.into(), team_id: team.into() }).await;
+        s.send(SiteRequest::Hello { protocol_version: protocol::SITE_PROTOCOL_VERSION, token: token.into(), team_id: team.into(), light: false }).await;
         s
     }
 

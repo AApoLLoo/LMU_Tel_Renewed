@@ -4,7 +4,7 @@ import { renderApp, server, type, where, type Routes } from '../test/app'
 
 const live: GarageLive = {
   track: 'Le Mans', kind: 'race', driver: 'Max', class: 'LMGT3', class_position: 5, class_cars: 14,
-  remaining_s: 22320, in_pits: true, yellow: true, best_lap_s: 230.215, last_lap_s: null,
+  remaining_s: 22320, in_pits: true, yellow: true, best_lap_s: 230.215, last_lap_s: null, ahead: null, behind: null, finished: false,
 }
 const garage = (g: Partial<Garage>): Garage => ({ id: 'v', name: 'Vortex', here: true, no_direct: false, seen_ms: Date.now(), level: 'open', live: null, setup: false, setups: 0, visit: { token: 'visite', team_id: 'equipe' }, ...g })
 const mine = (m: Partial<MyGarage> = {}): MyGarage => ({ team_id: 'seul', name: 'Antoine', level: 'open', show_setup: false, offered: [], ...m })

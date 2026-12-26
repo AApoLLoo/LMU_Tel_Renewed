@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
-use protocol::{GarageLevel, SITE_PROTOCOL_VERSION, SiteEvent, SiteRejectReason, SiteRequest, TeamRole};
+use protocol::{FieldHistory, GarageLevel, SITE_PROTOCOL_VERSION, SiteEvent, SiteRejectReason, SiteRequest, Snapshot, TeamRole};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::MissedTickBehavior;
@@ -18,6 +18,8 @@ pub const FIELD_INTERVAL: Duration = Duration::from_millis(500);
 /// A visitor costs the team half as much.
 const VISIT_CAR_INTERVAL: Duration = Duration::from_millis(200);
 const VISIT_FIELD_INTERVAL: Duration = Duration::from_secs(1);
+/// A screen among others, which shows the car's fuel and tyres only.
+const LIGHT_CAR_INTERVAL: Duration = Duration::from_millis(500);
 
 pub async fn handler(ws: WebSocketUpgrade, State(s): State<AppState>, headers: HeaderMap) -> Response {
     let origin_ok = headers.get(header::ORIGIN).is_some_and(|o| o.as_bytes() == s.config.site_origin.as_bytes());
@@ -40,6 +42,15 @@ fn changed<T: Clone>(rx: &mut watch::Receiver<Option<T>>) -> Option<T> {
     if rx.has_changed().unwrap_or(false) { rx.borrow_and_update().clone() } else { None }
 }
 
+/// Without the laps and the history: in a long race they weigh more than all the rest.
+fn lighter(event: SiteEvent) -> Option<SiteEvent> {
+    match event {
+        SiteEvent::Snapshot(s) => Some(SiteEvent::Snapshot(Snapshot { laps: Vec::new(), field_history: FieldHistory::default(), ..s })),
+        SiteEvent::Lap(_) | SiteEvent::FieldLap(_) | SiteEvent::FieldStop(_) | SiteEvent::FieldHistory(_) | SiteEvent::RunStarted { .. } => None,
+        e => Some(e),
+    }
+}
+
 /// Sends what there is to show; `false` once the connection is lost.
 async fn show(socket: &mut WebSocket, event: Option<SiteEvent>) -> bool {
     match event {
@@ -54,7 +65,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
     if !origin_ok {
         return reject(socket, SiteRejectReason::BadOrigin, "Origine non autorisée", "bad_origin").await;
     }
-    let Some(SiteRequest::Hello { protocol_version, token, team_id }) = hello else {
+    let Some(SiteRequest::Hello { protocol_version, token, team_id, light }) = hello else {
         return close_with(&mut socket, "hello_expected").await;
     };
     let user = match auth::user_from_token(&s, &token).await {
@@ -103,11 +114,14 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
     car_rx.mark_unchanged();
     field_rx.mark_unchanged();
     let (car_every, field_every) = if visit.is_some() { (VISIT_CAR_INTERVAL, VISIT_FIELD_INTERVAL) } else { (CAR_INTERVAL, FIELD_INTERVAL) };
-    let (mut car_tick, mut field_tick) = (interval(car_every), interval(field_every));
+    let (mut car_tick, mut field_tick) = (interval(if light { LIGHT_CAR_INTERVAL } else { car_every }), interval(field_every));
     // What a visitor may see; everything for the team.
-    let visible = |e: SiteEvent| match &s.guest {
-        Some(g) => g.filter(level, e),
-        None => Some(e),
+    let visible = |e: SiteEvent| {
+        let shown = match &s.guest {
+            Some(g) => g.filter(level, e),
+            None => Some(e),
+        };
+        if light { shown.and_then(lighter) } else { shown }
     };
     let snapshot = visible(SiteEvent::Snapshot(snapshot)).expect("the snapshot always goes out");
     if send_json(&mut socket, &SiteEvent::Welcome { role }).await && send_json(&mut socket, &snapshot).await {

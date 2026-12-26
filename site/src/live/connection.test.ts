@@ -48,7 +48,7 @@ test('hello_sent_on_open', () => {
   expect(store.getState().status).toBe('connecting')
   expect(last().url).toBe('wss://server.test/ws/site')
   last().open()
-  expect(last().sent).toEqual([{ t: 'hello', protocol_version: 1, token: 'jwt', team_id: 'team-1' }])
+  expect(last().sent).toEqual([{ t: 'hello', protocol_version: 1, token: 'jwt', team_id: 'team-1', light: false }])
 })
 
 test('welcome_then_snapshot_goes_live', () => {

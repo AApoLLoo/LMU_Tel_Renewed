@@ -22,6 +22,8 @@ export function connectLive(opts: {
   url: string
   token: string
   teamId: string
+  /** One screen among others: no laps nor history. */
+  light?: boolean
   store: LiveStore
   onRejected: (reason: SiteRejectReason, message: string) => void
   makeSocket?: (url: string) => WebSocketLike
@@ -72,7 +74,7 @@ export function connectLive(opts: {
     socket = s
     s.onopen = () => {
       open = true
-      send({ t: 'hello', protocol_version: SITE_PROTOCOL_VERSION, token: opts.token, team_id: opts.teamId })
+      send({ t: 'hello', protocol_version: SITE_PROTOCOL_VERSION, token: opts.token, team_id: opts.teamId, light: opts.light ?? false })
     }
     s.onmessage = (m) => {
       if (socket !== s || typeof m.data !== 'string') return

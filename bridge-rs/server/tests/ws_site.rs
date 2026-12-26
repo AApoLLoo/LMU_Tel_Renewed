@@ -45,7 +45,7 @@ fn is_lap(n: u32) -> impl Fn(&SiteEvent) -> bool {
 async fn bad_origin_rejected() {
     let r = setup().await;
     let mut s = FakeSite::raw(&r.app, "http://evil.test").await;
-    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: r.lea.clone(), team_id: "nmfs".into() }).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: r.lea.clone(), team_id: "nmfs".into(), light: false }).await;
     assert!(matches!(s.recv().await, SiteEvent::Rejected { reason: SiteRejectReason::BadOrigin, .. }));
     s.expect_closed_with("bad_origin").await;
 }

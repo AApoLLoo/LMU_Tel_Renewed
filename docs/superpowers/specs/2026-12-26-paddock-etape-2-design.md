@@ -1,6 +1,6 @@
 # Le Paddock, étape 2 : le mur d'écrans, la régie automatique, les duels
 
-Rédigé le 2026-12-26. Statut : **à valider par Antoine**. Les points marqués **(choix de Claude)** n'ont pas été tranchés par lui.
+Rédigé le 2026-12-26. Statut : **validé le 2026-12-26**. Les points marqués **(choix de Claude)** n'ont pas été tranchés par Antoine. Plan : [2026-12-26-paddock-etape-2.md](../plans/2026-12-26-paddock-etape-2.md).
 
 Étape 2 sur 3. Prend la suite de [l'étape 1](2026-12-25-paddock-design.md) : les garages, les niveaux Fermé, Discret, Ouvert, et les visites en lecture seule.
 
@@ -76,7 +76,7 @@ Elle remplit les écrans qui ne sont pas épinglés avec les garages où il se p
 | Record personnel | meilleur tour battu | 6 |
 | Drapeau jaune | dans leur course | 7 |
 
-- Un évènement reste intéressant 20 s. Un écran garde son garage au moins 12 s, sauf pour une priorité 1 **(durées choisies par Claude, à régler en vrai)**.
+- Une bagarre reste intéressante tant qu'elle dure, un arrêt jusqu'à 10 s après la sortie (2 min au plus), les autres évènements 20 s. Un écran garde son garage au moins 12 s, sauf pour une priorité 1 **(durées choisies par Claude, à régler en vrai)**.
 - La raison s'affiche sur l'écran : « Bagarre avec Zoé à 0,6 s ».
 - Quand rien ne se passe, elle fait le tour des garages qui roulent, un toutes les 30 s.
 - Une donnée absente ne déclenche rien. À la première carte reçue d'un garage, rien n'est annoncé : on ne sait pas ce qui vient de changer.

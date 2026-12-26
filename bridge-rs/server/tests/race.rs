@@ -196,7 +196,7 @@ async fn screen(seat: &Seat, path: &str, token: &str) -> SiteEvent {
     let router = seat.router();
     let server = tokio::spawn(async move { axum::serve(l, router).await });
     let mut s = FakeSite::open(format!("ws://{at}{path}"), Some(ORIGIN)).await;
-    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: token.into(), team_id: "equipe".into() }).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: token.into(), team_id: "equipe".into(), light: false }).await;
     let first = s.recv().await;
     server.abort();
     first

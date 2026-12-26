@@ -17,6 +17,13 @@ pub enum GarageLevel {
     Open,
 }
 
+/// The car just ahead or behind in the class, on the track and on the same lap.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct GarageNear {
+    pub driver: String,
+    pub gap_s: f64,
+}
+
 /// The race under way in a garage, as the game's standings show it.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
 pub struct GarageLive {
@@ -33,6 +40,13 @@ pub struct GarageLive {
     pub yellow: bool,
     pub best_lap_s: Option<f64>,
     pub last_lap_s: Option<f64>,
+    #[serde(default)]
+    pub ahead: Option<GarageNear>,
+    #[serde(default)]
+    pub behind: Option<GarageNear>,
+    /// The car took the chequered flag.
+    #[serde(default)]
+    pub finished: bool,
 }
 
 /// What a garage says of itself to the whole Paddock.

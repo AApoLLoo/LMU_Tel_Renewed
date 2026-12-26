@@ -72,20 +72,28 @@ fn env() -> BridgeMessage {
 /// The driver's own page, open.
 async fn my_page(e: &Embedded) -> FakeSite {
     let mut me = FakeSite::open(format!("{}/ws/site", e.origin.replacen("http", "ws", 1)), Some(&e.origin)).await;
-    me.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: e.token.clone(), team_id: "seul".into() }).await;
+    me.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: e.token.clone(), team_id: "seul".into(), light: false }).await;
     me.wait_for(|m| matches!(m, SiteEvent::Snapshot(_))).await;
     me
 }
 
 /// A visitor at the door, not answered yet.
 async fn knock(at: &str, door: &Door) -> FakeSite {
+    knock_for(at, door, false).await
+}
+
+async fn knock_for(at: &str, door: &Door, light: bool) -> FakeSite {
     let mut s = FakeSite::open(format!("ws://{at}/ws/site"), Some(ORIGIN)).await;
-    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone() }).await;
+    s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone(), light }).await;
     s
 }
 
 async fn watch(at: &str, door: &Door) -> (FakeSite, Snapshot) {
-    let mut s = knock(at, door).await;
+    watch_for(at, door, false).await
+}
+
+async fn watch_for(at: &str, door: &Door, light: bool) -> (FakeSite, Snapshot) {
+    let mut s = knock_for(at, door, light).await;
     assert!(matches!(s.recv().await, SiteEvent::Welcome { role: TeamRole::Member }));
     let SiteEvent::Snapshot(snap) = s.recv().await else { panic!("expected the snapshot") };
     (s, snap)
@@ -368,6 +376,59 @@ async fn visitors_get_fewer_packets() {
     assert!((5..=11).contains(&cars), "{cars} cars in 2 s");
     assert!((1..=3).contains(&fields), "{fields} fields in 2 s");
     sending.abort();
+    e.stop().await;
+}
+
+/// The history of a long race weighs more than all the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_light_visit_has_no_history() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let mut me = my_page(&e).await;
+    let rival = |at: f64, laps: u32, in_pits: bool, pit_stops: u32| {
+        let rival = FieldVehicle { id: 9, vehicle: "Rival #9".into(), class: "GT3".into(), laps: Some(laps), in_pits, pit_stops, last_lap_s: Some(101.0), ..FieldVehicle::default() };
+        BridgeMessage::Field(Field { session: SessionInfo { elapsed_s: Some(at), ..SessionInfo::default() }, vehicles: vec![rival] })
+    };
+    b.send(lap(LAST)).await;
+    for f in [rival(100.0, 1, false, 0), rival(200.0, 2, false, 0), rival(210.0, 2, true, 1), rival(240.0, 2, false, 1), rival(300.0, 3, false, 1)] {
+        b.send(f).await;
+    }
+    b.send(BridgeMessage::Car(Car::default())).await;
+    me.wait_for(|m| matches!(m, SiteEvent::FieldLap(l) if l.lap == 3)).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let history = |s: &Snapshot| (s.laps.len(), s.field_history.laps.len(), s.field_history.stops.len());
+    assert_eq!(history(&watch(&at, &door).await.1), (1, 2, 1), "a full visit has it all");
+
+    let (mut s, snap) = watch_for(&at, &door, true).await;
+    assert_eq!(history(&snap), (0, 0, 0));
+    assert!(snap.field.is_some() && snap.car.is_some());
+    b.send(BridgeMessage::RunStarted(RunStarted { session_id: LAST.into(), ..RunStarted::default() })).await;
+    let sending = tokio::spawn(async move {
+        for n in 0..60_u32 {
+            b.send(BridgeMessage::Car(Car { rpm: Some(n.into()), ..Car::default() })).await;
+            b.send(rival(400.0 + f64::from(n), 4 + n / 10, false, 1)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    let (mut cars, mut fields) = (0, 0);
+    let end = tokio::time::Instant::now() + Duration::from_secs(2);
+    while let Some(left) = end.checked_duration_since(tokio::time::Instant::now()) {
+        match s.recv_within(left).await {
+            Some(SiteEvent::Car(_)) => cars += 1,
+            Some(SiteEvent::Field(_)) => fields += 1,
+            Some(e @ (SiteEvent::Lap(_) | SiteEvent::FieldLap(_) | SiteEvent::FieldStop(_) | SiteEvent::FieldHistory(_) | SiteEvent::RunStarted { .. })) => panic!("{e:?}"),
+            _ => {}
+        }
+    }
+    assert!((2..=5).contains(&cars), "{cars} cars in 2 s");
+    assert!(fields >= 1, "{fields} fields in 2 s");
+    sending.abort();
+
+    show(&e, "timing").await;
+    let (_, snap) = watch_for(&at, &door, true).await;
+    assert_eq!((history(&snap), snap.car), ((0, 0, 0), None), "light shows less, never more");
     e.stop().await;
 }
 
