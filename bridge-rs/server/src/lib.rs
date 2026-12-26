@@ -70,6 +70,7 @@ pub fn router(state: AppState) -> Router {
         .merge(http::teams::routes())
         .merge(http::laps::routes())
         .merge(http::training::routes())
+        .merge(http::data::routes())
         .merge(http::garage::routes())
         .merge(http::seals::routes())
         .route("/ws/bridge", get(ws::bridge::handler))

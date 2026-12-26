@@ -4,7 +4,7 @@ const W = 300
 const H = 80
 
 /** Lines on shared axes, with the lowest and highest value written at the left edge. */
-export function Lines({ series, unit }: { series: Series[]; unit: (v: number) => string }) {
+export function Lines({ series, unit, span = (from, to) => `tours ${from}–${to}` }: { series: Series[]; unit: (v: number) => string; span?: (from: number, to: number) => string }) {
   const drawn = series.filter((s) => s.points.length >= 2)
   if (!drawn.length) return <p className="py-6 text-center text-xs text-fg-3">Deux tours vus par cette page, et la courbe s’affiche</p>
   const all = drawn.flatMap((s) => s.points)
@@ -26,7 +26,7 @@ export function Lines({ series, unit }: { series: Series[]; unit: (v: number) =>
       </div>
       <div className="mt-1 flex flex-wrap gap-3 text-xs text-fg-3">
         {drawn.map((s) => <span key={s.label}><i className="mr-1 inline-block h-0.5 w-3 align-middle" style={{ backgroundColor: s.color }} />{s.label}</span>)}
-        <span className="ml-auto font-mono">tours {x0}–{x1}</span>
+        <span className="ml-auto font-mono">{span(x0, x1)}</span>
       </div>
     </div>
   )

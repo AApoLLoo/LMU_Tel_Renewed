@@ -32,8 +32,33 @@ export const plain = (key: string) => { const s = key.replace(/^[VW]M_/, '').rep
 export const WHEEL_KEY = /^WM_(.+)-W_(FL|FR|RL|RR)$/
 /** Chosen for each run whatever the setup: fuel, energy, stops and tyres. */
 const NOT_SETUP = /FUEL_LEVEL|FUEL_CAPACITY|VIRTUAL_ENERGY|PITSTOP|COMPOUND/
+export const isSetup = (s: { key: string }) => !NOT_SETUP.test(s.key)
+/** The same setting on the other side of the car, when it has one. */
+export const twin = (key: string) => (WHEEL_KEY.test(key) ? key.replace(/[LR]$/, (side) => (side === 'L' ? 'R' : 'L')) : null)
 
-function label(key: string): string {
+/** The settings of the whole car, in their groups. */
+export function byGroup<S extends { key: string }>(setup: S[]): { title: string; settings: { label: string; s: S }[] }[] {
+  const car = setup.filter((s) => !/^WM_.+-W_/.test(s.key))
+  const known = new Set(GROUPS.flatMap((g) => Object.keys(g.names)))
+  return [
+    ...GROUPS.map((g) => ({ title: g.title, settings: car.flatMap((s) => { const label = g.names[s.key.replace(/^VM_/, '')]; return label ? [{ label, s }] : [] }) })),
+    { title: 'Autres réglages', settings: car.filter((s) => !known.has(s.key.replace(/^VM_/, ''))).map((s) => ({ label: plain(s.key), s })) },
+  ].filter((g) => g.settings.length)
+}
+
+/** Those of the wheels: a row for each, with its four wheels. */
+export function wheelRows<S extends { key: string }>(setup: S[]): { name: string; wheels: Map<string, S> }[] {
+  const rows = new Map<string, Map<string, S>>()
+  for (const s of setup) {
+    const [, name, wheel] = WHEEL_KEY.exec(s.key) ?? []
+    if (name && wheel) rows.set(name, (rows.get(name) ?? new Map<string, S>()).set(wheel, s))
+  }
+  const order = Object.keys(WHEEL_NAMES)
+  const rank = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length)
+  return [...rows].map(([name, wheels]) => ({ name, wheels })).sort((a, b) => rank(a.name) - rank(b.name))
+}
+
+export function label(key: string): string {
   const [, name, wheel] = WHEEL_KEY.exec(key) ?? []
   if (name) return `${WHEEL_NAMES[name] ?? plain(name)}, ${WHEELS.find(([id]) => id === wheel)![1].toLowerCase()}`
   const known = key.replace(/^VM_/, '')
@@ -45,6 +70,6 @@ export function setupDiff(a: SetupValue[], b: SetupValue[]): { key: string; labe
   const after = new Map(b.map((s) => [s.key, s]))
   return a.flatMap((s) => {
     const other = after.get(s.key)
-    return !other || other.value === s.value || NOT_SETUP.test(s.key) ? [] : [{ key: s.key, label: label(s.key), a: s.text, b: other.text }]
+    return !other || other.value === s.value || !isSetup(s) ? [] : [{ key: s.key, label: label(s.key), a: s.text, b: other.text }]
   })
 }

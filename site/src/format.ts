@@ -64,6 +64,10 @@ export const celsius = (c: N) => unit(c, 0, '°C')
 export const kpa = (p: N) => unit(p, 0, 'kPa')
 export const seconds = (s: N, digits = 1) => unit(s, digits, 's')
 export const kmh = (v: N) => unit(v, 0, 'km/h')
+/** 21504000 → "21.5 Mo" */
+export const bytes = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e8 ? 1 : 0)} Mo` : `${Math.round(n / 1e3)} Ko`)
+/** "05/12/2026" */
+export const dateText = (ms: number) => new Date(ms).toLocaleDateString('fr-FR')
 
 /** "hier à 21:40" */
 export function momentText(ms: number, now: number): string {
@@ -91,4 +95,4 @@ export const CONFIDENCE = { high: 'haute', medium: 'moyenne', low: 'basse' } as 
 export const SESSION_KIND: Record<string, string> = { race: 'Course', practice: 'Essais', qualify: 'Qualifications', warmup: 'Warm-up' }
 /** A session in a list to choose from. */
 export const sessionName = (s: TraceSession, live: string | null) =>
-  s.id === live ? 'Séance en cours' : `${s.mine ? 'Moi · ' : ''}${SESSION_KIND[s.kind] ?? s.kind} · ${s.track} · ${new Date(s.started_at_ms).toLocaleDateString('fr-FR')}`
+  s.id === live ? 'Séance en cours' : `${s.mine ? 'Moi · ' : ''}${SESSION_KIND[s.kind] ?? s.kind} · ${s.track} · ${dateText(s.started_at_ms)}`

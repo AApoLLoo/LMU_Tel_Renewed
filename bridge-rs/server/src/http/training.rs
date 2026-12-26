@@ -22,7 +22,7 @@ const NAME_MAX: usize = 80;
 const NOTE_MAX: usize = 2000;
 const LAPS_MAX: u32 = 200;
 
-fn run_of(r: SqliteRow) -> Run {
+pub(super) fn run_of(r: SqliteRow) -> Run {
     Run {
         start: RunStarted {
             session_id: r.get("session_id"),

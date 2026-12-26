@@ -1,6 +1,6 @@
 // REST client for the team server (accounts, teams, recorded laps).
-import type { FriendStrategy, SavedStrategy } from '../dashboard/context'
-import type { Agenda, BestLap, GarageLevel, GaragePc, GhostList, LapUpload, Meeting, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
+import type { FriendStrategy, NewSetup, SavedStrategy } from '../dashboard/context'
+import type { Agenda, BestLap, DrivenRun, GameSetups, GarageLevel, GaragePc, GhostList, LapUpload, Meeting, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, Storage, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
 export function serverUrl(setting: string | undefined, pageOrigin: string): string {
@@ -46,10 +46,11 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = {}
     if (token) headers.authorization = `Bearer ${token}`
-    if (body !== undefined) headers['content-type'] = 'application/json'
+    const file = body instanceof Blob
+    if (body !== undefined && !file) headers['content-type'] = 'application/json'
     let res: Response
     try {
-      res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+      res = await fetch(`${base}${path}`, { method, headers, body: body === undefined || file ? body : JSON.stringify(body) })
     } catch {
       throw new ApiError('Serveur injoignable', 0)
     }
@@ -87,6 +88,11 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     addTest: (teamId: string, t: Pick<PracticeTest, 'goal' | 'name' | 'laps'>) => call<PracticeTest[]>('POST', `${team(teamId)}/tests`, t),
     setTest: (id: number, state: PracticeTest['state']) => call<PracticeTest[]>('PATCH', `/api/tests/${id}`, { state }),
     removeTest: (id: number) => call<PracticeTest[]>('DELETE', `/api/tests/${id}`),
+    /** Every run of the space, the latest first. */
+    runs: (teamId: string) => call<DrivenRun[]>('GET', `${team(teamId)}/runs`),
+    storage: (teamId: string) => call<Storage>('GET', `${team(teamId)}/storage`),
+    trimStorage: (teamId: string, before_ms: number) => call<Storage>('POST', `${team(teamId)}/storage/trim`, { before_ms }),
+    deleteSession: (sessionId: string) => call<{ ok: true }>('DELETE', session(sessionId)),
     /** Of the team's last race with one: its plan is always readable by the team. */
     seal: (teamId: string) => call<Seal | null>('GET', `${team(teamId)}/seal`),
     sealPlan: (teamId: string, session_id: string, lap: number, plan: SealedPlan) => call<{ ok: true }>('POST', `${team(teamId)}/seal`, { session_id, lap, plan }),
@@ -100,6 +106,11 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
       if (e instanceof ApiError && e.status === 404) return null
       throw e
     }),
+    /** The setups of the game on this PC, with their settings; null when it is not found. */
+    gameSetups: () => call<GameSetups | null>('GET', '/pc/setups'),
+    makeSetup: (s: NewSetup) => call<{ name: string }>('POST', '/pc/setups', s),
+    /** In the downloads of this PC, never in place of another. */
+    keepFile: (name: string, data: Blob) => call<{ name: string }>('PUT', `/pc/downloads/${encodeURIComponent(name)}`, data),
     /** Shown by Windows, outside the page. */
     notify: (title: string, text: string) => call<null>('POST', '/pc/notify', { title, text }),
     /** Answered by the app on this PC: every answer is the whole state. */

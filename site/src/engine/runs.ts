@@ -47,6 +47,11 @@ const MIN_GAP_S = 0.1
 const FUEL_GAP_L = 10
 const WET_GAP = 0.05
 
+/** Slower than this, a lap was held up by traffic or a yellow flag. */
+export const cleanLimit = (times: number[]) => (median(times) ?? 0) * SLOW_LAP_FACTOR
+/** Median distance to the median: how even these laps are. */
+export const spreadOf = (times: number[]) => { const m = median(times); return m === null ? null : median(times.map((t) => Math.abs(t - m))) }
+
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 const used = (x: number | null): x is number => x !== null && x > 0
 
@@ -55,7 +60,7 @@ function measure(session: string, firstLap: number, run: Run | null, laps: LapRe
   // A recorded run begins on its out lap, or on a standing start.
   const driven = run?.vehicle ? laps.filter((l) => l.lap !== firstLap) : laps
   const timed = driven.flatMap((l) => (l.lap_time !== null && l.lap_time > 0 && !l.invalidated && !l.pit_lap ? [{ age: l.lap, lapTime: l.lap_time }] : []))
-  const limit = (median(timed.map((l) => l.lapTime)) ?? 0) * SLOW_LAP_FACTOR
+  const limit = cleanLimit(timed.map((l) => l.lapTime))
   const clean = timed.filter((l) => l.lapTime <= limit)
   const times = clean.map((l) => l.lapTime)
   const medianS = median(times)
@@ -66,7 +71,7 @@ function measure(session: string, firstLap: number, run: Run | null, laps: LapRe
     lastLap: laps[laps.length - 1]?.lap ?? null,
     bestS: best?.lapTime ?? null,
     bestLap: best?.age ?? null,
-    spreadS: medianS === null ? null : median(times.map((t) => Math.abs(t - medianS))),
+    spreadS: spreadOf(times),
     fuelPerLap: mean(away.map((l) => l.fuel_used).filter(used)),
     vePerLap: vePercent(mean(away.map((l) => l.ve_used).filter(used))),
     wearPctPerLap: wear.length ? Math.max(...wear) * 100 : null,

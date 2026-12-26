@@ -32,9 +32,12 @@ pub fn export_all(dir: &std::path::Path) {
     SiteRequest::export_all_to(dir).expect("export SiteRequest");
     SiteEvent::export_all_to(dir).expect("export SiteEvent");
     Training::export_all_to(dir).expect("export Training");
+    DrivenRun::export_all_to(dir).expect("export DrivenRun");
+    Storage::export_all_to(dir).expect("export Storage");
     PracticeTest::export_all_to(dir).expect("export PracticeTest");
     PaddockState::export_all_to(dir).expect("export PaddockState");
     SetupFile::export_all_to(dir).expect("export SetupFile");
+    GameSetups::export_all_to(dir).expect("export GameSetups");
     Seal::export_all_to(dir).expect("export Seal");
     GhostList::export_all_to(dir).expect("export GhostList");
     Agenda::export_all_to(dir).expect("export Agenda");

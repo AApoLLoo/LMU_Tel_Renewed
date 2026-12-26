@@ -161,6 +161,9 @@ async fn guest_cannot_write() {
         ("DELETE", "/api/tests/1".into()),
         ("POST", "/api/teams/seul/track".into()),
         ("GET", "/api/teams/seul/track?name=Spa".into()),
+        ("GET", "/api/teams/seul/runs".into()),
+        ("GET", "/api/teams/seul/storage".into()),
+        ("POST", "/api/teams/seul/storage/trim".into()),
         ("POST", "/api/auth/register".into()),
         ("PATCH", "/api/teams/seul/members/pilote".into()),
     ] {

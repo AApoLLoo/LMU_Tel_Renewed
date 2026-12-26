@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
-import type { LapUpload, PracticeTest, Seal, SealedPlan, TeamRole, Training } from '../protocol'
+import type { DrivenRun, GameSetups, LapUpload, PracticeTest, Seal, SealedPlan, Storage, TeamRole, Training } from '../protocol'
 import type { TabId } from '../prefs'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
@@ -62,6 +62,24 @@ export interface SealSource {
   open: (sessionId: string) => Promise<unknown>
 }
 
+/** What the sessions weigh. Every answer is the whole of it. */
+export interface StorageSource {
+  read: () => Promise<Storage>
+  /** Of the sessions begun before, only the best lap keeps its trace. */
+  trim: (beforeMs: number) => Promise<Storage>
+  remove: (sessionId: string) => Promise<Storage>
+}
+
+/** A file of the game with some notches changed. */
+export interface NewSetup { base: string; track: string; name: string; notches: Record<string, number> }
+/** The setups of the game on this PC. */
+export interface GameSource {
+  /** Null when the game is not found. */
+  read: () => Promise<GameSetups | null>
+  /** Always a new file; answers its name. */
+  make: (s: NewSetup) => Promise<{ name: string }>
+}
+
 export interface LapRef { session: string; lap: number }
 /** Two laps to look at in Telemetry. */
 export interface LapPair { lap: LapRef; reference: LapRef }
@@ -83,8 +101,15 @@ export interface DashboardValue {
   loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
   training?: TrainingSource
+  /** Every run of the space; a visitor has none of it. */
+  driven?: () => Promise<DrivenRun[]>
+  /** Alone only: a team race is on several PCs. */
+  storage?: StorageSource
   /** In the app only: a browser elsewhere has no file of this PC. */
   saved?: SavedSource
+  game?: GameSource
+  /** In the app only: writes in the downloads of this PC and answers the file's name. */
+  keepFile?: (name: string, data: Blob) => Promise<string>
   /** In the app only, like the Paddock that reads them. */
   seals?: SealSource
   openTab?: (tab: TabId) => void

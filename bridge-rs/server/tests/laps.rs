@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use protocol::{LapSample, LapUpload};
+use protocol::{LapSample, LapUpload, Storage};
 use serde_json::json;
 use std::time::{Duration, SystemTime};
 
@@ -257,6 +257,36 @@ async fn track_outline_from_the_game_wins_over_laps() {
     assert_eq!(post(&bob, json!({"track": "Le Mans", "points": points})).await, 403);
     assert_eq!(post(&max, json!({"track": "", "points": points})).await, 422);
     assert_eq!(post(&max, json!({"track": "Le Mans", "points": []})).await, 422);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_sessions_give_room_back_but_for_their_best_lap() {
+    let (app, max, lea, _) = setup().await;
+    let (old, new) = ("nmfs_PRACTICE_1700000000", "nmfs_PRACTICE_1765400000");
+    // A lap that weighs, once compressed.
+    let heavy = |session: &str, lap: u32, time: f64, invalidated: bool| {
+        let samples = (0..4000).map(|i| LapSample { distance_m: f64::from(i), x: f64::from(i * lap as i32).sin() * 1e3, z: f64::from(i).cos() * 1e3, ..LapSample::default() }).collect();
+        serde_json::to_value(LapUpload { session_id: session.into(), lap, driver_name: "Max V".into(), lap_time: Some(time), invalidated, avg_speed_kmh: 201.0, samples }).unwrap()
+    };
+    for (session, lap, time, invalidated) in [(old, 1, 131.0, false), (old, 2, 130.0, false), (old, 3, 120.0, true), (new, 1, 131.0, false), (new, 2, 130.0, false)] {
+        assert_eq!(post_lap(&app, &max, heavy(session, lap, time, invalidated)).await, 201);
+    }
+    // Without a lap that counts.
+    assert_eq!(post_lap(&app, &max, heavy("nmfs_PRACTICE_1700000001", 1, 130.0, true)).await, 201);
+    let weigh = |v: serde_json::Value| -> Storage { serde_json::from_value(v).unwrap() };
+    let (s, v) = call(&app, "GET", "/api/teams/nmfs/storage", Some(&max), None).await;
+    let before = weigh(v);
+    assert_eq!((s, before.sessions.iter().map(|x| x.laps).collect::<Vec<_>>()), (200, vec![2, 1, 3]));
+    assert!(before.sessions.iter().all(|x| x.bytes > 10_000) && before.file_bytes > before.sessions.iter().map(|x| x.bytes).sum::<i64>());
+
+    let trim = async |token: &str| call(&app, "POST", "/api/teams/nmfs/storage/trim", Some(token), Some(json!({ "before_ms": 1_765_000_000_000i64 }))).await;
+    assert_eq!(trim(&lea).await.0, 403);
+    let after = weigh(trim(&max).await.1);
+    assert_eq!(after.sessions.iter().map(|x| x.laps).collect::<Vec<_>>(), [2, 0, 1]);
+    assert!(after.file_bytes < before.file_bytes, "{} then {}", before.file_bytes, after.file_bytes);
+    assert_eq!(call(&app, "GET", &format!("/api/sessions/{old}/laps/2"), Some(&max), None).await.0, 200);
+    let (_, laps) = call(&app, "GET", &format!("/api/sessions/{old}/laps"), Some(&max), None).await;
+    assert_eq!(laps.as_array().unwrap().iter().map(|l| (l["lap_time"].as_f64().unwrap(), l["has_samples"].as_bool().unwrap())).collect::<Vec<_>>(), [(131.0, false), (130.0, true), (120.0, false)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

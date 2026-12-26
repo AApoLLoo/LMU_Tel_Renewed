@@ -7,7 +7,7 @@ export function mockFetch(respond: (method: string, path: string, body: unknown)
   const calls: Call[] = []
   const fn = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET'
-    const body = init.body ? JSON.parse(String(init.body)) : undefined
+    const body = init.body instanceof Blob ? init.body : init.body ? JSON.parse(String(init.body)) : undefined
     const headers = new Headers(init.headers)
     calls.push({ method, url, auth: headers.get('authorization'), body })
     const [status, json] = respond(method, new URL(url).pathname, body)

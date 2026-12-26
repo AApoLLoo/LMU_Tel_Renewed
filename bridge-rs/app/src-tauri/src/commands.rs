@@ -5,6 +5,7 @@ use crate::api::{ApiError, Lineup, ServerApi};
 use crate::auth_store::TokenStore;
 use crate::backup::{self, Backup};
 use crate::config::{Config, DEFAULT_SITE_URL, Mode};
+use crate::downloads::{self, Downloads};
 use crate::engine::{Engine, EngineParams, ServerStatus, SourceFactory, UiState};
 use crate::log::{Level, LogLine, LogSink};
 use crate::notify::{self, Notifier};
@@ -12,6 +13,7 @@ use crate::shell::{Space, apply_layout, open_site, site_start};
 use crate::paddock::{House, Paddock};
 use crate::peer::{Invite, Kind, clean_name};
 use crate::report;
+use crate::setups;
 use crate::solo;
 use crate::strategies;
 use crate::team::{self, Race, RaceConfig, Reading, Role, TeamLink};
@@ -125,6 +127,7 @@ pub struct Core {
     /// Not held by the lock of `Core`: entering it takes seconds.
     pub paddock: Arc<Paddock>,
     pub notifier: Arc<Notifier>,
+    pub downloads: Arc<Downloads>,
     pub log: LogSink,
     /// False in tests: no PC is looked for on the Internet.
     pub rendezvous: bool,
@@ -153,7 +156,7 @@ impl Core {
         paddock.relay.store(config.relay, Ordering::Relaxed);
         let notifier = paddock.notifier.clone();
         notifier.on.store(config.notify, Ordering::Relaxed);
-        let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), paddock, notifier, log: LogSink::discard(), rendezvous: true };
+        let core = Core { dir, tokens, team_keys, config, here: None, here_error: "Démarrage en cours".into(), paddock, notifier, downloads: Arc::default(), log: LogSink::discard(), rendezvous: true };
         (core, err.or(moved.err()))
     }
 
@@ -180,7 +183,7 @@ impl Core {
 
     /// What the app itself answers at this PC's address, whatever the space.
     fn extra(&self) -> Router {
-        strategies::router(&self.dir).merge(notify::router(self.notifier.clone())).merge(self.paddock.router())
+        strategies::router(&self.dir).merge(notify::router(self.notifier.clone())).merge(setups::router(self.paddock.game.clone())).merge(downloads::router(self.downloads.clone())).merge(self.paddock.router())
     }
 
     async fn enter(&mut self, here: Here) {
@@ -1008,9 +1011,7 @@ pub async fn write_report(app: AppHandle, state: State<'_, AppState>) -> Result<
     let name = format!("NMFS rapport {}.txt", backup::date_name());
     let file = dir.join(&name);
     std::fs::write(&file, text).map_err(|e| format!("Rapport non enregistré : {e}"))?;
-    use std::os::windows::process::CommandExt;
-    // Its own way of quoting: the path goes in as it is.
-    let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+    downloads::show(&file);
     Ok(name)
 }
 

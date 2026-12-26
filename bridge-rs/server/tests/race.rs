@@ -85,6 +85,17 @@ async fn each_pc_has_its_account() {
     host.close().await;
 }
 
+/// The same data is on several PCs: nobody clears it for the others.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_race_gives_no_room_back() {
+    let dir = temp_dir();
+    let host = hosting(dir.path()).await;
+    let leader = host.pass().await.unwrap().token;
+    assert_eq!(get(host.router(), &leader, "/api/teams/equipe/storage").await.0, 403);
+    assert_eq!(ask(host.router(), "POST", &leader, "/api/teams/equipe/storage/trim", json!({ "before_ms": 1 })).await.0, 403);
+    host.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn who_may_enter_and_how() {
     let dir = temp_dir();
@@ -222,6 +233,9 @@ async fn a_visit_opens_nothing_of_the_team() {
         ("GET", "/api/sessions/s/laps/1"),
         ("GET", "/api/sessions/s/track"),
         ("GET", "/api/teams/equipe/track?name=Spa"),
+        ("GET", "/api/teams/equipe/runs"),
+        ("GET", "/api/teams/equipe/storage"),
+        ("POST", "/api/teams/equipe/storage/trim"),
         ("GET", "/api/sessions/s/training"),
         ("POST", "/api/teams"),
         ("POST", "/api/teams/equipe/join"),

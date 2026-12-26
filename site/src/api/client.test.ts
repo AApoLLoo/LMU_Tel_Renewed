@@ -63,3 +63,11 @@ test('bodies_match_server', async () => {
     ['DELETE', '/api/teams/nmfs', undefined],
   ])
 })
+
+test('a_file_goes_as_it_is', async () => {
+  const calls = mockFetch(() => [200, { name: 'Spa 2.csv' }])
+  const data = new Blob(['a;b'])
+  expect(await api({ base, token: 'jwt' }).keepFile('Spa 24 h.csv', data)).toEqual({ name: 'Spa 2.csv' })
+  expect(calls[0]).toMatchObject({ method: 'PUT', url: `${base}/pc/downloads/Spa%2024%20h.csv` })
+  expect(calls[0]!.body).toBe(data)
+})

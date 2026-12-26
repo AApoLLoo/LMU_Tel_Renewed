@@ -119,12 +119,11 @@ function brakeOnset(brake: number[], after: number, apex: number): number | null
 }
 
 /**
- * Corners found on the reference: each dip in speed of CORNER_DROP_KMH or more. Corners split the lap at the end of
- * the straights between them, so their losses add up to the whole gap.
+ * Corners of a lap, from its speed every `stepM`: each dip of CORNER_DROP_KMH or more. They split the lap at the end of
+ * the straights between them: corner k goes from bounds[k] to bounds[k + 1].
  */
-export function cornerLosses(a: Aligned): Corner[] {
-  const v = a.ref.speed
-  const span = Math.round(CORNER_SPAN_M / (a.d[1]! - a.d[0]!))
+export function cutCorners(v: number[], stepM: number): { apexes: number[]; bounds: number[] } {
+  const span = Math.round(CORNER_SPAN_M / stepM)
   const apexes: number[] = []
   let peak = v[0]!
   for (let i = 1; i < v.length - 1; i++) {
@@ -143,6 +142,12 @@ export function cornerLosses(a: Aligned): Corner[] {
     bounds.push(best)
   }
   bounds.push(v.length - 1)
+  return { apexes, bounds }
+}
+
+/** What each corner of the reference costs: they cut the whole lap, so their losses add up to the whole gap. */
+export function cornerLosses(a: Aligned): Corner[] {
+  const { apexes, bounds } = cutCorners(a.ref.speed, a.d[1]! - a.d[0]!)
   return apexes.map((apex, k) => {
     const from = bounds[k]!
     const to = bounds[k + 1]!

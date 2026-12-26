@@ -6,6 +6,7 @@ pub mod backup;
 pub mod commands;
 pub mod config;
 pub mod convert;
+pub mod downloads;
 pub mod engine;
 pub mod lap_queue;
 pub mod link;
@@ -153,6 +154,10 @@ pub fn run() {
                 let mut core = state.core.lock().await;
                 let front = handle.clone();
                 let _ = core.notifier.show.set(notify::toasts(move || show_main(&front)));
+                let _ = core.downloads.show.set(Box::new(downloads::show));
+                if let Ok(dir) = app.path().download_dir() {
+                    let _ = core.downloads.dir.set(dir);
+                }
                 core.log = commands::app_log(&handle);
                 core.open_space(&commands::site_dir(&handle)).await;
             });

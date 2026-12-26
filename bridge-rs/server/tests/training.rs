@@ -112,6 +112,28 @@ async fn training_returns_laps_and_runs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn all_the_runs_of_a_space_with_the_laps_that_count() {
+    let (app, max, lea, bob) = setup().await;
+    let mut b = drive(&app, &max).await;
+    b.send(BridgeMessage::RunStarted(run(0, 86.0))).await;
+    b.send(BridgeMessage::LapCompleted(lap(1))).await;
+    b.send(BridgeMessage::LapCompleted(LapCompleted { invalidated: true, ..lap(2) })).await;
+    b.send(BridgeMessage::LapCompleted(LapCompleted { pit_lap: true, ..lap(3) })).await;
+    b.send(BridgeMessage::RunStarted(run(4, 40.0))).await;
+    b.send(BridgeMessage::LapCompleted(lap(4))).await;
+    b.send(BridgeMessage::LapCompleted(LapCompleted { lap_time: Some(137.9), ..lap(5) })).await;
+    b.send(BridgeMessage::LapCompleted(LapCompleted { lap_time: None, ..lap(6) })).await;
+    b.send(BridgeMessage::RunStarted(run(7, 20.0))).await;
+    training(&app, &lea, 3, 6).await;
+    let (s, v) = call(&app, "GET", "/api/teams/nmfs/runs", Some(&lea), None).await;
+    assert_eq!(s, 200);
+    let runs: Vec<DrivenRun> = serde_json::from_value(v).unwrap();
+    assert_eq!(runs.iter().map(|r| (r.run.start.first_lap, r.driver.as_str(), r.laps_s.clone())).collect::<Vec<_>>(), [(7, "", vec![]), (4, "max", vec![137.9]), (0, "max", vec![138.4])]);
+    assert_eq!((runs[1].track.as_str(), runs[1].kind, runs[1].at_ms, &runs[1].run.start), ("Spa", SessionKind::Practice, 1_765_400_000_000, &run(4, 40.0)));
+    assert_eq!(call(&app, "GET", "/api/teams/nmfs/runs", Some(&bob), None).await.0, 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn run_is_stored_once_after_reconnect() {
     let (app, max, ..) = setup().await;
     let mut b = drive(&app, &max).await;

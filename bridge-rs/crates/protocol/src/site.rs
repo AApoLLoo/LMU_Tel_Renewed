@@ -210,6 +210,44 @@ pub struct Training {
     pub runs: Vec<Run>,
 }
 
+/// A run among all those of a space: `GET /api/teams/{id}/runs`.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct DrivenRun {
+    #[serde(flatten)]
+    pub run: Run,
+    pub track: String,
+    pub kind: SessionKind,
+    /// When its session began.
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    /// Empty without a lap that counts.
+    pub driver: String,
+    /// Its valid laps away from the pits, the first one left aside.
+    pub laps_s: Vec<f64>,
+}
+
+/// `GET /api/teams/{id}/storage`
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Storage {
+    #[ts(type = "number")]
+    pub file_bytes: i64,
+    /// The latest first.
+    pub sessions: Vec<StoredSession>,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct StoredSession {
+    pub id: String,
+    pub kind: SessionKind,
+    pub track: String,
+    #[ts(type = "number")]
+    pub started_at_ms: i64,
+    /// Those with their traces.
+    pub laps: u32,
+    #[ts(type = "number")]
+    pub bytes: i64,
+}
+
 /// A lap completed by any car of the session, seen in the field the active bridge sends.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct FieldLap {

@@ -1,98 +1,26 @@
-// The car's setup as the garage has it: each setting with its range, then the tyres and the usage the game expects.
+// Setup: the car in the garage, every setup driven, and new ones made from the game's files.
+import { useState } from 'react'
 import { useDashboard } from '../dashboard/context'
-import { GROUPS, plain, WHEEL_KEY, WHEEL_NAMES, WHEELS } from '../engine/setup'
-import { tyreWear, wearFromLaps } from '../engine/tyreWear'
-import { celsius, liters, percent, WAITING } from '../format'
-import { useSampled } from '../live/useLive'
-import type { Env, SetupValue } from '../protocol'
-import { Card } from '../ui/Card'
-import { Stat } from '../ui/Stat'
-
-const order = Object.keys(WHEEL_NAMES)
-const rank = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length)
-
-/** The game's text, and where the setting stands between its two ends. */
-function Value({ s }: { s: SetupValue }) {
-  return (
-    <>
-      <span className="block font-mono text-fg-1">{s.text}</span>
-      <span aria-hidden className="my-1 block h-1 rounded-full bg-ink-raised"><span className="block h-1 rounded-full bg-us" style={{ width: `${((s.value - s.min) / (s.max - s.min)) * 100}%` }} /></span>
-      <span className="block text-xs text-fg-3">cran {s.value}, de {s.min} à {s.max}</span>
-    </>
-  )
-}
-
-function CarSettings({ title, settings }: { title: string; settings: { label: string; s: SetupValue }[] }) {
-  return (
-    <Card title={title}>
-      <ul className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-        {settings.map(({ label, s }) => <li key={s.key}><span className="block text-xs text-fg-2">{label}</span><Value s={s} /></li>)}
-      </ul>
-    </Card>
-  )
-}
-
-function WheelSettings({ setup }: { setup: SetupValue[] }) {
-  const rows = new Map<string, Map<string, SetupValue>>()
-  for (const s of setup) {
-    const [, name, wheel] = WHEEL_KEY.exec(s.key) ?? []
-    if (name && wheel) rows.set(name, (rows.get(name) ?? new Map<string, SetupValue>()).set(wheel, s))
-  }
-  if (!rows.size) return null
-  return (
-    <Card title="Roues et suspension" className="lg:col-span-2">
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead className="border-b border-line text-xs text-fg-2">
-            <tr><th className="py-1 pr-4 text-left">Réglage</th>{WHEELS.map(([id, name]) => <th key={id} className="px-3 py-1 text-left">{name}</th>)}</tr>
-          </thead>
-          <tbody>
-            {[...rows].sort(([a], [b]) => rank(a) - rank(b)).map(([name, wheels]) => (
-              <tr key={name} className="border-b border-line align-top">
-                <th scope="row" className="py-2 pr-4 text-left font-medium text-fg-2">{WHEEL_NAMES[name] ?? plain(name)}</th>
-                {WHEELS.map(([id]) => { const s = wheels.get(id); return <td key={id} className="min-w-32 px-3 py-2">{s ? <Value s={s} /> : WAITING}</td> })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  )
-}
-
-function Tyres({ env, wear }: { env: Env; wear: number | null }) {
-  const stock = env.tyres_new === null ? WAITING : env.tyres_available === null ? String(env.tyres_new) : `${env.tyres_new} sur ${env.tyres_available}`
-  return (
-    <Card title="Pneus et consommation" data-testid="tyres" className="lg:col-span-2">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-        <Stat label="Pneus neufs" value={stock} />
-        <Stat label="Carburant prévu par tour" value={liters(env.expected_fuel_per_lap, 2)} />
-        <Stat label="Énergie prévue par tour" value={percent(env.expected_ve_per_lap, 1)} />
-        <Stat label="Usure mesurée par tour" value={wear === null ? WAITING : percent(wear * 100, 1)} />
-        {(env.compounds ?? []).map((c) => <Stat key={c.name} label={`${c.name} : température idéale`} value={celsius(c.optimal_c)} />)}
-      </div>
-      <p className="mt-3 text-xs text-fg-3">L'usure vient de tes tours sur le train monté, au pneu qui s'use le plus : le jeu donne la même valeur fixe pour toutes les gommes.</p>
-    </Card>
-  )
-}
+import type { KnownSetup } from '../engine/library'
+import { Chips } from '../ui/Chips'
+import { Car } from './setup/Car'
+import { Library } from './setup/Library'
+import { Maker } from './setup/Maker'
 
 export default function SetupView() {
-  const { env, laps } = useSampled(useDashboard().store)
-  if (!env) return <Card title="Setup"><p className="text-sm text-fg-2">Les réglages arrivent dès que tu entres au garage : entre au garage dans le jeu.</p></Card>
-  const setup = env.setup ?? [] // a server older than the setup
-  const car = setup.filter((s) => !/^WM_.+-W_/.test(s.key))
-  const known = new Set(GROUPS.flatMap((g) => Object.keys(g.names)))
-  const groups = [
-    ...GROUPS.map((g) => ({ title: g.title, settings: car.flatMap((s) => { const label = g.names[s.key.replace(/^VM_/, '')]; return label ? [{ label, s }] : [] }) })),
-    { title: 'Autres réglages', settings: car.filter((s) => !known.has(s.key.replace(/^VM_/, ''))).map((s) => ({ label: plain(s.key), s })) },
-  ].filter((g) => g.settings.length)
-  const perLap = tyreWear(wearFromLaps(laps))?.perLap.filter((w): w is number => w !== null) ?? []
+  const { driven, game } = useDashboard()
+  const [part, setPart] = useState('car')
+  const [from, setFrom] = useState<KnownSetup | null>(null)
+  const make = (s: KnownSetup) => { setFrom(s); setPart('make') }
+  const parts = [
+    { id: 'car', label: 'Ma voiture', view: <Car /> },
+    ...(driven ? [{ id: 'library', label: 'Mes setups', view: <Library driven={driven} game={game} onMake={game && make} /> }] : []),
+    ...(driven && game ? [{ id: 'make', label: 'Créer un setup', view: <Maker key={from?.id} driven={driven} game={game} from={from} /> }] : []),
+  ]
   return (
-    <div className="enter grid items-start gap-4 lg:grid-cols-2">
-      <Tyres env={env} wear={perLap.length ? Math.max(...perLap) : null} />
-      {!setup.length && <Card title="Réglages" className="lg:col-span-2"><p className="text-sm text-fg-2">Le jeu n'a pas encore donné les réglages : entre au garage.</p></Card>}
-      {groups.map((g) => <CarSettings key={g.title} {...g} />)}
-      <WheelSettings setup={setup} />
+    <div className="flex flex-col gap-4">
+      <Chips label="Parties du setup" items={parts} value={part} onChange={(p) => { setFrom(null); setPart(p) }} />
+      {parts.find((p) => p.id === part)?.view}
     </div>
   )
 }

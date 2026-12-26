@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { base, renderApp, server, type, where, type Routes } from '../test/app'
 
 beforeEach(() => localStorage.clear())
@@ -219,3 +219,37 @@ test('training_tab_talks_to_the_server', async () => {
   fireEvent.click(screen.getByRole('button', { name: "Supprimer l'essai Rythme" }))
   await waitFor(() => expect(sent('DELETE')).toEqual([['/api/tests/7', undefined]]))
 })
+
+test('each_place_offers_what_it_can_do', async () => {
+  localStorage.setItem('nmfs.token', 'jwt')
+  const parts = async (solo: string | null) => {
+    if (solo) localStorage.setItem('nmfs.solo', solo)
+    else localStorage.removeItem('nmfs.solo')
+    const calls = server({
+      'GET /api/my-lineups': [200, [{ id: 'nmfs', myRole: 'leader' }]], 'GET /api/teams/nmfs/members': [200, [{ username: 'max', role: 'leader' }]],
+      'GET /api/teams/nmfs/storage': [200, { file_bytes: 1_500_000, sessions: [{ id: 'old', kind: 'race', track: 'Spa', started_at_ms: 0, laps: 3, bytes: 90_000 }] }],
+      'DELETE /api/sessions/old': [200, { ok: true }], 'POST /api/teams/nmfs/storage/trim': [200, { file_bytes: 100_000, sessions: [] }],
+    })
+    renderApp('/equipe/nmfs')
+    const names = async (tab: string, group: string) => {
+      fireEvent.click(await screen.findByRole('tab', { name: tab }))
+      return within(await screen.findByRole('group', { name: group })).getAllByRole('button').map((b) => b.textContent)
+    }
+    return { calls, setup: await names('Setup', 'Parties du setup'), training: await names('Entraînement', "Parties de l'entraînement") }
+  }
+  const alone = await parts('1')
+  expect([alone.setup, alone.training]).toEqual([['Ma voiture', 'Mes setups', 'Créer un setup'], ['Séries', 'Tour idéal', 'Progrès', 'Mes données']])
+  // A session erased, the file is packed again.
+  fireEvent.click(screen.getByRole('button', { name: 'Mes données' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Effacer Course, Spa/ }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Effacer' }))
+  expect(await screen.findByText('Aucune séance enregistrée.')).toBeTruthy()
+  expect(alone.calls.filter((c) => c.method !== 'GET').map((c) => [c.method, new URL(c.url).pathname, c.body])).toEqual([['DELETE', '/api/sessions/old', undefined], ['POST', '/api/teams/nmfs/storage/trim', { before_ms: 0 }]])
+  cleanup()
+  // In a team race, the data is on several PCs; in a browser, the game is elsewhere.
+  const team = await parts('equipe')
+  expect([team.setup, team.training]).toEqual([['Ma voiture', 'Mes setups', 'Créer un setup'], ['Séries', 'Tour idéal', 'Progrès']])
+  cleanup()
+  const browser = await parts(null)
+  expect([browser.setup, browser.training]).toEqual([['Ma voiture', 'Mes setups'], ['Séries', 'Tour idéal', 'Progrès']])
+}, 20_000)

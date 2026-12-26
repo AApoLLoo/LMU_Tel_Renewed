@@ -133,6 +133,18 @@ impl Store {
         &self.db
     }
 
+    pub fn is_replicated(&self) -> bool {
+        self.replica.is_some()
+    }
+
+    /// Gives the disk back the room of what was deleted.
+    pub async fn compact(&self) -> sqlx::Result<()> {
+        let _held = self.writing.lock().await;
+        sqlx::query("VACUUM").execute(&self.db).await?;
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&self.db).await?;
+        Ok(())
+    }
+
     pub async fn write(&self, batch: Vec<Stmt>) -> Result<Vec<u64>, StoreError> {
         self.lock().await.write(batch).await
     }

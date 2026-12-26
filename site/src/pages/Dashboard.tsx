@@ -4,12 +4,12 @@ import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
 import { Chat } from '../dashboard/Chat'
 import { DashboardShell } from '../dashboard/DashboardShell'
-import type { DashboardValue, SavedSource, SealSource, TrainingSource } from '../dashboard/context'
+import type { DashboardValue, GameSource, SavedSource, SealSource, StorageSource, TrainingSource } from '../dashboard/context'
 import { traceSource } from '../dashboard/sources'
 import type { WebSocketLike } from '../live/connection'
 import { useLiveStore } from '../live/useLiveStore'
 import { PitWall } from '../paddock/Engineer'
-import { isSolo } from '../solo'
+import { isAlone, isSolo } from '../solo'
 import type { RacePlan } from '../strategy/plan'
 import { loadSessionTrack } from '../views/map/track'
 import { useTeam } from './useTeam'
@@ -48,13 +48,21 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
     () => (isSolo() ? { load: () => client.seal(id), seal: (session, lap, plan) => client.sealPlan(id, session, lap, plan), open: (session) => client.openSeal(id, session) } : undefined),
     [client, id],
   )
+  const driven = useCallback(() => client.runs(id), [client, id])
+  const storage = useMemo<StorageSource | undefined>(() => (isAlone() ? {
+    read: () => client.storage(id), trim: (before) => client.trimStorage(id, before),
+    // The room of a session comes back once the file is packed again.
+    remove: (session) => client.deleteSession(session).then(() => client.trimStorage(id, 0)),
+  } : undefined), [client, id])
+  const game = useMemo<GameSource | undefined>(() => (isSolo() ? { read: client.gameSetups, make: client.makeSetup } : undefined), [client])
+  const keepFile = useMemo<DashboardValue['keepFile']>(() => (isSolo() ? (name, data) => client.keepFile(name, data).then((f) => f.name) : undefined), [client])
   // Nothing waits for it, and a notification that does not come must not stop the page.
   const notify = useMemo<DashboardValue['notify']>(() => (isSolo() ? (title, text) => void client.notify(title, text).catch(() => {}) : undefined), [client])
   const role = lineup?.myRole ?? null
   const me = user?.username
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), me, notify, editStrategy, sendChat, loadTrack, traces, training, saved, seals }),
-    [store, id, role, members, me, notify, editStrategy, sendChat, loadTrack, traces, training, saved, seals],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), me, notify, editStrategy, sendChat, loadTrack, traces, training, driven, storage, saved, game, keepFile, seals }),
+    [store, id, role, members, me, notify, editStrategy, sendChat, loadTrack, traces, training, driven, storage, saved, game, keepFile, seals],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 

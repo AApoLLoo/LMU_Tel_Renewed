@@ -119,6 +119,33 @@ pub struct SetupFile {
     pub name: String,
 }
 
+/// `GET /pc/setups`: what is needed to make a setup from another.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct GameSetups {
+    /// The game's folders, one per circuit.
+    pub tracks: Vec<String>,
+    pub files: Vec<GameSetup>,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct GameSetup {
+    #[serde(flatten)]
+    pub file: SetupFile,
+    /// The car and its class, as the game writes them.
+    pub car: String,
+    /// Those the garage has too, by its own names.
+    pub notches: Vec<Notch>,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Notch {
+    /// `VM_REAR_WING`, `WM_CAMBER-W_FL`…
+    pub key: String,
+    pub value: i32,
+    /// What the game wrote for it.
+    pub text: String,
+}
+
 /// Another garage of the Paddock.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct Garage {

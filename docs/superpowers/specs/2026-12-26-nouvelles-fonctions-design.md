@@ -113,8 +113,10 @@ différences.
 **Créer un setup.** Vérifié sur un vrai fichier : les crans du `.svm` sont ceux que le jeu montre (56 réglages sur
 56 identiques entre un fichier chargé et la sortie qui a suivi). On part d'un fichier du jeu, on change des crans, on enregistre un
 **nouveau** fichier dans le dossier du circuit choisi : jamais un fichier remplacé. Les bornes de chaque réglage
-viennent d'une sortie avec une voiture de la même classe dont tous les réglages du fichier respectent les bornes ;
-sans elle, on ne modifie rien et on le dit. Depuis « Mes setups », « En faire un fichier » reprend les réglages
+viennent d'une sortie avec la même voiture ; sans elle, on ne modifie rien et on le dit. Le jeu ne nomme jamais le
+modèle d'une voiture : une sortie est celle de la voiture du fichier quand au moins 10 réglages y sont au même cran,
+qu'au moins 70 % d'entre eux y ont le même texte, et que tous les crans du fichier tiennent dans ses bornes. Vérifié
+sur de vraies sorties : 78 à 83 % pour la bonne voiture, 37 % au plus pour les trois autres. Depuis « Mes setups », « En faire un fichier » reprend les réglages
 d'une sortie dans un fichier de la même voiture. Le texte d'un cran jamais vu n'est pas inventé : « cran 12 ».
 Les octets non modifiés du fichier restent tels quels.
 
@@ -128,6 +130,46 @@ télémétrie des séances plus vieilles que 1, 3 ou 6 mois disparaît, sauf cel
 séance ; temps, relais et réglages restent. Puis le fichier est resserré. Une confirmation dit ce qui part.
 En mode Seul seulement : une course en équipe a la même base sur plusieurs PC.
 
-**Exporter un tour.** Dans Télémétrie : CSV (une ligne par point enregistré, toutes les courbes) ou MoTeC (`.ld`,
+**Exporter un tour.** Dans Télémétrie : CSV (une ligne par point enregistré, toutes les courbes ; points-virgules et
+virgules décimales, pour l'Excel français) ou MoTeC (`.ld`,
 50 Hz, courbes de l'appli). Dans l'appli, le fichier va dans Téléchargements et s'y montre ; dans un navigateur, il se
 télécharge. MoTeC n'est pas installé ici : le format suit celui d'un lecteur public, relu par un test.
+
+## Lot 5 : Après la course
+
+**Où.** L'onglet Résumé gagne deux parties, fermées aux visiteurs : « La séance » (l'existant), « Revoir » (une course
+gardée) et « Saison ».
+
+**Ce que le serveur garde en plus** (migration 0009). Il ne gardait ni l'heure des passages, ni le résultat.
+- L'heure de fin de chaque tour de chaque voiture, sur l'horloge de la séance : `field_laps.end_s`. Elle vient de
+  l'heure de début de tour donnée par le jeu (`mLapStartET`), exacte ; à défaut, de l'heure où le tour a été vu.
+  Additionner les temps au tour ne suffit pas : dans une vraie course, 10 à 20 % des tours sont annulés, donc sans temps.
+- Les neutralisations : `cautions` (début, fin).
+- Le résultat de notre voiture, à son arrivée, à son abandon ou à la fin de la séance : `results` (statut du jeu, place,
+  place dans la classe, nombre de voitures, tours, voiture, et la stratégie telle qu'elle était). Récrit si la place
+  change ensuite.
+
+**Lire.** `GET /api/sessions/{id}/race` : la séance, nos tours, les tours et arrêts de toutes les voitures, les
+neutralisations, le résultat, le plan scellé s'il y en a un. `GET /api/teams/{id}/season` : chaque séance avec ses
+tours, son temps roulé par pilote, son meilleur tour et son résultat. Les deux fermés aux visiteurs.
+
+**Revoir.** Un choix de course, puis le mur : le circuit avec toutes les voitures, le classement, la course en un trait,
+les moments clés. En bas : lecture, vitesse (×1, ×10, ×60, ×300), curseur sur toute la course ; Espace met en pause.
+Les places et les écarts sont exacts à chaque passage sur la ligne ; entre deux passages, la voiture avance à vitesse
+constante, arrêts au stand retirés, et c'est écrit. Un tour sans heure entre deux tours datés se place entre eux.
+Une course gardée avant cette version n'a pas d'heures : on le dit, on ne l'invente pas.
+
+**Où la course s'est jouée.** Pour les voitures de la classe arrivées une ou deux places devant ou derrière nous : le
+dernier tour où l'ordre entre nous a changé, et pourquoi : pendant notre arrêt, pendant le leur, ou en piste. Un clic y
+va, 20 s avant. Avec, comme dans le résumé : nos arrêts, le meilleur tour, les neutralisations. Le trait : l'écart avec
+chacune de ces voitures, tour après tour.
+
+**L'image.** 1200 × 675, dessinée dans la page : circuit, date, classe, place, tours, arrêts, meilleur tour et son
+pilote, puis deux lignes de relais, « Prévu » et « Fait », une couleur par pilote. Prévu : le plan scellé, sinon le plan
+gardé au début de chaque relais ; sans plan, une seule ligne. « Copier l'image » (à coller dans Discord) ou
+« Enregistrer ». Rien ne part tout seul.
+
+**Saison.** Par année : heures roulées (par pilote s'il y en a plusieurs), courses finies sur courses commencées,
+podiums de classe, victoires. La liste des courses, avec « Revoir » et « Image ». Dans l'appli, avec un Paddock : les
+points entre amis, un point par ami battu à chaque défi. Une course d'avant cette version compte dans les heures ;
+son résultat n'est pas connu, et c'est écrit.

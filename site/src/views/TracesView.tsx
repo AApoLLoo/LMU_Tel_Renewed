@@ -8,6 +8,7 @@ import { useSampled } from '../live/useLive'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Explorer } from './traces/Explorer'
+import { Export } from './traces/Export'
 
 interface Pick { session: string; lap: number | null }
 interface Loaded extends Trace { driver: string }
@@ -179,7 +180,8 @@ export default function TracesView() {
         <Card><p className="text-fg-2">Chargement des traces…</p></Card>
       ) : (
         <>
-          <p data-testid="traces-summary" className="px-1 text-sm text-fg-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-1">
+          <p data-testid="traces-summary" className="text-sm text-fg-2">
             <b className="font-medium text-fg-1">Tour {shown.lapSel.lap}</b>{label(shown.lapSel)}, {shown.lap.driver}, <span className="font-mono text-fg-1">{lapTime(shown.lap.lapTime)}</span>
             {keyOf(shown.lapSel) === keyOf(shown.refSel) ? '. Pas encore d\'autre tour valide pour le comparer.' : (
               <>
@@ -190,6 +192,8 @@ export default function TracesView() {
               </>
             )}
           </p>
+          <Export key={keyOf(shown.lapSel)} lap={shown.lapSel} track={sessions.find((s) => s.id === shown.lapSel.session)?.track ?? track ?? ''} at_ms={sessions.find((s) => s.id === shown.lapSel.session)?.started_at_ms ?? 0} />
+          </div>
           <Explorer a={shown.a} lap={shown.lap} reference={shown.ref} />
         </>
       ))}

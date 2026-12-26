@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DashboardContext, type DashboardValue, type TraceSource } from '../../dashboard/context'
-import { DEMO_MEMBERS, demoSnapshot, demoTraces } from '../../live/demo'
+import { vi } from 'vitest'
+import { DEMO_MEMBERS, demoSnapshot, demoTraces, demoTraining } from '../../live/demo'
 import { createLiveStore } from '../../live/store'
 import TracesView from '../TracesView'
 
@@ -178,4 +179,32 @@ test('on_a_friends_screen_my_own_sessions_are_marked', async () => {
   expect(label('seul_RACE_1')).not.toMatch(/Moi/)
   fireEvent.change(pick, { target: { value: 'moi~seul_RACE_1' } })
   await waitFor(() => expect((screen.getByLabelText('Tour de référence') as HTMLSelectElement).textContent).toContain('Moi'))
+})
+
+test('the_lap_on_screen_is_exported', async () => {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
+  const keepFile = vi.fn((name: string, data: Blob) => { void data; return Promise.resolve(name.replace(/(\.\w+)$/, ' 2$1')) })
+  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: [], editStrategy: () => {}, traces: demoTraces(store), training: demoTraining(store), keepFile }
+  render(<DashboardContext.Provider value={value}><TracesView /></DashboardContext.Provider>)
+  const lap = /Tour (\d+)/.exec((await screen.findByTestId('traces-summary')).textContent!)![1]!
+  fireEvent.click(screen.getByRole('button', { name: 'Exporter en CSV' }))
+  // Named as it was kept: another had the name.
+  expect(await screen.findByText(new RegExp(`tour ${lap} .* 2\\.csv » est dans Téléchargements`))).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Exporter pour MoTeC' }))
+  await waitFor(() => expect(keepFile).toHaveBeenCalledTimes(2))
+  const [name, data] = keepFile.mock.calls[1]!
+  expect(name).toMatch(new RegExp(`tour ${lap} \\d-\\d\\d\\.\\d{3}\\.ld$`))
+  // The car, in its place in the file.
+  const at = new Uint8Array(await data.arrayBuffer()).slice(222, 286)
+  expect(String.fromCharCode(...at).replaceAll('\0', '')).toBe((await demoTraining(store).load('')).runs[0]!.vehicle)
+})
+
+test('an_export_that_failed_is_said', async () => {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500) }, 0)
+  const value: DashboardValue = { store, team: { id: 'demo', role: 'leader' }, members: [], editStrategy: () => {}, traces: demoTraces(store), keepFile: () => Promise.reject(new Error('Dossier Téléchargements introuvable')) }
+  render(<DashboardContext.Provider value={value}><TracesView /></DashboardContext.Provider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Exporter en CSV' }))
+  expect(await screen.findByText('Pas enregistré : Dossier Téléchargements introuvable')).toBeTruthy()
 })
