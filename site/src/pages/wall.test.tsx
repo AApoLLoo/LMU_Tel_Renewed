@@ -5,7 +5,7 @@ import { renderApp, server, where, type Routes } from '../test/app'
 import { garage, info, live, state } from '../test/paddock'
 import type { FakeSocket } from '../test/socket'
 
-const four = () => ['a', 'b', 'c', 'd'].map((id) => garage({ id, name: `Écurie ${id.toUpperCase()}`, live: live({ driver: `Pilote ${id}` }), visit: { token: `pass-${id}`, team_id: `team-${id}` } }))
+const four = () => ['a', 'b', 'c', 'd'].map((id) => garage({ id, name: `Écurie ${id.toUpperCase()}`, live: live({ driver: `Pilote ${id}` }), visit: { token: `pass-${id}`, team_id: `team-${id}`, engineer: false } }))
 /** The app's answer may change while the wall is open. */
 let garages: Garage[]
 function wall(more: Routes = {}) {

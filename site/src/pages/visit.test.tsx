@@ -97,7 +97,7 @@ test('the_visit_waits_for_a_garage_that_is_away', async () => {
   expect(await screen.findByText(/ne répond plus/, {}, { timeout: 3000 })).toBeTruthy()
   expect([where(), sockets.length, sockets[0]!.closed]).toEqual(['/paddock/v', 1, false])
   // It started again: another pass.
-  now = paddock([garage({ visit: { token: 'neuf', team_id: 'equipe' } })])
+  now = paddock([garage({ visit: { token: 'neuf', team_id: 'equipe', engineer: false } })])
   await waitFor(() => expect(sockets).toHaveLength(2), { timeout: 3000 })
   act(() => sockets[1]!.open())
   expect(sockets[0]!.closed).toBe(true)

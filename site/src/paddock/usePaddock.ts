@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
-import type { Garage, GarageVisit, PaddockState } from '../protocol'
+import type { Garage, GarageVisit, MyGarage, PaddockState } from '../protocol'
 
 const POLL_MS = 1000
 
@@ -64,7 +64,17 @@ export function usePaddock() {
     }
   }, [])
 
+  /** Changes this garage on its server. The app looks at it once a second: its answer may still be the old one. */
+  const settle = useCallback((action: () => Promise<unknown>, done: (mine: MyGarage | null) => boolean) => run(async () => {
+    await action()
+    for (let i = 0; ; i++) {
+      const now = await client.paddock()
+      if (i === 10 || done(now.paddock?.mine ?? null)) return now
+      await new Promise((r) => setTimeout(r, 300))
+    }
+  }), [client, run])
+
   const state = got?.state ?? null
   /** `at`: when it answered. */
-  return { state, at: got?.at ?? 0, error: refused ?? lost ?? state?.problem ?? null, run }
+  return { state, at: got?.at ?? 0, error: refused ?? lost ?? state?.problem ?? null, run, settle }
 }

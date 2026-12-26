@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { useLive } from '../live/useLive'
 import { usePrefs, type TabId } from '../prefs'
 import { useFreezePlan } from '../strategy/useFreezePlan'
-import { DashboardContext, useDashboard, type DashboardValue, type LapPair } from './context'
+import { DashboardContext, planHidden, useDashboard, type DashboardValue, type LapPair } from './context'
 import { RaceStrip } from '../views/wall/RaceStrip'
 import { useSharedWall, WallProvider } from '../views/wall/WallContext'
 import { Loading } from '../ui/Loading'
@@ -89,7 +89,7 @@ export function DashboardShell({ value, actions, banner }: { value: DashboardVal
     setPrefs({ tab: next })
   }, [setPrefs])
   const shared = useMemo<DashboardValue>(() => ({ ...value, opened, openTab, openLaps: (pair) => openTab('traces', pair) }), [value, opened, openTab])
-  const tabs = TABS.filter((t) => (value.tabs?.includes(t.id) ?? true) && !(value.readOnly && t.id === 'stints'))
+  const tabs = TABS.filter((t) => (value.tabs?.includes(t.id) ?? true) && !(planHidden(value) && t.id === 'stints'))
   const tab = tabs.some((t) => t.id === prefs.tab) ? prefs.tab : tabs[0]!.id
   const View = VIEWS[tab]
   return (
@@ -100,7 +100,7 @@ export function DashboardShell({ value, actions, banner }: { value: DashboardVal
           {banner}
           {tabs.some((t) => t.id === 'wall') && <RaceBand />}
           {tab !== 'recap' && <FinishBar onOpen={() => openTab('recap')} />}
-          <main className="enter flex w-full min-w-0 flex-1 flex-col gap-4 p-4">
+          <main className="enter flex w-full min-w-0 flex-1 flex-col gap-4 p-4 pb-20">
             <Suspense fallback={<Loading className="p-4" />}>
               <View />
             </Suspense>

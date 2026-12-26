@@ -1,6 +1,6 @@
 // The pit wall's one call into the engines: every block reads from what this returns.
 import { isStale } from '../../dashboard/indicator'
-import { useDashboard } from '../../dashboard/context'
+import { planHidden, useDashboard } from '../../dashboard/context'
 import { calculateCautionPit, type CautionPitCall } from '../../engine/cautionPit'
 import { calculateDriveTime, type DriveTimeRow } from '../../engine/driveTime'
 import { cautionInputs, driveInputs, rainInputs, strategyInputs } from '../../engine/inputs'
@@ -138,7 +138,9 @@ function useOncePer<T>(key: string, compute: () => T): T {
 }
 
 export function useWall(): WallData | null {
-  const { store, members, editStrategy, readOnly = false } = useDashboard()
+  const dashboard = useDashboard()
+  const { store, members, editStrategy } = dashboard
+  const hidden = planHidden(dashboard)
   const state = useSampled(store)
   const { plan, edit, undo } = useStrategy(store, editStrategy)
   const history = useRaceHistory(store)
@@ -146,7 +148,7 @@ export function useWall(): WallData | null {
   const team = { members }
   const input = strategyInputs(state, plan, team)
   const all = input && calculateStrategy(input)
-  const data = all && readOnly ? ranOnly(all, state) : all
+  const data = all && hidden ? ranOnly(all, state) : all
   const next = data?.stints.find((s) => s.isNext)
   const myLap = state.field?.vehicles.find((v) => v.is_player)?.laps
   const lap = useOncePer(`${myLap}|${history.lastLap}|${state.fieldHistory.stops.length}|${next?.startLap}`, () =>
@@ -157,10 +159,10 @@ export function useWall(): WallData | null {
   const session = state.field?.session
   const wear = tyreWear(wearFromLaps(state.laps))
   return {
-    state, planned: !readOnly, plan, edit, undo, data, input, history, now,
+    state, planned: !hidden, plan, edit, undo, data, input, history, now,
     current: data.stints.find((s) => s.isCurrent),
     next, lap,
-    span: (s) => (readOnly && s.isCurrent ? { from: stintBounds(s, state.stints).from, to: input.currentLap } : stintBounds(s, state.stints)),
+    span: (s) => (hidden && s.isCurrent ? { from: stintBounds(s, state.stints).from, to: input.currentLap } : stintBounds(s, state.stints)),
     changeAt: (s) => clockAtLap({
       lap: stintBounds(s, state.stints).from, currentLap: input.currentLap, laps: state.laps, lapTime: data.activeLapTime, now,
       intoLapS: intoLapSeconds(state.car?.lap_distance_m, session?.track_length_m, data.activeLapTime),
@@ -168,9 +170,9 @@ export function useWall(): WallData | null {
     driverColor: (user) => input.drivers.find((d) => d.user === user)?.color ?? '#7a8296',
     stale: isStale(state.lastDataAt, now),
     drive: calculateDriveTime(driveInputs(state, plan, team)).rows,
-    cautionCall: caution && !readOnly ? calculateCautionPit(caution) : undefined,
+    cautionCall: caution && !hidden ? calculateCautionPit(caution) : undefined,
     rainCall: rain ? calculateRainCall(rain) : undefined,
     trackLimits: trackLimits(state.car?.track_limits_steps, session?.track_limits_steps_per_point, session?.track_limits_steps_per_penalty),
-    tyreShortfall: readOnly ? null : tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap),
+    tyreShortfall: hidden ? null : tyreShortfall(wear?.lapsLeft ?? null, data.stints, input.currentLap),
   }
 }

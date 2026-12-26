@@ -127,6 +127,15 @@ test('conflict_sets_notice_with_author', () => {
   expect(store.getState().notice?.text).toBe('Plan trop gros')
 })
 
+test('a_chat_message_is_sent_or_kept', () => {
+  const { conn, last, store } = setup()
+  expect(conn.sendChat('salut')).toBe(false)
+  expect(store.getState().notice?.text).toMatch(/Hors ligne/)
+  last().open()
+  expect(conn.sendChat('salut')).toBe(true)
+  expect(last().sent.at(-1)).toEqual({ t: 'chat_send', text: 'salut' })
+})
+
 test('close_stops_everything', () => {
   const { last, sockets, conn, store } = setup()
   last().open()

@@ -1,5 +1,5 @@
 // Race control: flags and caution phase, our penalties, LMU's stop estimate, weather and forecast.
-import { useDashboard } from '../dashboard/context'
+import { planHidden, useDashboard } from '../dashboard/context'
 import { calculateCautionPit } from '../engine/cautionPit'
 import { cautionInputs, pitTimeSeconds, rainInputs } from '../engine/inputs'
 import { calculateRainCall } from '../engine/rainCall'
@@ -33,13 +33,14 @@ const forecastOf = (kind: SessionKind, f: { practice: ForecastNode[]; qualify: F
   kind === 'race' ? f.race : kind === 'qualify' ? f.qualify : f.practice
 
 export default function ControlView() {
-  const { store, members, readOnly } = useDashboard()
+  const dashboard = useDashboard()
+  const { store, members } = dashboard
   const state = useSampled(store)
   const session = state.field?.session ?? null
   const me = state.field?.vehicles.find((v) => v.is_player)
   const plan = parsePlan(state.strategy.plan)
   // Weighed against the plan: a visit has none.
-  const caution = readOnly ? null : cautionInputs(state, plan, { members })
+  const caution = planHidden(dashboard) ? null : cautionInputs(state, plan, { members })
   const cautionCall = caution ? calculateCautionPit(caution) : undefined
   const rain = rainInputs(state)
   const rainCall = rain ? calculateRainCall(rain) : undefined

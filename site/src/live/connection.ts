@@ -13,6 +13,8 @@ export interface WebSocketLike {
 
 export interface Connection {
   editStrategy(baseVersion: number, plan: unknown): void
+  /** False when it could not be sent. */
+  sendChat(text: string): boolean
   close(): void
 }
 
@@ -107,6 +109,11 @@ export function connectLive(opts: {
         return
       }
       send({ t: 'strategy_edit', base_version: baseVersion, plan })
+    },
+    sendChat(text) {
+      if (open) send({ t: 'chat_send', text })
+      else store.setNotice("Hors ligne : ton message n'a pas été envoyé", now())
+      return open
     },
     close() {
       stopped = true

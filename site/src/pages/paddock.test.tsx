@@ -196,7 +196,7 @@ test('a_setup_is_saved_from_another_garage', async () => {
     'GET /pc/garages/v/setups': [200, [file('Monza', 'course'), file('Spa', 'pluie')]],
     'PUT /pc/garages/v/setup': () => answer,
   })
-  expect(within(await card('Léa')).queryByRole('button')).toBeNull()
+  expect(within(await card('Léa')).queryByRole('button', { name: /^Setups/ })).toBeNull()
   fireEvent.click(within(await card('Vortex')).getByRole('button', { name: 'Setups de Vortex (2)' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer course' }))
   expect((await screen.findByRole('status')).textContent).toContain('course (Vortex)')

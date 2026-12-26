@@ -2,7 +2,7 @@
 // so a selector reading an untouched slice sees the same object and its component skips a render.
 import type {
   FieldHistory, FieldLap,
-  Averages, Car, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
+  Averages, Car, ChatLine, Env, Field, LapRecord, PresenceEntry, SessionSummary, SiteEvent, Stint, StrategyDoc, TeamRole,
 } from '../protocol'
 
 export type ConnStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'rejected'
@@ -17,6 +17,8 @@ export interface LiveState {
   presence: PresenceEntry[]
   activeDriver: string | null
   strategy: StrategyDoc
+  /** The last lines, oldest first; null until the server has said. */
+  chat: ChatLine[] | null
   car: Car | null
   field: Field | null
   env: Env | null
@@ -37,6 +39,9 @@ export interface LiveStore {
   setNotice(text: string | null, nowMs: number): void
 }
 
+/** As many as the server keeps. */
+const CHAT_KEPT = 100
+
 const initial: LiveState = {
   status: 'idle',
   role: null,
@@ -47,6 +52,7 @@ const initial: LiveState = {
   presence: [],
   activeDriver: null,
   strategy: { version: 0, plan: null, edited_by: null },
+  chat: null,
   car: null,
   field: null,
   env: null,
@@ -69,7 +75,7 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
     case 'welcome':
       return { ...s, role: e.role }
     case 'snapshot': {
-      const { t: _t, chat: _chat, active_driver, field_history, ...rest } = e
+      const { t: _t, active_driver, field_history, ...rest } = e
       // Connection state (status, role) and the local notice are not server state.
       return { ...rest, activeDriver: active_driver, fieldHistory: field_history ?? { laps: [], stops: [] }, status: s.status, role: s.role, notice: s.notice, lastRun: null, lastDataAt: null }
     }
@@ -131,7 +137,11 @@ function reduce(s: LiveState, e: SiteEvent, now: number): LiveState {
       const { t: _t, ...strategy } = e
       return { ...s, strategy }
     }
-    // Handled by the connection (rejected, strategy_conflict, error) or out of scope (chat).
+    case 'chat': {
+      const { t: _t, ...line } = e
+      return { ...s, chat: [...(s.chat ?? []), line].slice(-CHAT_KEPT) }
+    }
+    // Handled by the connection: rejected, strategy_conflict, error.
     default:
       return s
   }

@@ -1,8 +1,9 @@
 // Another garage's dashboard, read only. The page is mine; what it shows comes from their server, which decides what may be seen.
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { api, type Api } from '../api/client'
 import { useAuth } from '../api/useAuth'
+import { Chat } from '../dashboard/Chat'
 import type { DashboardValue, TrainingSource } from '../dashboard/context'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import { traceSource } from '../dashboard/sources'
@@ -21,19 +22,27 @@ const NEW_PASS_MS = 5000
 const TIMING: TabId[] = ['standings', 'control', 'recap']
 const OPEN: TabId[] = ['wall', 'training', 'traces', 'standings', 'analysis', 'control', 'setup', 'recap']
 
+const stintOver = (name: string) => `Ton relais au muret de ${name} est fini`
+
 function VisitedDashboard({ garage, away, makeSocket }: { garage: Visited; away: boolean; makeSocket?: (url: string) => WebSocketLike }) {
   const { client: mine } = useAuth()
   const navigate = useNavigate()
-  const { token, team_id: teamId } = garage.visit
+  const { token, team_id: teamId, engineer } = garage.visit
   const base = garageUrl(garage.id)
   const theirs = useMemo(() => api({ base, token }), [base, token])
 
-  const { store, rejected } = useLiveStore({ url: `${base.replace(/^http/, 'ws')}/ws/site`, token, teamId, makeSocket })
+  const { store, connection, rejected } = useLiveStore({ url: `${base.replace(/^http/, 'ws')}/ws/site`, token, teamId, makeSocket })
   useEffect(() => {
     if (!rejected) return
-    const t = setTimeout(() => navigate('/paddock', { replace: true, state: { message: rejected.message } }), rejected.reason === 'bad_token' ? NEW_PASS_MS : 0)
+    const t = setTimeout(() => navigate('/paddock', { replace: true, state: { message: engineer && rejected.reason === 'closed' ? stintOver(garage.name) : rejected.message } }), rejected.reason === 'bad_token' ? NEW_PASS_MS : 0)
     return () => clearTimeout(t)
-  }, [rejected, navigate])
+  }, [rejected, navigate, engineer, garage.name])
+
+  // Their drivers, to plan with.
+  const [members, setMembers] = useState<string[]>([])
+  useEffect(() => {
+    if (engineer) theirs.members(teamId).then((all) => setMembers(all.map((m) => m.username))).catch(() => {})
+  }, [engineer, theirs, teamId])
 
   const at = useCallback((id: string): [Api, string] => (id.startsWith(MINE) ? [mine, id.slice(MINE.length)] : [theirs, id]), [mine, theirs])
   const traces = useMemo(() => traceSource(async () => {
@@ -52,16 +61,29 @@ function VisitedDashboard({ garage, away, makeSocket }: { garage: Visited; away:
       say: never, tests: never, addTest: never, setTest: never, removeTest: never,
     }
   }, [at])
-  const value = useMemo<DashboardValue>(() => ({
-    store, team: { id: garage.name, role: null }, members: [], editStrategy: () => {}, loadTrack, traces, training,
-    readOnly: true, tabs: garage.level === 'timing' ? TIMING : garage.setup ? OPEN : OPEN.filter((t) => t !== 'setup'),
-  }), [store, garage.name, garage.level, garage.setup, loadTrack, traces, training])
+  const value = useMemo<DashboardValue>(() => {
+    const open = garage.setup ? OPEN : OPEN.filter((t) => t !== 'setup')
+    const help: Partial<DashboardValue> = {
+      engineer, members, tabs: [...open, 'stints'],
+      editStrategy: (base, plan) => connection.current?.editStrategy(base, plan),
+      sendChat: (text) => connection.current?.sendChat(text) ?? false,
+    }
+    return {
+      store, team: { id: garage.name, role: null }, members: [], editStrategy: () => {}, loadTrack, traces, training,
+      readOnly: true, tabs: garage.level === 'timing' ? TIMING : open, ...(engineer && help),
+    }
+  }, [store, connection, garage.name, garage.level, garage.setup, loadTrack, traces, training, engineer, members])
 
   return (
     <DashboardShell
       value={value}
       actions={<Link className="rounded-lg px-3 py-2 text-sm font-bold text-fg-1 hover:bg-ink-raised" to="/paddock">Retour au Paddock</Link>}
-      banner={<p role="status" className="bg-rain/15 px-4 py-2 text-sm font-bold text-fg-1">{away ? `${garage.name} ne répond plus. La visite reprendra toute seule.` : `Tu visites ${garage.name}`}</p>}
+      banner={<>
+        <p role="status" className="bg-rain/15 px-4 py-2 text-sm font-bold text-fg-1">
+          {away ? `${garage.name} ne répond plus. La visite reprendra toute seule.` : engineer ? `Tu es au muret de ${garage.name} jusqu'à la fin du relais : sa stratégie et son chat te sont ouverts` : `Tu visites ${garage.name}`}
+        </p>
+        {engineer && <Chat />}
+      </>}
     />
   )
 }
@@ -72,13 +94,13 @@ export function Visit({ makeSocket }: { makeSocket?: (url: string) => WebSocketL
   const navigate = useNavigate()
   const now = state?.paddock?.garages.find((g) => g.id === id)
   const open = useVisited(now)
-  const over = !state ? null : !now ? "Ce garage n'est plus là" : now.here && !now.visit ? `${now.name} a fermé son garage` : null
+  const over = !state ? null : !now ? "Ce garage n'est plus là" : now.here && !now.visit ? (open?.visit.engineer ? stintOver(now.name) : `${now.name} a fermé son garage`) : null
   useEffect(() => {
     if (over) navigate('/paddock', { replace: true, state: { message: over } })
   }, [over, navigate])
 
   if (!isSolo()) return <Navigate to="/" replace />
   if (!open) return <Loading className="p-6" />
-  // Nothing of what an open garage showed stays on screen once it is discreet.
-  return <VisitedDashboard key={`${id} ${open.level}`} garage={open} away={!now?.here} makeSocket={makeSocket} />
+  // Nothing of what an open garage or its pit wall showed stays on screen once it is over.
+  return <VisitedDashboard key={`${id} ${open.level} ${open.visit.engineer}`} garage={open} away={!now?.here} makeSocket={makeSocket} />
 }

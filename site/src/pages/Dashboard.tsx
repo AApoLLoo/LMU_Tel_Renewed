@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
+import { Chat } from '../dashboard/Chat'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import type { DashboardValue, SavedSource, SealSource, TrainingSource } from '../dashboard/context'
 import { traceSource } from '../dashboard/sources'
 import type { WebSocketLike } from '../live/connection'
 import { useLiveStore } from '../live/useLiveStore'
+import { PitWall } from '../paddock/Engineer'
 import { isSolo } from '../solo'
 import type { RacePlan } from '../strategy/plan'
 import { loadSessionTrack } from '../views/map/track'
@@ -30,6 +32,7 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   }, [rejected, logout, navigate])
 
   const editStrategy = useCallback((base: number, plan: RacePlan) => connection.current?.editStrategy(base, plan), [connection])
+  const sendChat = useCallback((text: string) => connection.current?.sendChat(text) ?? false, [connection])
   const loadTrack = useCallback((sessionId: string) => loadSessionTrack(client, sessionId), [client])
   const traces = useMemo(() => traceSource(() => client.sessions(id), (session) => [client, session]), [client, id])
   const training = useMemo<TrainingSource>(() => ({
@@ -47,14 +50,15 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   )
   const role = lineup?.myRole ?? null
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, saved, seals }),
-    [store, id, role, members, editStrategy, loadTrack, traces, training, saved, seals],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, sendChat, loadTrack, traces, training, saved, seals }),
+    [store, id, role, members, editStrategy, sendChat, loadTrack, traces, training, saved, seals],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 
   return (
     <DashboardShell
       value={value}
+      banner={isSolo() ? <PitWall team={id} leads={role === 'leader'} /> : <Chat />}
       actions={isSolo() ? <Link className={action} to="/paddock">Paddock</Link> : (
         <>
           {canManage && <Link className={action} to={`/equipe/${encodeURIComponent(id)}/membres`}>Membres</Link>}

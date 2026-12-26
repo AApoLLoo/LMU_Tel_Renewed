@@ -65,6 +65,8 @@ export interface DashboardValue {
   members: string[]
   /** Stable: the connection's or the demo's. */
   editStrategy: (baseVersion: number, plan: RacePlan) => void
+  /** False when it could not be sent. */
+  sendChat?: (text: string) => boolean
   /** The circuit of a session (the game's, a recorded lap, or the demo's); null when there is none yet. */
   loadTrack?: (sessionId: string) => Promise<Circuit | null>
   traces?: TraceSource
@@ -80,9 +82,13 @@ export interface DashboardValue {
   opened?: LapPair | null
   /** A visit: their plan stays with them, and nothing is written. */
   readOnly?: boolean
+  /** A visit that was asked to help: their plan is shown, and can be changed. */
+  engineer?: boolean
   /** Those that have something to show; all of them when absent. */
   tabs?: TabId[]
 }
+
+export const planHidden = (v: DashboardValue) => v.readOnly === true && !v.engineer
 
 export const DashboardContext = createContext<DashboardValue | null>(null)
 

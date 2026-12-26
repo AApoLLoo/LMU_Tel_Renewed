@@ -7,10 +7,11 @@ import type { WebSocketLike } from '../live/connection'
 import { useLive } from '../live/useLive'
 import { useLiveStore } from '../live/useLiveStore'
 import { rivalOf } from '../paddock/duel'
+import { EngineerBanner } from '../paddock/Engineer'
 import { GarageCard } from '../paddock/GarageCard'
 import { MyGarage } from '../paddock/MyGarage'
 import { usePaddock } from '../paddock/usePaddock'
-import type { GarageLevel, PaddockInfo, PaddockState } from '../protocol'
+import type { GarageLevel, GaragePc, MyGarage as Mine, PaddockInfo, PaddockState } from '../protocol'
 import { isSolo } from '../solo'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -22,6 +23,7 @@ import { useNow } from '../useNow'
 const go = 'flex min-h-10 items-center rounded-[9px] bg-ink-raised px-4 text-sm font-medium text-fg-1 hover:bg-ink-hover'
 
 type Run = (action: () => Promise<PaddockState>) => Promise<boolean>
+type Settle = (action: () => Promise<unknown>, done: (mine: Mine | null) => boolean) => Promise<boolean>
 
 /** Before being in a Paddock. */
 function Entrance({ me, run }: { me: string; run: Run }) {
@@ -95,31 +97,27 @@ function Leave({ run, onClose }: { run: Run; onClose: () => void }) {
   )
 }
 
-function Garages({ info, team, run, makeSocket }: { info: PaddockInfo; team: Lineup | null; run: Run; makeSocket?: (url: string) => WebSocketLike }) {
+function Garages({ info, team, run, settle, makeSocket }: { info: PaddockInfo; team: Lineup | null; run: Run; settle: Settle; makeSocket?: (url: string) => WebSocketLike }) {
   const { client, token } = useAuth()
   // My own race, to say who is in it.
   const { store } = useLiveStore({ url: `${SERVER_URL.replace(/^http/, 'ws')}/ws/site`, token: info.mine && token, teamId: info.mine?.team_id ?? '', light: true, makeSocket })
   const field = useLive(store, (s) => s.field)
   const now = useNow(60_000)
-  const change = async (g: { name?: string; level?: GarageLevel }) => {
-    await run(async () => {
-      await client.setGarage(info.mine!.team_id, g)
-      // The app looks at this garage once a second: its answer may still be the old one.
-      for (let i = 0; ; i++) {
-        const now = await client.paddock()
-        if (i === 10 || !g.level || now.paddock?.mine?.level === g.level) return now
-        await new Promise((done) => setTimeout(done, 300))
-      }
-    })
-  }
+  const { mine } = info
+  const leads = team?.myRole === 'leader'
+  const change = (g: { name?: string; level?: GarageLevel }) => settle(() => client.setGarage(mine!.team_id, g), (m) => !g.level || m?.level === g.level)
+  const wall = mine && leads
+    ? { engineer: mine.engineer, invite: (pc: GaragePc) => settle(() => client.inviteEngineer(mine.team_id, pc), (m) => m?.engineer?.id === pc.id) }
+    : undefined
   return (
     <>
-      {info.mine
-        ? <MyGarage mine={info.mine} seenBy={info.seen_by} canChange={team?.myRole === 'leader'} change={change} offer={(show, offered) => run(() => client.offerSetups(show, offered))} />
+      {mine?.engineer && <EngineerBanner engineer={mine.engineer} stop={leads ? () => settle(() => client.thankEngineer(mine.team_id), (m) => !m?.engineer) : undefined} />}
+      {mine
+        ? <MyGarage mine={mine} seenBy={info.seen_by} canChange={leads} change={change} offer={(show, offered) => run(() => client.offerSetups(show, offered))} />
         : <Card title="Mon garage">Fermé tant que tu relis une ancienne course.</Card>}
       {info.garages.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {info.garages.map((g) => <GarageCard key={g.id} garage={g} now={now} rival={rivalOf(g.live, field)} />)}
+          {info.garages.map((g) => <GarageCard key={g.id} garage={g} now={now} rival={rivalOf(g.live, field)} wall={wall} />)}
         </div>
       ) : <Card>Aucune autre équipe pour l'instant : envoie-leur le code avec « Inviter ».</Card>}
     </>
@@ -128,7 +126,7 @@ function Garages({ info, team, run, makeSocket }: { info: PaddockInfo; team: Lin
 
 export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocketLike }) {
   const { client } = useAuth()
-  const { state, error, run } = usePaddock()
+  const { state, error, run, settle } = usePaddock()
   const said = (useLocation().state as { message?: string } | null)?.message
   // The only team this PC's own server knows at the moment.
   const [team, setTeam] = useState<Lineup | null>(null)
@@ -156,7 +154,7 @@ export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocke
       </header>
       {said && <Card variant="alert">{said}</Card>}
       {error && <Card variant="alert"><span role="alert">{error}</span></Card>}
-      {info ? <Garages info={info} team={team} run={run} makeSocket={makeSocket} /> : state ? <Entrance me={state.me} run={run} /> : !error && <Loading />}
+      {info ? <Garages info={info} team={team} run={run} settle={settle} makeSocket={makeSocket} /> : state ? <Entrance me={state.me} run={run} /> : !error && <Loading />}
       {asking === 'invite' && info && <Invite code={info.code} onClose={close} />}
       {asking === 'leave' && info && <Leave run={run} onClose={close} />}
     </div>
