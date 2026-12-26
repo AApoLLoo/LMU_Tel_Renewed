@@ -4,11 +4,12 @@ use super::laps::readable_session;
 use crate::AppState;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
+use crate::guest::who;
 use crate::hub::load_laps;
 use crate::store::Stmt;
 use crate::teams::{can_read, membership};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, patch};
 use axum::{Json, Router};
 use protocol::{PracticeTest, Run, RunStarted, TestGoal, TestState, Training};
@@ -16,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqlitePool};
-use std::sync::atomic::Ordering;
 
 const NAME_MAX: usize = 80;
 const NOTE_MAX: usize = 2000;
@@ -45,10 +45,13 @@ pub(crate) async fn load_runs(db: &SqlitePool, session: &str) -> sqlx::Result<Ve
     Ok(sqlx::query("SELECT * FROM runs WHERE session_id = $1 ORDER BY first_lap").bind(session).fetch_all(db).await?.into_iter().map(run_of).collect())
 }
 
-async fn training(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Json<Training>> {
+async fn training(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>, headers: HeaderMap) -> ApiResult<Json<Training>> {
     readable_session(&s, &user, &session).await?;
     let laps = load_laps(&s.db, &session).await?;
-    let show_setup = s.guest.as_ref().is_none_or(|g| g.show_setup.load(Ordering::Relaxed));
+    let show_setup = match &s.guest {
+        Some(g) => g.shows_setup(&g.sight(&s.db, who(&headers)).await),
+        None => true,
+    };
     let mut runs = load_runs(&s.db, &session).await?;
     if !show_setup {
         runs.iter_mut().for_each(|r| r.start.setup.clear());

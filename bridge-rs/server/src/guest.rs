@@ -98,13 +98,18 @@ impl Guest {
         }
     }
 
+    /// Whether the setup of the car, now or in a run, goes out.
+    pub(crate) fn shows_setup(&self, sight: &Sight) -> bool {
+        sight.open && self.show_setup.load(Ordering::Relaxed)
+    }
+
     /// What goes out of an event. A new kind of event does not compile until it is listed here.
     pub fn filter(&self, sight: &Sight, event: SiteEvent) -> Option<SiteEvent> {
         match sight.level {
             _ if self.visit.is_none() => Some(event),
             GarageLevel::Closed => None,
             GarageLevel::Timing => timing(event),
-            GarageLevel::Open => open(event, sight.open && self.show_setup.load(Ordering::Relaxed), sight.engineer.is_some()),
+            GarageLevel::Open => open(event, self.shows_setup(sight), sight.engineer.is_some()),
         }
     }
 }

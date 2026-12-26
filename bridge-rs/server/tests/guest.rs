@@ -775,6 +775,7 @@ async fn the_engineer_sees_no_more_than_that() {
     trace(&e, OLD).await;
     trace(&e, LAST).await;
     b.send(env()).await;
+    b.send(BridgeMessage::RunStarted(RunStarted { session_id: LAST.into(), fuel_l: Some(50.0), setup: vec![SetupValue::default()], ..RunStarted::default() })).await;
     let mut me = my_page(&e).await;
     mine(&e, "POST", "seal", plan(LAST, 0, &[30, 60], 90)).await;
     show(&e, "closed").await;
@@ -797,8 +798,15 @@ async fn the_engineer_sees_no_more_than_that() {
     for (method, path) in [("GET", "seal"), ("GET", "tests"), ("PATCH", "garage"), ("POST", "engineer"), ("DELETE", "engineer"), ("POST", "seal/open")] {
         assert_eq!(ask(method, format!("/api/teams/seul/{path}")).await, 403, "{method} {path}");
     }
+    // Nor by the runs.
+    let run = async || {
+        let r = reqwest::Client::new().get(format!("http://{at}/api/sessions/{LAST}/training")).header(nmfs_server::guest::WHO, LEA).bearer_auth(&door.token).send().await.unwrap();
+        r.json::<Training>().await.unwrap().runs.pop().map(|r| (r.start.fuel_l, r.start.setup.len()))
+    };
+    assert_eq!(until(run, Option::is_some).await, Some((Some(50.0), 0)));
     // Every one of the four places stays free for the visitors.
     show(&e, "open").await;
+    assert_eq!(run().await, Some((Some(50.0), 1)));
     s.closed_reason().await;
     let (_s, snap) = inside(knock_as(&at, &door, false, Some(LEA)).await).await;
     let mut inside_too = Vec::new();
