@@ -48,6 +48,9 @@ export function GarageCard({ garage: g, now, rival }: {
       <h2 className="truncate text-lg font-semibold italic text-fg-1" title={g.name}>{g.name}</h2>
       {g.live && <Live live={g.live} />}
       {said && <p>{said}</p>}
+      {g.seal && (g.seal.opened
+        ? <p><Link to="/paddock/plans" className="underline underline-offset-4 hover:text-fg-1">Plan ouvert</Link></p>
+        : <p>Plan sous scellés depuis le tour {g.seal.lap}</p>)}
       {rival && <p className="pt-1"><Badge tone="info">Dans ta course</Badge></p>}
       {g.visit && (
         <div className="mt-auto flex gap-2 pt-2">

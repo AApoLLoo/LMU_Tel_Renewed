@@ -125,6 +125,8 @@ pub struct Garage {
     pub setups: u32,
     /// `None` when there is nothing to visit.
     pub visit: Option<GarageVisit>,
+    #[serde(default)]
+    pub seal: Option<Seal>,
 }
 
 /// The garage of this PC, as the others see it.

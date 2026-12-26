@@ -22,11 +22,12 @@ import { useSharedWall } from './wall/WallContext'
 import { FuelCalculator } from './strategy/FuelCalculator'
 import { RaceSettings } from './strategy/RaceSettings'
 import { SavedStrategies } from './strategy/SavedStrategies'
+import { SealCard } from './strategy/SealCard'
 import { StintReview } from './strategy/StintReview'
 import { StintTable } from './strategy/StintTable'
 
 export default function StintsView() {
-  const { store, members, editStrategy, saved } = useDashboard()
+  const { store, members, editStrategy, saved, seals } = useDashboard()
   const state = useSampled(store)
   const { plan, edit, undo, canUndo } = useStrategy(store, editStrategy)
   const { selected, select } = useSharedWall()
@@ -120,6 +121,7 @@ export default function StintsView() {
         <FuelCalculator state={state} plan={plan} />
       </div>
       <div className="flex flex-col gap-4 xl:w-80 xl:shrink-0">
+        {seals && session?.kind === 'race' && state.session && <SealCard source={seals} session={state.session.session_id} input={input} />}
         <DriveTimeCard rows={drive.rows} minAtRisk={drive.minAtRisk} maxSeconds={plan.race.drive_max_s} />
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { LapSummary } from '../api/client'
 import type { LiveStore } from '../live/store'
-import type { LapUpload, PracticeTest, TeamRole, Training } from '../protocol'
+import type { LapUpload, PracticeTest, Seal, SealedPlan, TeamRole, Training } from '../protocol'
 import type { TabId } from '../prefs'
 import type { RacePlan } from '../strategy/plan'
 import type { Circuit } from '../views/map/track'
@@ -45,6 +45,15 @@ export interface SavedSource {
   remove: (name: string) => Promise<SavedStrategy[]>
 }
 
+/** The plan of a race that nobody else reads before the flag. */
+export interface SealSource {
+  /** Of my last race with one. */
+  load: () => Promise<Seal | null>
+  /** `lap`: how many are done by now. */
+  seal: (sessionId: string, lap: number, plan: SealedPlan) => Promise<unknown>
+  open: (sessionId: string) => Promise<unknown>
+}
+
 export interface LapRef { session: string; lap: number }
 /** Two laps to look at in Telemetry. */
 export interface LapPair { lap: LapRef; reference: LapRef }
@@ -62,6 +71,8 @@ export interface DashboardValue {
   training?: TrainingSource
   /** In the app only: a browser elsewhere has no file of this PC. */
   saved?: SavedSource
+  /** In the app only, like the Paddock that reads them. */
+  seals?: SealSource
   openTab?: (tab: TabId) => void
   /** From another tab: shows two laps in Telemetry. */
   openLaps?: (pair: LapPair) => void

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { MyGarage, PaddockState, SetupFile } from '../protocol'
 import { renderApp, server, type, where, type Routes } from '../test/app'
-import { garage, info, live as racing, mine, state } from '../test/paddock'
+import { garage, info, live as racing, mine, seal, state } from '../test/paddock'
 
 const live = racing({ in_pits: true, yellow: true, best_lap_s: 230.215 })
 
@@ -68,6 +68,14 @@ test('a_garage_says_how_its_race_goes', async () => {
   const lea = await card('Léa')
   expect(within(lea).getByRole('link', { name: 'Visiter Léa' }).getAttribute('href')).toBe('/paddock/l%2Fa')
   for (const part of ['—', 'P', 'reste', 'Aux stands', 'Drapeau', 'null']) expect(lea.textContent!.replace('Léa', '')).not.toContain(part)
+})
+
+test('a_garage_says_that_its_plan_is_sealed', async () => {
+  open(state(info({ garages: [garage({ seal: seal({ lap: 4 }) }), garage({ id: 'l', name: 'Léa', seal: seal({ lap: 4, opened: true, plan: { stops: [9], laps: 12 } }) }), garage({ id: 'z', name: 'Zoé' })] })))
+  expect((await card('Vortex')).textContent).toContain('Plan sous scellés depuis le tour 4')
+  expect(within(await card('Léa')).getByRole('link', { name: 'Plan ouvert' }).getAttribute('href')).toBe('/paddock/plans')
+  expect((await card('Zoé')).textContent).not.toContain('Plan')
+  expect(screen.getByRole('link', { name: 'Plans' }).getAttribute('href')).toBe('/paddock/plans')
 })
 
 test('nothing_to_visit_is_said', async () => {

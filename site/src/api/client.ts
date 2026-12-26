@@ -1,6 +1,6 @@
 // REST client for the team server (accounts, teams, recorded laps).
 import type { SavedStrategy } from '../dashboard/context'
-import type { GarageLevel, LapUpload, PaddockState, PracticeTest, SetupFile, TeamRole, Training } from '../protocol'
+import type { GarageLevel, LapUpload, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
 export function serverUrl(setting: string | undefined, pageOrigin: string): string {
@@ -87,6 +87,10 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     addTest: (teamId: string, t: Pick<PracticeTest, 'goal' | 'name' | 'laps'>) => call<PracticeTest[]>('POST', `${team(teamId)}/tests`, t),
     setTest: (id: number, state: PracticeTest['state']) => call<PracticeTest[]>('PATCH', `/api/tests/${id}`, { state }),
     removeTest: (id: number) => call<PracticeTest[]>('DELETE', `/api/tests/${id}`),
+    /** Of the team's last race with one: its plan is always readable by the team. */
+    seal: (teamId: string) => call<Seal | null>('GET', `${team(teamId)}/seal`),
+    sealPlan: (teamId: string, session_id: string, lap: number, plan: SealedPlan) => call<{ ok: true }>('POST', `${team(teamId)}/seal`, { session_id, lap, plan }),
+    openSeal: (teamId: string, session_id: string) => call<{ ok: true }>('POST', `${team(teamId)}/seal/open`, { session_id }),
     /** Kept by the app on this PC, not by the server. */
     strategies: () => call<SavedStrategy[]>('GET', '/pc/strategies'),
     saveStrategy: (s: Pick<SavedStrategy, 'name' | 'track' | 'plan'>) => call<SavedStrategy[]>('PUT', '/pc/strategies', s),

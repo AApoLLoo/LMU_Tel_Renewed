@@ -55,6 +55,8 @@ export interface StrategyInput {
   pitStopTimes?: PitStopTimes | null
   /** Pit lane time measured on the team's stops; the default without one. */
   pitLaneLoss?: number | null
+  /** Stints planned after this one in a race. */
+  lookahead?: number
 }
 
 export interface Stint {
@@ -140,6 +142,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
     veCurrent = 0,
     pitStopTimes,
     pitLaneLoss = null,
+    lookahead = MAX_STINTS_LOOKAHEAD,
   } = input
 
   // 1. Race targets
@@ -276,7 +279,7 @@ export function calculateStrategy(input: StrategyInput): StrategyData {
 
     simulationLap += lapsDuration
     simIdx++
-    if (simIdx > currentStintIndex + (isRaceSession ? MAX_STINTS_LOOKAHEAD : 2)) break
+    if (simIdx > currentStintIndex + (isRaceSession ? lookahead : 2)) break
   }
   const complete = simulationLap >= totalLapsTarget
 

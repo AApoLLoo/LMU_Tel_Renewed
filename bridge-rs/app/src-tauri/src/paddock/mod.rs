@@ -23,7 +23,7 @@ use iroh::{EndpointAddr, EndpointId};
 use nmfs_server::guest::{Door, VISITS};
 use nmfs_server::race::Pass;
 use nmfs_server::store::now_ms;
-use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, MyGarage, PaddockInfo, PaddockState, SetupFile};
+use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, MyGarage, PaddockInfo, PaddockState, Seal, SetupFile};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
@@ -99,6 +99,8 @@ struct Shown {
     setup: bool,
     setups: u32,
     visit: Option<GarageVisit>,
+    #[serde(default)]
+    seal: Option<Seal>,
     /// This PC has no news of its race: another one may know more.
     lost: bool,
 }
@@ -435,7 +437,7 @@ impl Room {
             (book.me.clone(), book.show_setup, book.offered.len() as u32)
         };
         let mine = self.mine.lock().unwrap();
-        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, lost: true } };
+        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, lost: true } };
         let name = mine.card.as_ref().and_then(|(c, _)| c.name.clone()).unwrap_or(if h.id.is_some() { "Course en équipe".into() } else { me });
         let card = mine.card.as_ref().filter(|(_, at)| at.elapsed() < STALE).map(|(c, _)| c.clone());
         let lost = card.is_none();
@@ -443,7 +445,7 @@ impl Room {
         let visit = (card.level != GarageLevel::Closed).then(|| GarageVisit { token: h.token.clone(), team_id: h.team_id.clone() });
         // The setup of a team's car is never shown.
         let mine_to_show = h.id.is_none() && card.level == GarageLevel::Open;
-        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, lost }
+        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, seal: card.seal, lost }
     }
 
     fn offered(&self) -> Vec<SetupFile> {
@@ -459,7 +461,7 @@ impl Room {
         // The passes that the PCs of a race give are all good, but not the same text: always that of the first one.
         present.sort_by(|a, b| (&a.id, a.lost).cmp(&(&b.id, b.lost)));
         present.dedup_by(|a, b| a.id == b.id);
-        let here = |g: Shown| Garage { id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit };
+        let here = |g: Shown| Garage { id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit, seal: g.seal };
         let mut garages: Vec<Garage> = present.into_iter().map(here).collect();
         let book = self.book.lock().unwrap();
         for k in book.pcs.iter().filter(|k| !k.left) {
@@ -469,7 +471,7 @@ impl Room {
                 continue;
             }
             let no_direct = link.is_some_and(|p| p.link == LinkState::NotDirect);
-            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None });
+            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None });
         }
         garages.sort_by_cached_key(|g| (!g.here, g.live.is_none(), Reverse(if g.here { 0 } else { g.seen_ms }), g.name.to_lowercase()));
         let others = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.garage.id != mine.id)).count();

@@ -2,6 +2,7 @@
 import type { GarageLevel } from "./GarageLevel";
 import type { GarageLive } from "./GarageLive";
 import type { GarageVisit } from "./GarageVisit";
+import type { Seal } from "./Seal";
 
 /**
  * Another garage of the Paddock.
@@ -26,4 +27,4 @@ setups: number,
 /**
  * `None` when there is nothing to visit.
  */
-visit: GarageVisit | null, };
+visit: GarageVisit | null, seal: Seal | null, };

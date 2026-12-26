@@ -448,6 +448,32 @@ async fn setups_only_when_ticked_open_and_alone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_sealed_plan_goes_with_the_garage() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    let _game = max.game_on().await;
+    let plan = json!({ "session_id": SEEN, "lap": 1, "plan": { "stops": [20, 41], "laps": 60 } });
+    until(&max.core.paddock, "the race", |s| s.paddock.as_ref().is_some_and(|p| p.mine.is_some())).await;
+    let mut sealed = 0;
+    for _ in 0..50 {
+        sealed = max.own("POST", "/api/teams/seul/seal", Some(plan.clone())).await.0;
+        if sealed == 201 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(sealed, 201);
+    let of_max = |s: &PaddockState| s.paddock.as_ref()?.garages.iter().find(|g| g.name == "Max")?.seal.clone();
+    let seal = of_max(&lea.until("the seal", |s| of_max(s).is_some()).await).unwrap();
+    assert_eq!((seal.lap, seal.opened, seal.plan), (1, false, None));
+    assert_eq!(max.own("POST", "/api/teams/seul/seal/open", Some(json!({ "session_id": SEEN }))).await.0, 200);
+    let seal = of_max(&lea.until("the plan", |s| of_max(s).is_some_and(|x| x.opened)).await).unwrap();
+    assert_eq!(seal.plan, Some(SealedPlan { stops: vec![20, 41], laps: 60 }));
+    lea.close().await;
+    max.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_setup_is_saved_beside_mine() {
     let max = App::create("Max").await;
     let lea = App::join("Léa", &max).await;

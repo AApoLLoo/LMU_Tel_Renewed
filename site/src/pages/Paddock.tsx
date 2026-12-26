@@ -19,6 +19,8 @@ import { Loading } from '../ui/Loading'
 import { Modal } from '../ui/Modal'
 import { useNow } from '../useNow'
 
+const go = 'flex min-h-10 items-center rounded-[9px] bg-ink-raised px-4 text-sm font-medium text-fg-1 hover:bg-ink-hover'
+
 type Run = (action: () => Promise<PaddockState>) => Promise<boolean>
 
 /** Before being in a Paddock. */
@@ -143,8 +145,9 @@ export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocke
         <Link to={team ? `/equipe/${encodeURIComponent(team.id)}` : '/'} aria-label="Mon tableau de bord" className="rounded-lg py-2 text-sm font-bold text-fg-2 hover:text-fg-1">‹ Mon tableau de bord</Link>
         <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold italic">{info?.name || 'Paddock'}</h1>
         {info && (
-          <div className="flex gap-2">
-            {info.garages.length > 0 && <Link to="/paddock/mur" className="flex min-h-10 items-center rounded-[9px] bg-ink-raised px-4 text-sm font-medium text-fg-1 hover:bg-ink-hover">Mur d'écrans</Link>}
+          <div className="flex flex-wrap gap-2">
+            {info.garages.length > 0 && <Link to="/paddock/mur" className={go}>Mur d'écrans</Link>}
+            <Link to="/paddock/plans" className={go}>Plans</Link>
             <Button variant="primary" onClick={() => setAsking('invite')}>Inviter</Button>
             <Button variant="ghost" onClick={() => setAsking('leave')}>Quitter</Button>
           </div>

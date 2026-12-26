@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
 import { DashboardShell } from '../dashboard/DashboardShell'
-import type { DashboardValue, SavedSource, TrainingSource } from '../dashboard/context'
+import type { DashboardValue, SavedSource, SealSource, TrainingSource } from '../dashboard/context'
 import { traceSource } from '../dashboard/sources'
 import type { WebSocketLike } from '../live/connection'
 import { useLiveStore } from '../live/useLiveStore'
@@ -41,10 +41,14 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
     () => (isSolo() ? { list: client.strategies, save: client.saveStrategy, remove: client.removeStrategy } : undefined),
     [client],
   )
+  const seals = useMemo<SealSource | undefined>(
+    () => (isSolo() ? { load: () => client.seal(id), seal: (session, lap, plan) => client.sealPlan(id, session, lap, plan), open: (session) => client.openSeal(id, session) } : undefined),
+    [client, id],
+  )
   const role = lineup?.myRole ?? null
   const value = useMemo<DashboardValue>(
-    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, saved }),
-    [store, id, role, members, editStrategy, loadTrack, traces, training, saved],
+    () => ({ store, team: { id, role }, members: members.map((m) => m.username), editStrategy, loadTrack, traces, training, saved, seals }),
+    [store, id, role, members, editStrategy, loadTrack, traces, training, saved, seals],
   )
   const canManage = role === 'leader' || user?.isAdmin === true
 
