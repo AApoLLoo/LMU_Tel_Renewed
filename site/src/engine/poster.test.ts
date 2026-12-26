@@ -27,6 +27,9 @@ test('the_plan_is_the_sealed_one', () => {
   expect(p.planned!.map((r) => [r.driver, r.laps])).toEqual([['max', 2], ['léa', 3], [null, 3]])
   // Sealed during the race: what was already run is what it started from.
   expect(posterOf(record({ seal: seal({ lap: 4, plan: { stops: [6], laps: 8 } }) }), ['max', 'léa']).planned!.map((r) => r.laps)).toEqual([3, 3, 2])
+  // Sealed as the stop ends, and in the lap the race then ended in.
+  expect(posterOf(record({ seal: seal({ lap: 3, plan: { stops: [6], laps: 8 } }) }), ['max', 'léa']).planned!.map((r) => r.laps)).toEqual([3, 3, 2])
+  expect(posterOf(record({ seal: seal({ lap: 7, plan: { stops: [], laps: 8 } }) }), ['max', 'léa']).planned!.map((r) => r.laps)).toEqual([3, 5])
 })
 
 test('otherwise_what_each_stint_expected_when_it_started', () => {
@@ -54,5 +57,7 @@ test('a_race_not_finished_or_without_a_result_says_so', () => {
 })
 
 test('coming_in_to_stop_for_good_is_no_stop', () => {
+  // The lap in and the lap out of one stop.
+  expect(posterOf(record({ laps: laps.map((l) => (l.lap === 4 ? { ...l, pit_lap: true, stationary_s: 50 } : l)) }), []).stops).toBe('1')
   expect(posterOf(record({ laps: laps.map((l) => (l.lap === 7 ? { ...l, pit_lap: true } : l)) }), []).stops).toBe('1')
 })

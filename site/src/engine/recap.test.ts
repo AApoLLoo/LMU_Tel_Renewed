@@ -1,7 +1,7 @@
 import { demoSnapshot } from '../live/demo'
 import { driverPace } from './driverPace'
 import { drivenSeconds } from './driveTime'
-import { bestLap, isOver, lapBars, moments, recapText } from './recap'
+import { bestLap, isOver, lapBars, moments, recapText, visits } from './recap'
 
 const snap = demoSnapshot(6 * 3600)
 const lap = (n: number, over: object = {}) => ({ ...snap.laps[0]!, lap: n, lap_time: 100 + n, pit_lap: false, invalidated: false, stationary_s: null, driver: 'max', ...over })
@@ -28,6 +28,19 @@ test('moments_in_race_order_with_the_driver_change', () => {
     [3, 'Neutralisation', 'en cours'],
     [4, 'Arrêt au stand', ''],
   ])
+})
+
+test('a_stop_is_told_once_though_two_laps_touch_the_pits', () => {
+  const pit = (n: number, stationary_s: number | null = null, driver = 'max') => lap(n, { pit_lap: true, stationary_s, driver })
+  // As the game gives them: the lap in, then the lap of the stop; here two stops in a row.
+  const real = [lap(28), pit(29), pit(30, 52.6), pit(31), pit(32, 11.2), lap(33)]
+  expect(visits(real)).toEqual([{ lap: 29, stopS: 52.6, from: 'max', to: 'max' }, { lap: 31, stopS: 11.2, from: 'max', to: 'max' }])
+  expect(moments(real, []).filter((m) => m.kind === 'stop').map((m) => [m.lap, m.text])).toEqual([[29, "53 s à l'arrêt"], [31, "11 s à l'arrêt"]])
+  // The box is before the line: the stop, then the lap out.
+  expect(visits([pit(5, 40), pit(6), lap(7)]).map((v) => [v.lap, v.stopS])).toEqual([[5, 40]])
+  expect(visits([pit(5, 40), pit(6, 30), lap(7)]).map((v) => [v.lap, v.stopS])).toEqual([[5, 40], [6, 30]])
+  // The driver changes in the middle of the two laps.
+  expect(visits([lap(4), pit(5), pit(6, 60, 'lea'), lap(7, { driver: 'lea' })])).toEqual([{ lap: 5, stopS: 60, from: 'max', to: 'lea' }])
 })
 
 test('one_very_slow_lap_does_not_flatten_the_bars', () => {

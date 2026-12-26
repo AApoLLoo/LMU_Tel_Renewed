@@ -27,7 +27,7 @@ test('a_race_not_finished_gives_no_podium', () => {
 
 test('a_race_without_a_kept_result_is_told_apart', () => {
   const [y] = seasons([session({ result: null }), session()], null)
-  expect(y).toMatchObject({ started: 2, finished: 1, unknown: 1 })
+  expect(y).toMatchObject({ started: 1, finished: 1, unknown: 1 })
 })
 
 test('a_race_never_driven_was_not_started_and_the_one_being_run_is_not_over', () => {

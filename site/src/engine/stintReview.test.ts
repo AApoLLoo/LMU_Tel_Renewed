@@ -57,6 +57,15 @@ test('review_compares_each_stint_to_its_frozen_plan', () => {
   expect(second).toMatchObject({ index: 1, running: true, plan: null, stopS: null, balanceS: null })
 })
 
+test('a_stop_past_the_line_still_ends_the_stint_before', () => {
+  const laps = [lap(1), lap(2), lap(3, { pit_lap: true }), lap(4, { pit_lap: true, stationary_s: 52.6 }), lap(5)]
+  const runs = [{ driver: 'max', first_lap: 1, last_lap: 3, laps: 3 }, { driver: 'max', first_lap: 4, last_lap: 5, laps: 2 }]
+  const stops = (all: typeof laps) => reviewStints({ runs, laps: all, plan: DEFAULT_PLAN, session: 'S1', currentIndex: 1 }).map((r) => r.stopS)
+  expect(stops(laps)).toEqual([52.6, null])
+  // The stint is not over until the next lap.
+  expect(stops([...laps.slice(0, 4), lap(5, { pit_lap: true, stationary_s: 40 })])).toEqual([52.6, null])
+})
+
 test('review_ignores_a_plan_frozen_in_another_session', () => {
   const plan = freezeStint(DEFAULT_PLAN, 'OLD', 0, { driver: 'max', laps: 5, lapTime: 100, fuelPerLap: 2.9, vePerLap: 0, stopS: null })
   const [only] = reviewStints({ runs: [{ driver: 'max', first_lap: 1, last_lap: 2, laps: 2 }], laps: [lap(1), lap(2)], plan, session: 'S1', currentIndex: 0 })

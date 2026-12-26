@@ -99,6 +99,13 @@ body {
 }
 .band-still *, .band-still *::before, .band-still *::after { animation-play-state: paused; }
 
+/* In a long race a stint is too narrow for a name: its colour says who, the tyres go above the laps. */
+.stint { container-type: inline-size; }
+@container (max-width: 2.5rem) {
+  .stint-name { display: none; }
+  .stint-load { flex-direction: column; align-items: flex-start; }
+}
+
 /* What just changed in the standings lights up, then fades. */
 @keyframes flash-won { from { background-color: rgba(52, 211, 153, 0.4); } }
 @keyframes flash-lost { from { background-color: rgba(248, 113, 113, 0.35); } }

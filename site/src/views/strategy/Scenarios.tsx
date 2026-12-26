@@ -199,10 +199,10 @@ export function Scenarios({ base: measured, plan, edit, undo, selected, onSelect
                     <button key={s.id} type="button" aria-label={`${l.name}, relais ${s.id + 1} · ${s.driver}`} data-laps={s.to - s.from}
                       onClick={() => { setActive(l.id); onSelect(s.id) }}
                       title={`Relais ${s.id + 1} · ${s.driver} · ${s.to - s.from} tours · ${s.wet ? 'pneus pluie' : i ? TYRES[s.tyres] : 'départ'}`}
-                      className={`absolute inset-y-0 overflow-hidden rounded-md border-r-2 border-transparent bg-clip-padding px-1.5 text-left text-xs font-semibold leading-tight text-ink-deep ${on && s.id === selected ? 'outline outline-2 outline-offset-1 outline-white' : ''} ${on ? '' : 'brightness-[.8]'}`}
+                      className={`stint absolute inset-y-0 overflow-hidden rounded-md border-r-2 border-transparent bg-clip-padding px-1.5 text-left text-xs font-semibold leading-tight text-ink-deep ${on && s.id === selected ? 'outline outline-2 outline-offset-1 outline-white' : ''} ${on ? '' : 'brightness-[.8]'}`}
                       style={{ left: x(s.startS), width: `${((s.endS - s.startS) / (t1 - t0)) * 100}%`, backgroundColor: s.color }}>
-                      <span className="block truncate">{s.driver}</span>
-                      <span className="flex items-center gap-1 font-mono">{(i > 0 || s.wet) && <TyreMark n={s.tyres} wet={s.wet} />}{s.to - s.from}</span>
+                      <span className="stint-name block truncate">{s.driver}</span>
+                      <span className="stint-load flex items-center gap-1 font-mono">{(i > 0 || s.wet) && <TyreMark n={s.tyres} wet={s.wet} />}{s.to - s.from}</span>
                       {i < l.sim.stints.length - 1 && (
                         <span data-testid={`edge-${s.id}`} aria-hidden className="absolute inset-y-0 right-0 w-3 cursor-ew-resize border-r-4 border-ink-deep/30 hover:border-ink-deep"
                           onClick={(e) => e.stopPropagation()}

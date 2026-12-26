@@ -18,17 +18,27 @@ const valid = (l: LapRecord) => !l.pit_lap && !l.invalidated && l.lap_time !== n
 export const bestLap = (laps: LapRecord[]) =>
   laps.filter(valid).reduce<LapRecord | null>((best, l) => (best === null || l.lap_time! < best.lap_time! ? l : best), null)
 
+export interface Visit { /** The one it began in. */ lap: number; stopS: number | null; /** The driver before, and after. */ from: string; to: string }
+
+/** Our visits to the pits. With the line in the pit lane, two laps touch each: the one in and the one out, a single one with the stop. */
+export function visits(laps: LapRecord[]): Visit[] {
+  const out: Visit[] = []
+  laps.forEach((l, i) => {
+    if (!l.pit_lap) return
+    const open = out[out.length - 1]
+    if (open && l.lap === open.lap + 1 && (open.stopS === null || l.stationary_s === null)) open.stopS ??= l.stationary_s
+    else out.push({ lap: l.lap, stopS: l.stationary_s, from: l.driver, to: laps[i + 1]?.driver ?? l.driver })
+  })
+  return out
+}
+
 /** Our stops, our best lap and the cautions, in race order. */
 export function moments(laps: LapRecord[], cautions: { from: number; to: number | null; lap: number }[]): Moment[] {
-  const out: Moment[] = laps.flatMap((l, i) => {
-    if (!l.pit_lap) return []
-    const next = laps[i + 1]?.driver
-    return [{
-      lap: l.lap, kind: 'stop' as const,
-      title: next && next !== l.driver ? `${l.driver} passe le volant à ${next}` : 'Arrêt au stand',
-      text: l.stationary_s === null ? '' : `${l.stationary_s.toFixed(0)} s à l'arrêt`,
-    }]
-  })
+  const out: Moment[] = visits(laps).map((v) => ({
+    lap: v.lap, kind: 'stop' as const,
+    title: v.to === v.from ? 'Arrêt au stand' : `${v.from} passe le volant à ${v.to}`,
+    text: v.stopS === null ? '' : `${v.stopS.toFixed(0)} s à l'arrêt`,
+  }))
   const best = bestLap(laps)
   if (best) out.push({ lap: best.lap, kind: 'best', title: `Meilleur tour, ${lapTime(best.lap_time)}`, text: best.driver })
   for (const c of cautions) out.push({ lap: c.lap, kind: 'caution', title: 'Neutralisation', text: c.to === null ? 'en cours' : duration(c.to - c.from) })

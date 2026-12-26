@@ -67,7 +67,7 @@ export function Progress({ driven }: { driven: () => Promise<DrivenRun[]> }) {
                 </tbody>
               </table>
             </div>
-            <p className="max-w-prose text-sm text-fg-3">Piste sèche seulement. L'écart entre tes tours vient des séries d'au moins {MIN_CLEAN} tours propres : plus il est petit, plus tu es régulier.</p>
+            <p className="max-w-prose text-sm text-fg-3">Piste sèche seulement. L'écart entre tes tours vient des séries d'au moins {MIN_CLEAN} tours propres&nbsp;: plus il est petit, plus tu es régulier.</p>
           </>
         )}
     </section>

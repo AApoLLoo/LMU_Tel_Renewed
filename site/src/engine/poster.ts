@@ -4,7 +4,7 @@ import { dateText, lapTime } from '../format'
 import type { RaceRecord } from '../protocol'
 import { parsePlan, type RacePlan } from '../strategy/plan'
 import { driverColors } from './inputs'
-import { bestLap } from './recap'
+import { bestLap, visits } from './recap'
 
 /** Nobody is known at the wheel. */
 const NOBODY = '#5b6b8c'
@@ -34,7 +34,7 @@ function plannedOf({ session, laps, stints, seal }: RaceRecord, plan: RacePlan):
     // Alone at the wheel, it is no guess.
     const drivers = new Set(laps.map((l) => l.driver))
     const only = drivers.size === 1 ? [...drivers][0]! : null
-    const before = laps.filter((l) => l.pit_lap && l.lap <= seal.lap).map((l) => l.lap)
+    const before = stints.slice(0, -1).map((s) => s.last_lap).filter((lap) => lap <= seal.lap)
     return steps([...before, ...seal.plan.stops, seal.plan.laps]).map((n, i) => ({ driver: frozen[i]?.driver ?? only, laps: n }))
   }
   const each = stints.map((_, i) => frozen[i])
@@ -63,7 +63,7 @@ export function posterOf(record: RaceRecord, members: string[]): Poster {
     ...placeOf(record),
     laps: String(result?.laps ?? laps.length),
     // Coming in on the last lap is no stop.
-    stops: String(laps.slice(0, -1).filter((l) => l.pit_lap).length),
+    stops: String(visits(laps).filter((v) => v.lap < laps[laps.length - 1]!.lap).length),
     best: best && { time: lapTime(best.lap_time), driver: best.driver },
     planned: plannedOf(record, plan)?.map((r) => ({ ...r, color: r.driver === null ? NOBODY : colorOf(r.driver) })) ?? null,
     done: stints.map((s) => ({ driver: s.driver, laps: s.laps, color: colorOf(s.driver) })),

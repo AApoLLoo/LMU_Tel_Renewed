@@ -9,6 +9,7 @@ export interface Year {
   drivenS: number
   /** The most time first. */
   drivers: { driver: string; drivenS: number }[]
+  /** Those whose end is known. */
   started: number
   finished: number
   /** In the class, like the wins. */
@@ -37,7 +38,7 @@ export function seasons(sessions: SeasonSession[], live: string | null): Year[] 
       year,
       drivenS: [...hours.values()].reduce((a, b) => a + b, 0),
       drivers: [...hours].map(([driver, drivenS]) => ({ driver, drivenS })).sort((a, b) => b.drivenS - a.drivenS),
-      started: races.length,
+      started: races.filter((s) => s.result !== null).length,
       finished: races.filter(finished).length,
       podiums: places.filter((p) => p <= PODIUM).length,
       wins: places.filter((p) => p === 1).length,

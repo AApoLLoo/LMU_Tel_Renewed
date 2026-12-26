@@ -2,6 +2,7 @@
 import type { LapRecord, Stint as StintRun } from '../protocol'
 import type { FrozenStint, RacePlan } from '../strategy/plan'
 import { vePercent } from './inputs'
+import { visits } from './recap'
 import { median } from './rivals'
 import type { StrategyData } from './strategyEngine'
 import { tyreWear, wearFromLaps } from './tyreWear'
@@ -61,6 +62,7 @@ export interface StintReview {
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 
 export function reviewStints(p: { runs: StintRun[]; laps: LapRecord[]; plan: RacePlan; session: string | null; currentIndex: number }): StintReview[] {
+  const pits = visits(p.laps)
   const frozen = p.session && p.plan.frozen.session === p.session ? p.plan.frozen.stints : {}
   return p.runs.map((run, index) => {
     const laps = p.laps.filter((l) => l.lap >= run.first_lap && l.lap <= run.last_lap)
@@ -70,7 +72,8 @@ export function reviewStints(p: { runs: StintRun[]; laps: LapRecord[]; plan: Rac
     const timed = clean.filter((l) => !l.invalidated && l.lap_time !== null && l.lap_time > 0).map((l) => l.lap_time!)
     const paceS = median(timed)
     const last = laps[laps.length - 1]
-    const stopS = !running && last?.pit_lap ? last.stationary_s : null
+    // The game may count it in the next lap, the one out of the pits.
+    const stopS = running ? null : pits.find((v) => v.lap === last?.lap)?.stopS ?? null
     // Off the pit laps: new tyres put on at the stop would read as a new set.
     const perLap = tyreWear(wearFromLaps(clean))?.perLap.filter((w): w is number => w !== null) ?? []
     const wear = mean(perLap)
