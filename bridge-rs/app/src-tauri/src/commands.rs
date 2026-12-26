@@ -699,8 +699,7 @@ pub async fn quit(app: AppHandle) {
     stop_engine(&app);
     let state = app.state::<AppState>();
     let close = async { state.core.lock().await.close().await };
-    // A server that does not answer must not keep the app open.
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(6), close).await;
+    let _ = tokio::time::timeout(CLOSE_WAIT, close).await;
     app.exit(0);
 }
 
@@ -1028,6 +1027,10 @@ fn on_track(state: &UiState) -> bool {
     matches!(state.driver.state, DriverState::Driving | DriverState::Pit)
 }
 
+/// A server that does not answer must not keep the app open.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
+const DRIVING: &str = "Mise à jour impossible pendant que tu roules : réessaie depuis les menus du jeu";
+
 /// An update never installs while the driver is in the car: the restart would cut the telemetry.
 pub fn can_install_update(state: &UiState) -> bool {
     !on_track(state)
@@ -1038,7 +1041,7 @@ struct UpdateAvailable {
     version: String,
 }
 
-/// Called once at startup; tells the UI when a newer signed release exists.
+/// Tells the UI when a newer signed release exists.
 pub async fn check_update(app: AppHandle) {
     use tauri_plugin_updater::UpdaterExt;
     let found = match app.updater() {
@@ -1047,8 +1050,9 @@ pub async fn check_update(app: AppHandle) {
     };
     match found {
         Ok(Some(update)) => {
-            let _ = app.emit("update-available", UpdateAvailable { version: update.version.clone() });
+            let version = update.version.clone();
             *app.state::<AppState>().update.lock().await = Some(update);
+            let _ = app.emit("update-available", UpdateAvailable { version });
         }
         Ok(None) => {}
         Err(e) => app_log(&app).log(Level::Warn, format!("Vérification des mises à jour impossible : {e}")),
@@ -1058,9 +1062,29 @@ pub async fn check_update(app: AppHandle) {
 #[tauri::command]
 pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     if !can_install_update(&current_ui(&state)) {
-        return Err("Mise à jour impossible pendant que tu roules : réessaie depuis les menus du jeu".into());
+        return Err(DRIVING.into());
     }
-    let update = state.update.lock().await.take().ok_or("Aucune mise à jour disponible")?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("Échec de la mise à jour : {e}"))?;
-    app.restart()
+    // Held to the end: one at a time. The update stays there, to try again after a failure.
+    let found = state.update.try_lock().map_err(|_| "Mise à jour déjà en cours")?;
+    let update = found.as_ref().ok_or("Aucune mise à jour disponible")?;
+    let failed = |e| format!("Échec de la mise à jour : {e}");
+    let installer = update.download(|_, _| {}, || {}).await.map_err(failed)?;
+    // It took a while.
+    if !can_install_update(&current_ui(&state)) {
+        return Err(DRIVING.into());
+    }
+    stop_engine(&app);
+    let mut core = state.core.lock().await;
+    let _ = tokio::time::timeout(CLOSE_WAIT, core.close()).await;
+    // Ends this process. The installer starts the new version.
+    let why = update.install(installer).map_err(failed);
+    core.open_space(&site_dir(&app)).await;
+    show_space(&app, &core);
+    why
+}
+
+/// The version of the update found, for a page that opens after.
+#[tauri::command]
+pub async fn get_update(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    Ok(state.update.lock().await.as_ref().map(|u| u.version.clone()))
 }

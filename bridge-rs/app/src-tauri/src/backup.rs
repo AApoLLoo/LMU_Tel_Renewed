@@ -258,6 +258,33 @@ mod tests {
         assert!(list(dir).is_empty());
     }
 
+    /// The PC went off in the middle of a copy.
+    #[test]
+    fn a_copy_cut_short_is_no_backup() {
+        let t = folder();
+        let dir = t.path();
+        std::fs::create_dir_all(dir.join("sauvegardes/en cours")).unwrap();
+        std::fs::write(dir.join("sauvegardes/en cours/vieux.db"), "à moitié").unwrap();
+        assert!(list(dir).is_empty());
+        assert!(restore(dir, "en cours", "x").is_err() && remove(dir, "en cours").is_err());
+        before_update(dir, "2", "2026-01-01").unwrap();
+        assert_eq!(names(dir), ["2026-01-01, version d'avant"]);
+        assert!(!dir.join("sauvegardes/2026-01-01, version d'avant/vieux.db").exists());
+    }
+
+    #[test]
+    fn data_already_aside_come_back_when_the_copy_cannot_take_their_place() {
+        let t = folder();
+        let dir = t.path();
+        before_update(dir, "2", "2026-01-01").unwrap();
+        // Tampered with: it would go in the place of all the copies.
+        std::fs::create_dir(dir.join("sauvegardes/2026-01-01, version d'avant/sauvegardes")).unwrap();
+        std::fs::write(dir.join("solo/nmfs.db"), "maintenant").unwrap();
+        assert!(restore(dir, "2026-01-01, version d'avant", "2026-01-02").is_err());
+        assert_eq!((read(dir, "config.json"), read(dir, "solo/nmfs.db")), ("réglages".into(), "maintenant".into()));
+        assert_eq!(names(dir), ["2026-01-01, version d'avant"]);
+    }
+
     #[test]
     fn dates_sort_as_names() {
         let d = date_name();

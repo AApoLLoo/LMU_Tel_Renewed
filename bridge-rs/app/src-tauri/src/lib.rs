@@ -35,6 +35,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
 
+const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 const ACCOUNT_KEY: &str = "nmfs-bridge";
 const TEAM_KEY: &str = "nmfs-bridge-equipe";
 const PADDOCK_KEY: &str = "nmfs-bridge-paddock";
@@ -104,6 +105,7 @@ pub fn run() {
             commands::choose_team,
             commands::get_boot_state,
             commands::set_options,
+            commands::get_update,
             commands::install_update,
             commands::set_mode,
             commands::retry_solo,
@@ -177,7 +179,11 @@ pub fn run() {
                 commands::restart_engine(&handle, &core);
                 shell::open_site(&handle, &core);
                 drop(core);
-                commands::check_update(handle.clone()).await;
+                // The app stays open for days, beside the clock.
+                loop {
+                    commands::check_update(handle.clone()).await;
+                    tokio::time::sleep(UPDATE_EVERY).await;
+                }
             });
             Ok(())
         })

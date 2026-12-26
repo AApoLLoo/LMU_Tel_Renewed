@@ -160,7 +160,8 @@ mod tests {
         Journal::open(dir.path()).unwrap().write("après\n").unwrap();
         let report = text(dir.path(), &[("Mode", "seul".into())]);
         assert!(report.contains("Mode : seul\n") && report.ends_with("la dernière\naprès\n"), "{}", &report[report.len() - 200..]);
-        assert!(report.lines().count() < LINES + 20);
+        // The one before is in it too.
+        assert!((1000..LINES + 20).contains(&report.lines().count()));
         assert!(report.contains(concat!("Version : ", env!("CARGO_PKG_VERSION"))));
     }
 }

@@ -1,4 +1,5 @@
-import { Download, PanelLeftOpen, RotateCw } from "lucide-react";
+import { PanelLeftOpen, RotateCw } from "lucide-react";
+import type { ReactNode } from "react";
 import { api } from "../api";
 import type { UiState } from "../bindings/UiState";
 import { bridgeStatus, type Link } from "../status";
@@ -15,10 +16,10 @@ function Light({ label, link }: { label: string; link: Link }) {
   );
 }
 
-type Props = { state: UiState; update: { version: string } | null; onInstall: () => void; onOpen: () => void };
+type Props = { state: UiState; update: ReactNode; onOpen: () => void };
 
 /** The folded bridge: one line above the site. */
-export default function Bar({ state, update, onInstall, onOpen }: Props) {
+export default function Bar({ state, update, onOpen }: Props) {
   const st = bridgeStatus(state);
   return (
     <header className="flex h-screen items-center gap-5 overflow-hidden border-b border-line pr-2 pl-4">
@@ -27,12 +28,7 @@ export default function Bar({ state, update, onInstall, onOpen }: Props) {
       <Light label="Serveur" link={st.server} />
       {state.lap != null && <span className="font-mono whitespace-nowrap">{`Tour ${state.lap}`}</span>}
       <div className="ml-auto flex items-center gap-1">
-        {update && (
-          <button className="btn h-8 px-3 whitespace-nowrap" onClick={onInstall}>
-            <Download size={16} strokeWidth={1.5} aria-hidden />
-            Mise à jour {update.version}
-          </button>
-        )}
+        {update}
         <button className="icon-btn" aria-label="Recharger le site" title="Recharger le site" onClick={() => api.reloadSite()}>
           <RotateCw size={16} strokeWidth={1.5} aria-hidden />
         </button>

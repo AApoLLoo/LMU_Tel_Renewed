@@ -1,4 +1,4 @@
-import { Download, LogOut, PanelLeftClose, Settings as SettingsIcon } from "lucide-react";
+import { LogOut, PanelLeftClose, Settings as SettingsIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, on } from "./api";
 import type { BootState } from "./bindings/BootState";
@@ -14,6 +14,7 @@ import Settings from "./screens/Settings";
 import SoloError from "./screens/SoloError";
 import Team from "./screens/Team";
 import TeamPicker from "./screens/TeamPicker";
+import UpdateButton from "./screens/UpdateButton";
 
 type Screen = "loading" | "solo_error" | "login" | "teams" | "race" | "logs" | "team" | "settings";
 
@@ -45,7 +46,9 @@ export default function App() {
   const [ui, setUi] = useState<UiState>(EMPTY_UI);
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [unfolded, setUnfolded] = useState(false);
-  const [update, setUpdate] = useState<{ version: string; error?: string } | null>(null);
+  const [newVersion, setNewVersion] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const loadTeam = useCallback(async () => setTeam(await api.getTeam()), []);
@@ -66,13 +69,15 @@ export default function App() {
         // Nothing is recorded any more.
         if (state.role === "ended") setUi(EMPTY_UI);
       }),
-      on<{ version: string }>("update-available", (u) => setUpdate(u)),
+      on<{ version: string }>("update-available", (u) => setNewVersion(u.version)),
       on<null>("auth-expired", () => {
         setUi(EMPTY_UI);
         setUnfolded(false);
         refresh();
       }),
     ];
+    // It may have been found before this page listened.
+    api.getUpdate().then((version) => version && setNewVersion(version));
     return () => offs.forEach((off) => off());
   }, [refresh]);
 
@@ -89,12 +94,15 @@ export default function App() {
   }, [open]);
 
   async function installUpdate() {
+    setInstalling(true);
+    setUpdateError(null);
     try {
       await api.installUpdate();
     } catch (e) {
-      setUpdate((u) => u && { ...u, error: errorText(e) });
+      setUpdateError(errorText(e));
       setUnfolded(true);
     }
+    setInstalling(false);
   }
 
   async function modeChanged(next?: Screen) {
@@ -114,7 +122,8 @@ export default function App() {
     refresh("login");
   }
 
-  if (!open) return <Bar state={ui} update={update} onInstall={installUpdate} onOpen={() => setUnfolded(true)} />;
+  const update = newVersion && <UpdateButton version={newVersion} installing={installing} onInstall={installUpdate} />;
+  if (!open) return <Bar state={ui} update={update} onOpen={() => setUnfolded(true)} />;
   return (
     <div className="flex h-screen flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
@@ -128,12 +137,7 @@ export default function App() {
           <h1 className="text-[15px] font-semibold italic">NMFS</h1>
         )}
         <div className="ml-auto flex items-center gap-1">
-          {update && (
-            <button className="btn h-8 px-3" onClick={installUpdate}>
-              <Download size={16} strokeWidth={1.5} aria-hidden />
-              Mise à jour {update.version}
-            </button>
-          )}
+          {update}
           {inRace && (
             <>
               <button className="icon-btn" aria-label="Réglages" title="Réglages" onClick={() => setScreen("settings")}>
@@ -153,9 +157,9 @@ export default function App() {
           )}
         </div>
       </header>
-      {update?.error && (
+      {updateError && (
         <p role="status" className="border-b border-line px-4 py-2 text-xs text-neg">
-          {update.error}
+          {updateError}
         </p>
       )}
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -184,7 +188,7 @@ export default function App() {
           />
         )}
         {screen === "settings" && boot && (
-          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onTeam={openTeam} onInstall={installUpdate} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
+          <Settings boot={boot} update={update} onChanged={() => refresh("settings")} onModeChanged={modeChanged} onTeam={openTeam} onChangeTeam={() => setScreen("teams")} onBack={() => setScreen("race")} />
         )}
       </main>
       {(inRace || screen === "settings") && (

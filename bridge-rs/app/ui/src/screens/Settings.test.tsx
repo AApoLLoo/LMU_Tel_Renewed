@@ -14,7 +14,7 @@ const boot: BootState = {
 
 function setup(state = boot) {
   const onChanged = vi.fn();
-  render(<Settings boot={state} update={null} onChanged={onChanged} onModeChanged={() => {}} onTeam={() => {}} onInstall={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
+  render(<Settings boot={state} update={null} onChanged={onChanged} onModeChanged={() => {}} onTeam={() => {}} onChangeTeam={() => {}} onBack={() => {}} />);
   return { onChanged };
 }
 

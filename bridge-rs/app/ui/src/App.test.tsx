@@ -160,6 +160,33 @@ it("shows_why_an_update_cannot_install_from_the_bar", async () => {
   expect(lastPanel()).toEqual({ open: true });
 });
 
+it("offers_an_update_found_before_the_page_listened", async () => {
+  const base = invokeMock.getMockImplementation()!;
+  invokeMock.mockImplementation((cmd: string, args?: unknown) => (cmd === "get_update" ? Promise.resolve("0.2.0") : base(cmd, args)));
+  render(<App />);
+  expect(await screen.findByRole("button", { name: /Mise à jour 0.2.0/ })).toBeTruthy();
+});
+
+it("installs_an_update_once_and_can_try_again", async () => {
+  const base = invokeMock.getMockImplementation()!;
+  let fail = (_why: string) => {};
+  invokeMock.mockImplementation((cmd: string, args?: unknown) => (cmd === "install_update" ? new Promise((_, no) => (fail = no)) : base(cmd, args)));
+  render(<App />);
+  await screen.findByRole("button", { name: "Bridge" });
+  await act(async () => emit("update-available", { version: "0.2.0" }));
+  await click(/Mise à jour 0.2.0/);
+  const busy = screen.getByRole("button", { name: /Installation/ }) as HTMLButtonElement;
+  expect(busy.disabled).toBe(true);
+  // Looked for again meanwhile.
+  await act(async () => emit("update-available", { version: "0.2.0" }));
+  expect(screen.queryByRole("button", { name: /Mise à jour 0.2.0/ })).toBeNull();
+  await act(async () => fail("Échec de la mise à jour : coupure"));
+  expect(screen.getByText("Échec de la mise à jour : coupure")).toBeTruthy();
+  await click(/Mise à jour 0.2.0/);
+  expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "install_update")).toHaveLength(2);
+  expect(screen.queryByText("Échec de la mise à jour : coupure")).toBeNull();
+});
+
 it("settings_keep_the_tabs", async () => {
   boot = solo;
   render(<App />);

@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
-import { useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { api, errorText } from "../api";
 import type { BootState } from "../bindings/BootState";
 import type { Mode } from "../bindings/Mode";
@@ -9,12 +9,11 @@ import Backups from "./Backups";
 
 type Props = {
   boot: BootState;
-  update: { version: string } | null;
+  update: ReactNode;
   onChanged: () => void;
   onModeChanged: () => void;
   /** The team race has its own screen: open one, or join one. */
   onTeam: () => void;
-  onInstall: () => void;
   onChangeTeam: () => void;
   onBack: () => void;
 };
@@ -39,7 +38,7 @@ function Switch({ label, help, on, onToggle }: { label: string; help: string; on
   );
 }
 
-export default function Settings({ boot, update, onChanged, onModeChanged, onTeam, onInstall, onChangeTeam, onBack }: Props) {
+export default function Settings({ boot, update, onChanged, onModeChanged, onTeam, onChangeTeam, onBack }: Props) {
   const [options, setOptions] = useState<Options>(() => {
     const { record_laps, debug, relay, notify, server_url, site_url } = boot.config;
     return { record_laps, debug, relay, notify, server_url, site_url };
@@ -133,12 +132,7 @@ export default function Settings({ boot, update, onChanged, onModeChanged, onTea
         )}
         <div className="mt-auto flex items-center justify-between">
           <span className="font-mono text-xs text-fg-3">version {boot.version}</span>
-          {update && (
-            <button className="btn h-8 px-3" onClick={onInstall}>
-              <Download size={16} strokeWidth={1.5} aria-hidden />
-              Mise à jour {update.version}
-            </button>
-          )}
+          {update}
         </div>
       </div>
     </div>

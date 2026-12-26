@@ -18,6 +18,8 @@ export const api = {
   retrySolo: () => invoke<void>("retry_solo"),
   setPanel: (open: boolean) => invoke<void>("set_panel", { open }),
   reloadSite: () => invoke<void>("reload_site"),
+  /** The version found, if any. */
+  getUpdate: () => invoke<string | null>("get_update"),
   installUpdate: () => invoke<void>("install_update"),
   getTeam: () => invoke<TeamInfo>("get_team"),
   teamOpen: (name: string) => invoke<void>("team_open", { name }),
