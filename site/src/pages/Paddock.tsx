@@ -137,6 +137,7 @@ export function Paddock() {
         <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold italic">{info?.name || 'Paddock'}</h1>
         {info && (
           <div className="flex gap-2">
+            {info.garages.length > 0 && <Link to="/paddock/mur" className="flex min-h-10 items-center rounded-[9px] bg-ink-raised px-4 text-sm font-medium text-fg-1 hover:bg-ink-hover">Mur d'écrans</Link>}
             <Button variant="primary" onClick={() => setAsking('invite')}>Inviter</Button>
             <Button variant="ghost" onClick={() => setAsking('leave')}>Quitter</Button>
           </div>

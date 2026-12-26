@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { Garage, PaddockState } from '../protocol'
 import { renderApp, server, where, type Routes } from '../test/app'
+import { garage, info, state } from '../test/paddock'
 
-const garage = (g: Partial<Garage> = {}): Garage => ({ id: 'v', name: 'Vortex', here: true, no_direct: false, seen_ms: 0, level: 'open', live: null, setup: false, setups: 0, visit: { token: 'visite', team_id: 'equipe' }, ...g })
-const paddock = (garages: Garage[]): PaddockState => ({ me: 'Antoine', problem: null, paddock: { name: 'Les potes', code: 'PADDOCK-abc', seen_by: 1, mine: { team_id: 'seul', name: 'Antoine', level: 'open', show_setup: false, offered: [] }, garages } })
+const paddock = (garages: Garage[]): PaddockState => state(info({ garages }))
 const session = (id: string, laps = 1) => ({ id, kind: 'practice', track: 'Spa', started_at_ms: 0, laps })
 const lap = { lap: 1, driver_name: 'Max', lap_time: 91.2, invalidated: false, avg_speed_kmh: 180, sample_count: 1, has_samples: true }
 

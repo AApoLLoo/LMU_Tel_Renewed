@@ -12,6 +12,7 @@ const Demo = lazy(() => import('./pages/Demo').then((m) => ({ default: m.Demo })
 const Paddock = lazy(() => import('./pages/Paddock').then((m) => ({ default: m.Paddock })))
 const TeamAdmin = lazy(() => import('./pages/TeamAdmin').then((m) => ({ default: m.TeamAdmin })))
 const Teams = lazy(() => import('./pages/Teams').then((m) => ({ default: m.Teams })))
+const PaddockWall = lazy(() => import('./pages/Wall').then((m) => ({ default: m.PaddockWall })))
 const Visit = lazy(() => import('./pages/Visit').then((m) => ({ default: m.Visit })))
 
 const loading = <Loading className="p-6" />
@@ -32,6 +33,7 @@ export function AppRoutes({ makeSocket }: { makeSocket?: (url: string) => WebSoc
         <Route path="/equipe/:id" element={<SignedIn><Dashboard makeSocket={makeSocket} /></SignedIn>} />
         <Route path="/equipe/:id/membres" element={<SignedIn><TeamAdmin /></SignedIn>} />
         <Route path="/paddock" element={<SignedIn><Paddock /></SignedIn>} />
+        <Route path="/paddock/mur" element={<SignedIn><PaddockWall makeSocket={makeSocket} /></SignedIn>} />
         <Route path="/paddock/:garage" element={<SignedIn><Visit makeSocket={makeSocket} /></SignedIn>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

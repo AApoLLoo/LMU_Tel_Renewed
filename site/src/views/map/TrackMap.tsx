@@ -29,7 +29,8 @@ const onTrack = (f: Field): TrackPoint[] =>
 
 const Waiting = () => <p className="m-auto p-6 text-sm text-fg-2">En attente des positions des voitures.</p>
 
-export function TrackMap() {
+/** `compact`: a screen among others, without the legend. */
+export function TrackMap({ compact = false }: { compact?: boolean }) {
   const { store, loadTrack } = useDashboard()
   const field = useLive(store, (s) => s.field)
   const sessionId = useLive(store, (s) => s.session?.session_id ?? null)
@@ -108,7 +109,7 @@ export function TrackMap() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {field && !closed && <p className="text-sm text-fg-2">Le circuit se dessine dès que des voitures roulent{share !== null ? ` (${share} % connu)` : ''}.</p>}
-      <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="min-h-0 w-full flex-1 basis-80" role="group" aria-label="Carte du circuit">
+      <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={`min-h-0 w-full flex-1 ${compact ? 'basis-40' : 'basis-80'}`} role="group" aria-label="Carte du circuit">
         {pit.length > 1 && <path data-testid="pit-lane" d={line(pit)} fill="none" stroke="#7c8aa5" strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" />}
         <path key={`edge${closed}`} d={d} pathLength={1} className={closed ? 'track-draw' : undefined} fill="none" stroke={caution ? YELLOW : '#33466a'} style={{ transition: 'stroke 500ms ease-out' }} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />
         {parts.map((r, i) => (
@@ -160,7 +161,7 @@ export function TrackMap() {
           )
         })}
       </svg>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-3">
+      {!compact && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-3">
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border-2 border-us bg-white" />Nous</span>
         {classes.map((c) => (
           <span key={c.id} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: c.color }} />{c.label}</span>
@@ -168,7 +169,7 @@ export function TrackMap() {
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border-2 border-fg-3" />Aux stands</span>
         {pit.length > 1 && <span className="flex items-center gap-1.5"><span className="h-1 w-4 rounded-full bg-[#7c8aa5]" />Voie des stands</span>}
         <span>Un clic sur une voiture affiche son nom</span>
-      </div>
+      </div>}
     </div>
   )
 }

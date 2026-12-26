@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
 import { DashboardShell } from '../dashboard/DashboardShell'
 import type { DashboardValue, SavedSource, TrainingSource } from '../dashboard/context'
 import { traceSource } from '../dashboard/sources'
-import { connectLive, type Connection, type WebSocketLike } from '../live/connection'
-import { createLiveStore } from '../live/store'
+import type { WebSocketLike } from '../live/connection'
+import { useLiveStore } from '../live/useLiveStore'
 import { isSolo } from '../solo'
 import type { RacePlan } from '../strategy/plan'
 import { loadSessionTrack } from '../views/map/track'
@@ -20,29 +20,16 @@ export function Dashboard({ makeSocket }: { makeSocket?: (url: string) => WebSoc
   const { token, user, logout, client } = useAuth()
   const navigate = useNavigate()
   const { lineup, members } = useTeam(id)
-  const [store] = useState(createLiveStore)
-  const conn = useRef<Connection | null>(null)
-
+  const { store, connection, rejected } = useLiveStore({ url: siteSocketUrl(SERVER_URL), token, teamId: id, makeSocket })
   useEffect(() => {
-    if (!token) return
-    const c = connectLive({
-      url: siteSocketUrl(SERVER_URL),
-      token,
-      teamId: id,
-      store,
-      makeSocket,
-      onRejected(reason, message) {
-        if (reason === 'bad_token') {
-          logout()
-          navigate('/')
-        } else navigate('/equipes', { state: { message } })
-      },
-    })
-    conn.current = c
-    return () => c.close()
-  }, [token, id, store, makeSocket, logout, navigate])
+    if (!rejected) return
+    if (rejected.reason === 'bad_token') {
+      logout()
+      navigate('/')
+    } else navigate('/equipes', { state: { message: rejected.message } })
+  }, [rejected, logout, navigate])
 
-  const editStrategy = useCallback((base: number, plan: RacePlan) => conn.current?.editStrategy(base, plan), [])
+  const editStrategy = useCallback((base: number, plan: RacePlan) => connection.current?.editStrategy(base, plan), [connection])
   const loadTrack = useCallback((sessionId: string) => loadSessionTrack(client, sessionId), [client])
   const traces = useMemo(() => traceSource(() => client.sessions(id), (session) => [client, session]), [client, id])
   const training = useMemo<TrainingSource>(() => ({

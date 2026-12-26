@@ -1,8 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { SERVER_URL } from '../api/client'
 import { useAuth } from '../api/useAuth'
-import type { PaddockState } from '../protocol'
+import type { Garage, GarageVisit, PaddockState } from '../protocol'
 
 const POLL_MS = 1000
+
+export type Visited = Garage & { visit: GarageVisit }
+
+/** Another garage's server, through the app of this PC. */
+export const garageUrl = (id: string) => `${SERVER_URL}/pc/garages/${encodeURIComponent(id)}`
+
+/** A garage as it was when it last answered: a race changes host, an app starts again. */
+export function useVisited(now: Garage | undefined): Visited | null {
+  const [last, setLast] = useState<Visited | null>(null)
+  if (now?.visit && (now.visit !== last?.visit || now.live !== last.live)) setLast({ ...now, visit: now.visit })
+  return last
+}
 
 /** The Paddock as the app of this PC sees it, asked again each second. */
 export function usePaddock() {

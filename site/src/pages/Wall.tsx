@@ -1,0 +1,49 @@
+// The wall: several garages of the Paddock at once, each on its screen.
+import { useCallback, useState } from 'react'
+import { Link, Navigate } from 'react-router-dom'
+import type { WebSocketLike } from '../live/connection'
+import { Screen } from '../paddock/Screen'
+import { loadWall, place, saveWall, SCREENS, type WallChoice } from '../paddock/slots'
+import { usePaddock } from '../paddock/usePaddock'
+import { isSolo } from '../solo'
+import { Card } from '../ui/Card'
+import { Loading } from '../ui/Loading'
+
+const GRID: Record<WallChoice['screens'], string> = { 1: '', 2: 'lg:grid-cols-2', 4: 'md:grid-cols-2 md:grid-rows-2' }
+
+export function PaddockWall({ makeSocket }: { makeSocket?: (url: string) => WebSocketLike }) {
+  const { state, error } = usePaddock()
+  const [wall, setWall] = useState(loadWall)
+  const change = useCallback((next: WallChoice) => {
+    saveWall(next)
+    setWall(next)
+  }, [])
+  if (!isSolo()) return <Navigate to="/" replace />
+  if (state && !state.paddock) return <Navigate to="/paddock" replace />
+  const info = state?.paddock
+  return (
+    <div className="flex min-h-screen flex-col gap-4 p-4">
+      <header className="flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2">
+        <Link to="/paddock" aria-label="Paddock" className="rounded-lg py-2 text-sm font-bold text-fg-2 hover:text-fg-1">‹ Paddock</Link>
+        <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold italic">Mur d'écrans</h1>
+        <div role="group" aria-label="Nombre d'écrans" className="flex gap-1 rounded-[9px] bg-ink-card p-1">
+          {SCREENS.map((n) => (
+            <button key={n} type="button" aria-label={`${n} écran${n > 1 ? 's' : ''}`} aria-pressed={wall.screens === n} onClick={() => change({ ...wall, screens: n })}
+              className={`min-h-9 min-w-10 rounded-[7px] px-3 text-sm font-medium transition-colors duration-150 ${wall.screens === n ? 'bg-fg-1 text-ink-bg' : 'text-fg-2 hover:bg-ink-raised hover:text-fg-1'}`}>
+              {n}
+            </button>
+          ))}
+        </div>
+      </header>
+      {error && <Card variant="alert"><span role="alert">{error}</span></Card>}
+      {info ? (
+        <main className={`grid flex-1 auto-rows-fr gap-4 ${GRID[wall.screens]}`}>
+          {wall.slots.slice(0, wall.screens).map((slot, i) => (
+            <Screen key={i} n={i + 1} garage={slot.garage} garages={info.garages} mine={info.mine} makeSocket={makeSocket}
+              choose={(garage) => change({ ...wall, slots: place(wall.slots, i, garage, wall.auto && garage !== null) })} />
+          ))}
+        </main>
+      ) : !error && <Loading />}
+    </div>
+  )
+}
