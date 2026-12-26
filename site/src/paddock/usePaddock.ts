@@ -20,7 +20,7 @@ export function useVisited(now: Garage | undefined): Visited | null {
 /** The Paddock as the app of this PC sees it, asked again each second. */
 export function usePaddock() {
   const { client } = useAuth()
-  const [state, setState] = useState<PaddockState | null>(null)
+  const [got, setGot] = useState<{ state: PaddockState; at: number } | null>(null)
   const [lost, setLost] = useState<string | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   // An answer asked before the last change is out of date.
@@ -34,7 +34,7 @@ export function usePaddock() {
       try {
         const now = await client.paddock()
         if (stopped) return
-        if (at === turn.current) setState(now)
+        if (at === turn.current) setGot({ state: now, at: Date.now() })
         setLost(null)
       } catch (e) {
         if (stopped) return
@@ -56,7 +56,7 @@ export function usePaddock() {
     try {
       const now = await action()
       turn.current++
-      setState(now)
+      setGot({ state: now, at: Date.now() })
       return true
     } catch (e) {
       setRefused(e instanceof Error ? e.message : String(e))
@@ -64,5 +64,7 @@ export function usePaddock() {
     }
   }, [])
 
-  return { state, error: refused ?? lost ?? state?.problem ?? null, run }
+  const state = got?.state ?? null
+  /** `at`: when it answered. */
+  return { state, at: got?.at ?? 0, error: refused ?? lost ?? state?.problem ?? null, run }
 }

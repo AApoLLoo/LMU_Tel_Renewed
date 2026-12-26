@@ -178,6 +178,65 @@ test('the_choice_is_kept', async () => {
   expect(await screen.findByRole('region', { name: 'Écran 1' })).toBeTruthy()
 })
 
+test('the_first_time_the_director_fills_the_wall', async () => {
+  garages.push(garage({ id: 'e', name: 'Tranquille', live: null }))
+  const { sockets } = wall()
+  await waitFor(() => expect(kept().slots.map((s) => s.garage)).toEqual(['a', 'b', 'c', 'd']))
+  expect(kept().auto).toBe(true)
+  expect(screen.getByRole('button', { name: 'Régie auto' }).getAttribute('aria-pressed')).toBe('true')
+  expect(sockets).toHaveLength(4)
+})
+
+test('the_director_goes_where_it_happens_and_says_why', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  choose(1, [], true)
+  const { sockets } = wall()
+  await waitFor(() => expect(sockets).toHaveLength(1))
+  expect(text(1)).toContain('Tour des garages')
+  garages = garages.map((g) => (g.id === 'c' ? { ...g, live: { ...g.live!, finished: true } } : g))
+  await waitFor(() => expect(text(1)).toContain('Arrivée : P5 GT3'), { timeout: 3000 })
+  expect((within(screenNo(1)).getByLabelText("Garage de l'écran 1") as HTMLSelectElement).value).toBe('c')
+  expect([sockets[0]!.closed, new URL(sockets[1]!.url).pathname]).toEqual([true, '/pc/garages/c/ws/site'])
+
+  // Pinned, the screen stays on it.
+  fireEvent.click(screen.getByRole('button', { name: "Épingler l'écran 1" }))
+  expect(kept().slots[0]).toEqual({ garage: 'c', pinned: true })
+  garages = garages.map((g) => (g.id === 'a' ? { ...g, live: { ...g.live!, finished: true } } : g))
+  await act(() => vi.advanceTimersByTimeAsync(40_000))
+  expect(sockets).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: "Épingler l'écran 1" }))
+  await act(() => vi.advanceTimersByTimeAsync(1500))
+  expect(sockets).toHaveLength(3)
+
+  // Without the director, nothing moves and there is nothing to pin.
+  fireEvent.click(screen.getByRole('button', { name: 'Régie auto' }))
+  expect(screen.queryByRole('button', { name: /^Épingler/ })).toBeNull()
+  await act(() => vi.advanceTimersByTimeAsync(65_000))
+  expect(sockets).toHaveLength(3)
+  expect(text(1)).not.toContain('Tour des garages')
+})
+
+test('more_screens_again_never_show_a_garage_twice', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  choose(4, ['a', 'b', 'c', 'd'], true)
+  wall()
+  await screen.findByRole('region', { name: 'Écran 4' })
+  fireEvent.click(screen.getByRole('button', { name: '1 écran' }))
+  garages = garages.map((g) => (g.id === 'c' ? { ...g, live: { ...g.live!, finished: true } } : g))
+  await waitFor(() => expect(kept().slots[0]!.garage).toBe('c'), { timeout: 3000 })
+  fireEvent.click(screen.getByRole('button', { name: '4 écrans' }))
+  await waitFor(() => expect(kept().slots.map((s) => s.garage).sort()).toEqual(['a', 'b', 'c', 'd']))
+})
+
+test('choosing_by_hand_pins_the_screen', async () => {
+  choose(1, ['a'], true)
+  wall()
+  await screen.findByRole('region', { name: 'Écran 1' })
+  fireEvent.change(screen.getByLabelText("Garage de l'écran 1"), { target: { value: 'b' } })
+  await waitFor(() => expect(kept().slots[0]).toEqual({ garage: 'b', pinned: true }))
+  expect(screen.getByRole('button', { name: "Épingler l'écran 1" }).getAttribute('aria-pressed')).toBe('true')
+})
+
 test('the_wall_is_in_the_app_only', async () => {
   localStorage.removeItem('nmfs.solo')
   wall()

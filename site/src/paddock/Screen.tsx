@@ -12,9 +12,11 @@ import { useLive } from '../live/useLive'
 import { useLiveStore } from '../live/useLiveStore'
 import type { Garage, GarageLive, GarageNear, MyGarage } from '../protocol'
 import { Badge } from '../ui/Badge'
+import { Button } from '../ui/Button'
 import { useNow } from '../useNow'
 import { loadSessionTrack } from '../views/map/track'
 import { TrackMap } from '../views/map/TrackMap'
+import type { Happening } from './director'
 import { liveOf } from './live'
 import { MY_RACE } from './slots'
 import { garageUrl, useVisited } from './usePaddock'
@@ -122,20 +124,27 @@ function Mine({ teamId, makeSocket }: { teamId: string; makeSocket?: MakeSocket 
 
 const LINK = 'flex min-h-9 shrink-0 items-center rounded-[9px] bg-ink-raised px-3 text-sm text-fg-1 hover:bg-ink-hover'
 
-export function Screen({ n, garage, garages, mine, choose, makeSocket }: {
+export function Screen({ n, garage, garages, mine, choose, event, turning, pinned, pin, makeSocket }: {
   n: number
   /** An id, `MY_RACE`, or nothing yet. */
   garage: string | null
   garages: Garage[]
   mine: MyGarage | null
   choose: (garage: string | null) => void
+  /** What happens there now. */
+  event: Happening | undefined
+  /** The director shows the garages in turn on this screen. */
+  turning: boolean
+  /** Null without the director: nothing moves. */
+  pinned: boolean | null
+  pin: () => void
   makeSocket?: MakeSocket
 }) {
   const here = garages.filter((g) => g.visit || g.id === garage)
   const name = garage === MY_RACE ? 'Ma course' : garages.find((g) => g.id === garage)?.name
   const to = garage === MY_RACE ? mine && `/equipe/${encodeURIComponent(mine.team_id)}` : garage && `/paddock/${encodeURIComponent(garage)}`
   return (
-    <section aria-label={`Écran ${n}`} className="nmfs-panel flex min-h-80 min-w-0 flex-col gap-2 p-4">
+    <section aria-label={`Écran ${n}`} className={`nmfs-panel flex min-h-80 min-w-0 flex-col gap-2 p-4 ${event ? 'outline outline-2 outline-flag/70' : ''}`}>
       <div className="flex items-center gap-2">
         <select aria-label={`Garage de l'écran ${n}`} value={garage ?? ''} onChange={(e) => choose(e.target.value || null)}
           className="min-h-9 min-w-0 flex-1 truncate rounded-[9px] border border-transparent bg-transparent text-lg font-semibold italic text-fg-1 hover:border-line focus:border-us [&>option]:bg-ink-bg">
@@ -144,8 +153,10 @@ export function Screen({ n, garage, garages, mine, choose, makeSocket }: {
           {here.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           {garage && !name && <option value={garage}>Garage parti</option>}
         </select>
+        {pinned !== null && garage !== null && <Button variant={pinned ? 'primary' : 'ghost'} aria-pressed={pinned} aria-label={`Épingler l'écran ${n}`} className="min-h-9 shrink-0 px-3" onClick={pin}>{pinned ? 'Épinglé' : 'Épingler'}</Button>}
         {to && name && <Link to={to} aria-label={`Visiter ${name}`} className={LINK}>Visiter</Link>}
       </div>
+      {event ? <p className="text-sm font-bold text-flag">{event.text}</p> : turning && <p className="text-sm text-fg-3">Tour des garages</p>}
       {garage === null ? <p className="m-auto text-fg-2">Choisis le garage à suivre sur cet écran.</p>
         : garage === MY_RACE ? mine ? <Mine key={mine.team_id} teamId={mine.team_id} makeSocket={makeSocket} /> : <p className="m-auto text-fg-2">Aucune course chez toi pour l'instant</p>
         : <Theirs key={garage} id={garage} garages={garages} makeSocket={makeSocket} />}

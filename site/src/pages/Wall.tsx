@@ -1,26 +1,34 @@
 // The wall: several garages of the Paddock at once, each on its screen.
-import { useCallback, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import type { WebSocketLike } from '../live/connection'
+import { direct, type Direction } from '../paddock/director'
 import { Screen } from '../paddock/Screen'
-import { loadWall, place, saveWall, SCREENS, type WallChoice } from '../paddock/slots'
+import { loadWall, MY_RACE, place, saveWall, SCREENS, withShown, type WallChoice } from '../paddock/slots'
 import { usePaddock } from '../paddock/usePaddock'
+import type { PaddockInfo } from '../protocol'
 import { isSolo } from '../solo'
+import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Loading } from '../ui/Loading'
 
 const GRID: Record<WallChoice['screens'], string> = { 1: '', 2: 'lg:grid-cols-2', 4: 'md:grid-cols-2 md:grid-rows-2' }
 
 export function PaddockWall({ makeSocket }: { makeSocket?: (url: string) => WebSocketLike }) {
-  const { state, error } = usePaddock()
-  const [wall, setWall] = useState(loadWall)
-  const change = useCallback((next: WallChoice) => {
-    saveWall(next)
-    setWall(next)
-  }, [])
-  if (!isSolo()) return <Navigate to="/" replace />
-  if (state && !state.paddock) return <Navigate to="/paddock" replace />
+  const { state, at, error } = usePaddock()
+  const [wall, change] = useState(loadWall)
+  const [read, setRead] = useState<{ info: PaddockInfo; wall: WallChoice; direction: Direction } | null>(null)
   const info = state?.paddock
+  // Directed anew with each answer of the app, and with each choice made here.
+  if (info && (read?.info !== info || read.wall !== wall)) {
+    const direction = direct(read?.direction ?? null, info.garages, wall.slots.slice(0, wall.screens), wall.auto, at)
+    const next = withShown(wall, direction.shown)
+    change(next)
+    setRead({ info, wall: next, direction })
+  }
+  useEffect(() => saveWall(wall), [wall])
+  if (!isSolo()) return <Navigate to="/" replace />
+  if (state && !info) return <Navigate to="/paddock" replace />
   return (
     <div className="flex min-h-screen flex-col gap-4 p-4">
       <header className="flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2">
@@ -34,12 +42,15 @@ export function PaddockWall({ makeSocket }: { makeSocket?: (url: string) => WebS
             </button>
           ))}
         </div>
+        <Button variant={wall.auto ? 'primary' : 'secondary'} aria-pressed={wall.auto} title="Montre toute seule les garages où il se passe quelque chose" onClick={() => change({ ...wall, auto: !wall.auto })}>Régie auto</Button>
       </header>
       {error && <Card variant="alert"><span role="alert">{error}</span></Card>}
       {info ? (
         <main className={`grid flex-1 auto-rows-fr gap-4 ${GRID[wall.screens]}`}>
           {wall.slots.slice(0, wall.screens).map((slot, i) => (
             <Screen key={i} n={i + 1} garage={slot.garage} garages={info.garages} mine={info.mine} makeSocket={makeSocket}
+              event={slot.garage ? read?.direction.events[slot.garage] : undefined} turning={read?.direction.turning === true && !slot.pinned && slot.garage !== MY_RACE}
+              pinned={wall.auto ? slot.pinned : null} pin={() => change({ ...wall, slots: wall.slots.map((s, n) => (n === i ? { ...s, pinned: !s.pinned } : s)) })}
               choose={(garage) => change({ ...wall, slots: place(wall.slots, i, garage, wall.auto && garage !== null) })} />
           ))}
         </main>

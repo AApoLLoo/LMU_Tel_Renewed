@@ -39,6 +39,13 @@ export function loadWall(): WallChoice {
 
 export const saveWall = (w: WallChoice) => localStorage.setItem(KEY, JSON.stringify(w))
 
+/** What the director now shows on the first screens. A garage that waited on a hidden one is not shown twice. */
+export function withShown(w: WallChoice, shown: Slot[]): WallChoice {
+  if (shown.every((s, i) => s.garage === w.slots[i]!.garage && s.pinned === w.slots[i]!.pinned)) return w
+  const slots = w.slots.map((s, i) => (i < shown.length ? { garage: shown[i]!.garage, pinned: shown[i]!.pinned } : shown.some((x) => x.garage === s.garage) ? EMPTY : s))
+  return { ...w, slots }
+}
+
 /** Two screens on one garage would take two of its places: they swap. */
 export function place(slots: Slot[], at: number, garage: string | null, pinned: boolean): Slot[] {
   const from = garage === null ? -1 : slots.findIndex((s) => s.garage === garage)
