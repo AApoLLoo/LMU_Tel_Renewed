@@ -316,7 +316,7 @@ impl Race {
     pub async fn house(&self) -> Option<House> {
         let over = self.inner.state.borrow().role == Role::Ended;
         let seat = self.inner.seat().filter(|_| !over)?;
-        Some(House::team(self.inner.way.subscribe(), seat.visit().await?, seat.garage()))
+        Some(House::team(self.inner.way.subscribe(), seat.visit().await?, &seat.garage_key()))
     }
 
     /// When the first race of this PC's copy was opened.

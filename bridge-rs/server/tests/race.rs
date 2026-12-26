@@ -220,7 +220,7 @@ async fn a_visit_opens_nothing_of_the_team() {
     let host = hosting(dir.path()).await;
     let race = host.copy_state().0;
     let (max, visit) = (host.pass().await.unwrap().token, host.visit().await.unwrap());
-    assert!(!host.garage().contains(&race) && !visit.token.contains(&race));
+    assert!(!visit.token.contains(&race));
     assert_eq!(ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open" })).await.0, 200);
     for (method, path) in [
         ("GET", "/api/me"),
@@ -272,10 +272,10 @@ async fn the_visit_survives_a_change_of_host() {
     let max = host.pass().await.unwrap().token;
     ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open" })).await;
     let lea = copied(&host, &dir.path().join("lea"), "Lea").await;
-    assert_eq!(lea.garage(), host.garage());
+    assert_eq!(lea.garage_key(), host.garage_key());
     assert_eq!(get(host.router(), &lea.visit().await.unwrap().token, "/visite/api/teams/equipe/sessions").await.0, 200);
     let other = hosting(&dir.path().join("autre")).await;
-    assert_ne!(other.garage(), host.garage());
+    assert_ne!(other.garage_key(), host.garage_key());
     assert_eq!(get(other.router(), &lea.visit().await.unwrap().token, "/visite/api/teams/equipe/sessions").await.0, 403, "closed");
     let max = other.pass().await.unwrap().token;
     ask(other.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open" })).await;

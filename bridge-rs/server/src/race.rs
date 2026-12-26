@@ -157,9 +157,11 @@ impl Seat {
         Some(pass(&self.visited, id, name))
     }
 
-    /// Names this race for the other teams: the same on all its PCs.
-    pub fn garage(&self) -> String {
-        print_of(self.replica.race(), "nmfs garage")
+    /// The secret of this race's garage: the same on all its PCs, and known to them only. The garage bears the
+    /// name of its public half. ("nmfs garage" was that name in 0.2.0: everyone knows it.)
+    pub fn garage_key(&self) -> [u8; 32] {
+        // 6 bits in each character: 192 in all.
+        print_of(self.replica.race(), "nmfs cle du garage").as_bytes()[..32].try_into().expect("43 characters")
     }
 
     /// Host: lets a PC in. Whoever calls has checked that it knows the team's code.

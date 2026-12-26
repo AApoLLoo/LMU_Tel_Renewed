@@ -121,20 +121,28 @@ async fn sends_the_circuit_from_the_garage() {
     });
     let mut frames: Vec<Snapshot> = (0..2 * FPS).map(|_| b.snapshot()).collect();
     // Then it leaves and goes through the three sectors (LMU calls the last one 0).
-    for (sector, dist) in [(1, 110.0), (2, 120.0), (0, 130.0)] {
+    // The circuit goes out once a second: the last sector lasts long enough for two more turns, one of which sends.
+    for (sector, dist, seconds) in [(1, 110.0, 0.5), (2, 120.0, 0.5), (0, 130.0, 2.5)] {
         b.set_scoring(0, |s| {
             s.mInGarageStall = false;
             s.mSector = sector;
             s.mLapDist = dist;
         });
-        frames.extend((0..FPS / 2).map(|_| b.snapshot()));
+        frames.extend((0..(FPS as f64 * seconds) as u64).map(|_| b.snapshot()));
     }
     let dir = tempfile::tempdir().unwrap();
     let engine = Engine::start(factory_once(frames), EngineParams { lmu_rest_url: http.uri(), ..params(http.uri(), dir.path().into()) }, LogSink::discard());
-    tokio::time::sleep(Duration::from_millis(4200)).await;
+    let sent = async || -> Vec<protocol::TrackUpload> {
+        http.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/api/teams/nmfs/track").map(|r| r.body_json().unwrap()).collect()
+    };
+    let limit = Instant::now() + Duration::from_secs(20);
+    while sent().await.len() < 2 && Instant::now() < limit {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // The next turn sends nothing more.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
     engine.stop();
-    let sent: Vec<protocol::TrackUpload> =
-        http.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/api/teams/nmfs/track").map(|r| r.body_json().unwrap()).collect();
+    let sent = sent().await;
     assert_eq!(sent.iter().map(|t| t.sectors_m).collect::<Vec<_>>(), [None, Some([115.0, 125.0])]);
     let body = &sent[0];
     assert_eq!(body.pit, [[3.0, 4.0]]);

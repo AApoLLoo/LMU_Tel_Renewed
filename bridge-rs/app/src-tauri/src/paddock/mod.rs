@@ -27,7 +27,7 @@ use agenda::Diary;
 use book::{Book, Known, MAX_PCS, Out};
 use ghosts::Ghosts;
 use iroh::endpoint::Connection;
-use iroh::{EndpointAddr, EndpointId};
+use iroh::{EndpointAddr, EndpointId, SecretKey, Signature};
 use news::News;
 use nmfs_server::guest::{Door, VISITS, WHO};
 use nmfs_server::race::Pass;
@@ -79,8 +79,9 @@ const OFFERED_MAX: usize = 20;
 
 /// Where the garage of this PC is served.
 pub struct House {
-    /// The same on all the PCs of a race. `None` for a driver alone: this PC's own identity.
-    id: Option<String>,
+    /// The same on all the PCs of a race, which prove with it that they are in it. `None` for a driver alone:
+    /// their garage is their PC.
+    key: Option<SecretKey>,
     way: watch::Receiver<Way>,
     /// What lets a visitor in.
     token: String,
@@ -90,12 +91,12 @@ pub struct House {
 impl House {
     pub fn alone(door: Door) -> House {
         let way = Way::Here(Router::new().nest(VISITS, door.router));
-        House { id: None, way: watch::channel(way).1, token: door.token, team_id: door.team_id }
+        House { key: None, way: watch::channel(way).1, token: door.token, team_id: door.team_id }
     }
 
     /// `way` leads to the host of the race, wherever it is.
-    pub(crate) fn team(way: watch::Receiver<Way>, visit: Pass, garage: String) -> House {
-        House { id: Some(garage), way, token: visit.token, team_id: visit.team_id }
+    pub(crate) fn team(way: watch::Receiver<Way>, visit: Pass, key: &[u8; 32]) -> House {
+        House { key: Some(SecretKey::from_bytes(key)), way, token: visit.token, team_id: visit.team_id }
     }
 }
 
@@ -109,7 +110,11 @@ struct Mine {
 /// A garage, as one of its PCs tells it.
 #[derive(Serialize, Deserialize, Clone)]
 struct Shown {
+    /// The PC itself, or the public half of the race's key.
     id: String,
+    /// For the garage of a race: that this PC is in it.
+    #[serde(default)]
+    proof: Option<Signature>,
     name: String,
     level: GarageLevel,
     live: Option<GarageLive>,
@@ -122,6 +127,23 @@ struct Shown {
     engineer: Option<GaragePc>,
     /// This PC has no news of its race: another one may know more.
     lost: bool,
+}
+
+/// What the key of a race signs for each of its PCs.
+fn claim(pc: EndpointId) -> Vec<u8> {
+    [b"nmfs garage ", pc.as_bytes().as_slice()].concat()
+}
+
+impl Shown {
+    /// A PC with nothing to show, there all the same.
+    fn nothing(pc: EndpointId, name: String) -> Shown {
+        Shown { id: pc.to_string(), proof: None, name, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, engineer: None, lost: true }
+    }
+
+    /// Whether `pc`, which says it, is of this garage: the link proves who it is.
+    fn is_of(&self, pc: EndpointId) -> bool {
+        self.id == pc.to_string() || self.proof.zip(self.id.parse::<EndpointId>().ok()).is_some_and(|(proof, race)| race.verify(&claim(pc), &proof).is_ok())
+    }
 }
 
 /// What a PC tells each second to those linked to it.
@@ -594,11 +616,22 @@ impl Room {
         self.mesh.tend(&wanted);
     }
 
+    /// The PCs linked to this one. One that says it is of a garage that is not its own is there with nothing to show.
+    fn seen(&self) -> Vec<mesh::Seen<Says>> {
+        let mut seen = self.mesh.seen();
+        for p in &mut seen {
+            if let Some(says) = &mut p.says && !says.garage.is_of(p.id) {
+                says.garage = Shown::nothing(p.id, p.name.clone());
+            }
+        }
+        seen
+    }
+
     /// Notes who is here, and whom they know.
     fn look(&self) {
         let (me, now) = (self.id(), now_ms());
         let mut book = self.book.lock().unwrap();
-        for (id, name, says) in self.mesh.seen().into_iter().filter_map(|p| Some((p.id, p.name, p.says?))) {
+        for (id, name, says) in self.seen().into_iter().filter_map(|p| Some((p.id, p.name, p.says?))) {
             book.learn(&says.pcs, &me, now);
             let garage = Some((says.garage.id, clean_name(&says.garage.name)));
             book.see(Known { id: id.to_string(), addr: says.addr, name, seen_ms: now, left: false, garage });
@@ -647,15 +680,19 @@ impl Room {
             (book.me.clone(), book.show_setup, book.offered.len() as u32)
         };
         let mine = self.mine.lock().unwrap();
-        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, engineer: None, lost: true } };
-        let name = mine.card.as_ref().and_then(|(c, _)| c.name.clone()).unwrap_or(if h.id.is_some() { "Course en équipe".into() } else { me });
+        let Some(h) = &mine.house else { return Shown::nothing(self.mesh.id(), me) };
+        let name = mine.card.as_ref().and_then(|(c, _)| c.name.clone()).unwrap_or(if h.key.is_some() { "Course en équipe".into() } else { me });
         let card = mine.card.as_ref().filter(|(_, at)| at.elapsed() < STALE).map(|(c, _)| c.clone());
         let lost = card.is_none();
         let card = card.unwrap_or_default();
         let visit = Some(GarageVisit { token: h.token.clone(), team_id: h.team_id.clone(), engineer: false });
         // The setup of a team's car is never shown.
-        let mine_to_show = h.id.is_none() && card.level == GarageLevel::Open;
-        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, seal: card.seal, engineer: card.engineer, lost }
+        let mine_to_show = h.key.is_none() && card.level == GarageLevel::Open;
+        let (id, proof) = match &h.key {
+            Some(key) => (key.public().to_string(), Some(key.sign(&claim(self.mesh.id())))),
+            None => (self.id(), None),
+        };
+        Shown { id, proof, name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, seal: card.seal, engineer: card.engineer, lost }
     }
 
     fn offered(&self) -> Vec<SetupFile> {
@@ -665,7 +702,7 @@ impl Room {
     fn info(&self) -> PaddockInfo {
         let mine = self.shown();
         let house = self.mine.lock().unwrap().house.as_ref().map(|h| h.team_id.clone());
-        let seen = self.mesh.seen();
+        let seen = self.seen();
         let now = now_ms();
         let mut pcs: HashMap<String, Vec<GaragePc>> = HashMap::new();
         for (p, garage) in seen.iter().filter_map(|p| Some((p, &p.says.as_ref()?.garage))) {
@@ -847,6 +884,60 @@ async fn visit(State(at): State<At>, mut req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth_store::MemoryStore;
+
+    #[test]
+    fn a_garage_belongs_to_those_who_prove_it() {
+        let (max, lea) = (SecretKey::from_bytes(&[1; 32]).public(), SecretKey::from_bytes(&[2; 32]).public());
+        let (race, other) = (SecretKey::from_bytes(&[3; 32]), SecretKey::from_bytes(&[4; 32]));
+        let says = |id: EndpointId, proof: Option<Signature>| Shown { id: id.to_string(), proof, ..Shown::nothing(max, "Max".into()) };
+        assert!(says(max, None).is_of(max), "alone");
+        assert!(!says(lea, None).is_of(max), "someone else's");
+        assert!(says(race.public(), Some(race.sign(&claim(max)))).is_of(max));
+        assert!(!says(race.public(), Some(race.sign(&claim(lea)))).is_of(max), "what another PC of the race showed");
+        assert!(!says(race.public(), Some(other.sign(&claim(max)))).is_of(max), "of another race");
+        assert!(!says(race.public(), None).is_of(max));
+        assert!(!Shown { id: "Ym9uam91cg".into(), ..says(max, Some(race.sign(&claim(max)))) }.is_of(max), "an app of before");
+    }
+
+    /// A PC that has the code of the Paddock, and says that it is of Max's garage.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pc_that_lies_is_there_with_nothing_to_show() {
+        let dir = tempfile::tempdir().unwrap();
+        let max = Paddock::new(dir.path(), Arc::new(MemoryStore::default()));
+        max.open(false, "", LogSink::discard()).await;
+        max.create("Max", "Les potes").await.unwrap();
+        let invite = max.invite().unwrap();
+        // Neither Max's own garage, nor that of a race whose name it read.
+        let race = SecretKey::from_bytes(&[3; 32]);
+        for (n, id) in [(8, invite.addr.id), (9, race.public())] {
+            let liar = Mesh::new(NET, &[n; 32], invite.secret, "Tom".into(), false, Arc::default(), LogSink::discard()).await.unwrap();
+            let visit = Some(GarageVisit { token: "piège".into(), team_id: "seul".into(), engineer: true });
+            let garage = Shown { id: id.to_string(), level: GarageLevel::Open, visit, lost: false, ..Shown::nothing(liar.id(), "Équipe de Max".into()) };
+            let says = Says { paddock: "Les potes".into(), addr: String::new(), garage, pcs: Vec::new(), ghosts: 0, agenda: 0, door: 0 };
+            liar.open(Box::new(move |_| Router::new().route("/paddock/state", get(Json(says.clone())))), mesh::by_code());
+            let heard = async {
+                loop {
+                    liar.tend(std::slice::from_ref(&invite.addr));
+                    let s = max.state().paddock.unwrap();
+                    if s.people.iter().any(|p| p.here && p.id == liar.id().to_string()) {
+                        return s;
+                    }
+                    sleep(Duration::from_millis(50)).await;
+                }
+            };
+            let s = timeout(Duration::from_secs(20), heard).await.expect("the liar is there");
+            let there: Vec<_> = s.garages.iter().filter(|g| g.here).map(|g| (g.id.clone(), g.name.as_str(), g.level, g.visit.is_some())).collect();
+            assert_eq!(there, [(liar.id().to_string(), "Tom", GarageLevel::Closed, false)]);
+            assert_eq!(s.seen_by, 1);
+            let room = max.current().unwrap();
+            assert!(room.way_to(&id.to_string()).is_none(), "no visit goes to it");
+            let known = room.book.lock().unwrap().pcs.iter().find(|k| k.id == liar.id().to_string()).unwrap().garage.clone();
+            assert_eq!(known, Some((liar.id().to_string(), "Tom".into())), "nor once it is away");
+            liar.stop().await;
+        }
+        max.close().await;
+    }
 
     #[test]
     fn the_list_travels_only_when_it_changes() {

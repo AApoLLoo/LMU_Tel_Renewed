@@ -92,8 +92,8 @@ impl Paddock {
 
 impl Room {
     /// The PC of a garage that answers best, and the garage's name.
-    fn way_to(&self, garage: &str) -> Option<(Connection, String)> {
-        let there = self.mesh.seen().into_iter().filter_map(|p| Some((p.id, p.rtt_ms, p.says?.garage))).filter(|(_, _, g)| g.id == garage);
+    pub(super) fn way_to(&self, garage: &str) -> Option<(Connection, String)> {
+        let there = self.seen().into_iter().filter_map(|p| Some((p.id, p.rtt_ms, p.says?.garage))).filter(|(_, _, g)| g.id == garage);
         let (id, _, g) = there.min_by_key(|(_, rtt, g)| (g.lost, rtt.unwrap_or(u32::MAX)))?;
         Some((self.mesh.conn(id)?, g.name))
     }
