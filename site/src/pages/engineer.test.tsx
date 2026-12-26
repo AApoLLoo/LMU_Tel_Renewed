@@ -120,15 +120,22 @@ test('the_card_says_who_is_on_the_pit_wall', async () => {
   open('/paddock')
   expect(await screen.findByText('Léa est au muret')).toBeTruthy()
   cleanup()
+  // Already on mine: nothing to ask.
+  now = paddock({ engineer: LEA }, [garage({ pcs: [LEA] })])
+  open('/paddock')
+  await screen.findByRole('link', { name: 'Visiter Vortex' })
+  expect(screen.queryByRole('button', { name: 'Inviter au muret' })).toBeNull()
+  cleanup()
   // Me: wherever I am in the app, and though the garage is closed to the others.
   const wanted = garage({ level: 'closed', engineer: { id: 'moi', name: 'Antoine' }, visit: { token: 'visite', team_id: 'equipe', engineer: true } })
-  now = paddock({}, [wanted])
+  now = paddock({}, [wanted, garage({ id: 'x', name: 'Autres' })])
   open('/paddock')
   expect(await screen.findByText('Garage fermé')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Aller au muret de Vortex' }).getAttribute('href')).toBe('/paddock/v')
   cleanup()
   open('/equipe/seul')
   expect(await screen.findByText(/Vortex t'invite à son muret/)).toBeTruthy()
+  expect(screen.queryByText(/Autres t'invite/)).toBeNull()
   expect(screen.getByRole('link', { name: 'Y aller' }).getAttribute('href')).toBe('/paddock/v')
 })
 

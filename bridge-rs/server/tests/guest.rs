@@ -805,7 +805,10 @@ async fn the_stint_ends_the_invitation() {
     invite(&e, LEA, "Léa").await;
     seen(false, false).await;
     assert!(there().await, "invited in the garage: a whole stint");
+    // Seen on the track again and again.
+    seen(false, false).await;
     seen(true, false).await;
+    assert!(there().await, "until the next exit");
     seen(false, false).await;
     assert!(!there().await);
 

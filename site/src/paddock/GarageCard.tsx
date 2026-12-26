@@ -46,7 +46,7 @@ export function GarageCard({ garage: g, now, rival, wall }: {
 }) {
   const said = status(g, now)
   const [asking, setAsking] = useState<'setups' | 'wall' | null>(null)
-  const canInvite = wall && g.here && g.pcs.length > 0 && !g.pcs.some((p) => p.id === wall.engineer?.id)
+  const canInvite = wall && g.pcs.length > 0 && !g.pcs.some((p) => p.id === wall.engineer?.id)
   return (
     <section className={`nmfs-panel flex flex-col gap-1 p-4 text-sm text-fg-2 ${g.here ? '' : 'opacity-60'}`}>
       <h2 className="truncate text-lg font-semibold italic text-fg-1" title={g.name}>{g.name}</h2>

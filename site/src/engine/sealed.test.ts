@@ -18,6 +18,8 @@ test('a_plan_is_judged_on_its_stops', () => {
   expect(judge(seal([30, 60], [33]))).toMatchObject({ extra: -1, meanGap: 3 })
   expect(judge(seal([], [40]))).toMatchObject({ extra: 1, meanGap: null })
   expect(judge(seal(null, [30], { opened: false }))).toBeNull()
+  // Mine, that I can read before the others do.
+  expect(judge(seal([30], [30], { opened: false }))).toBeNull()
 })
 
 test('the_verdict_in_words', () => {

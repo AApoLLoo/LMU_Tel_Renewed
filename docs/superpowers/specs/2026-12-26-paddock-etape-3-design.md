@@ -1,6 +1,6 @@
 # Le Paddock, étape 3 : les plans sous scellés, les défis fantômes, l'ingénieur invité
 
-Rédigé le 2026-12-26. Statut : **décidé par Claude**, à la demande d'Antoine (« Décide tout de toi même »). Plan : [2026-12-26-paddock-etape-3.md](../plans/2026-12-26-paddock-etape-3.md).
+Rédigé le 2026-12-26. Statut : **décidé par Claude**, à la demande d'Antoine (« Décide tout de toi même »), et développé. Plan : [2026-12-26-paddock-etape-3.md](../plans/2026-12-26-paddock-etape-3.md).
 
 Étape 3 sur 3. Prend la suite de [l'étape 1](2026-12-25-paddock-design.md) (garages, niveaux, visites) et de [l'étape 2](2026-12-26-paddock-etape-2-design.md) (mur, régie, duels).
 
@@ -43,7 +43,7 @@ Il a validé trois idées, ainsi décrites :
 
 **Fantômes.** A. Chaque PC du Paddock garde une copie de chaque tour et la passe aux autres (retenue). B. Le tour reste chez son auteur. B échoue dès que l'auteur éteint son PC, ce qui est le cas normal « un autre jour ».
 
-**Ingénieur.** A. Une troisième porte, avec sa propre clé, ouverte à un seul PC (retenue). B. Un membre de plus dans l'équipe. B donnerait les anciennes séances et tout le reste, et il faudrait penser à le retirer.
+**Ingénieur.** A. La porte des visites, qui reconnaît le PC invité (retenue). B. Une troisième porte, avec sa propre clé : prévue d'abord, abandonnée, car la clé n'ajoutait rien à l'identité du PC. C. Un membre de plus dans l'équipe : il aurait les anciennes séances et tout le reste, et il faudrait penser à le retirer.
 
 ## Les plans sous scellés
 
@@ -97,23 +97,24 @@ Règles :
 Sur la carte d'un garage présent, le chef (ou le pilote seul) a un bouton **Inviter au muret**. Si ce garage a plusieurs PC, il choisit lequel.
 
 ```
-Léa est à ton muret jusqu'à ta prochaine sortie des stands.     [Arrêter]
+Léa est à ton muret jusqu'à la fin du relais                    [Arrêter]
 ```
 
 - L'invité voit, dans sa visite, l'onglet **Stratégie** et le **Chat**, et peut y écrire. Ses changements portent « Léa (invité) ».
 - Il ne voit pas plus que ça : ni anciennes séances, ni réglages de la voiture si on ne les montre pas. Le niveau du garage n'y change rien : inviter suffit, même Fermé.
 - **Le temps d'un relais :** invité pendant que la voiture roule, il part à la prochaine sortie des stands. Invité quand elle est aux stands ou au garage, il reste pendant tout le relais suivant. Une nouvelle séance, voiture en piste, met fin aussi.
 - **Arrêter** coupe tout de suite. Une seule invitation à la fois : la nouvelle remplace l'ancienne.
-- Tout le Paddock voit « Léa est au muret » sur la carte du garage.
+- Tout le Paddock voit « Léa est au muret » sur la carte du garage. Un garage Fermé ne le dit à personne d'autre que Léa.
+- Mon tableau de bord dit aussi quand le muret d'un autre m'attend.
 - L'accès est lié au PC invité, dont l'identité est prouvée par la liaison. Il ne passe pas à un autre PC, même avec le même texte.
 
-Le **chat** n'avait encore aucun écran. Il arrive ici, dans le tableau de bord : un bouton en bas à droite, avec le nombre de messages non lus. On le voit en équipe, et seul quand quelqu'un est au muret.
+Le **chat** n'avait encore aucun écran. Il arrive ici, dans le tableau de bord : un bouton en bas à droite, avec le nombre de messages non lus. On le voit en équipe, site en ligne compris, et seul dès que quelqu'un est venu au muret. Le dernier message lu est gardé sur chaque PC : ce qui arrive pendant que je suis sur une autre page compte comme non lu.
 
 ## Conception
 
 - **Serveur.** Migration `0007` : table `seals` (une ligne par course) ; `0008` : table `engineers` (une ligne par équipe). Les deux passent par `store`, donc suivent la course chez tous les PC de l'équipe, et survivent à un changement d'hôte. La tâche de l'équipe, qui lit déjà chaque image du classement, ouvre le scellé à l'arrivée et ferme l'invitation à la sortie des stands.
 - **Carte.** `GarageCard` gagne `seal` et `engineer`, facultatifs. Le plan n'y entre qu'une fois ouvert : rien d'autre ne sort du serveur, donc il n'y a pas de détour à surveiller.
-- **Porte de l'ingénieur.** `/ingenieur`, à côté de `/visite`, avec un autre secret. Même liste fermée d'adresses qu'un garage Ouvert, même filtre, sauf la stratégie et le chat. Chaque demande relit la table : la ligne effacée, la porte est fermée. L'appli n'y laisse passer que le PC invité.
+- **Porte de l'ingénieur.** `/visite`, la même que pour tous. L'appli du garage écrit elle-même dans chaque demande quel PC demande, d'après la liaison : ce que le visiteur en dit est écrasé. Pour le PC invité, même liste fermée d'adresses et même filtre qu'un garage Ouvert, sauf la stratégie et le chat. Le droit est relu à chaque message et plusieurs fois par seconde : la ligne effacée, l'écran est coupé.
 - **Fantômes.** Dans l'appli seule (`paddock/ghosts.rs`) : `%APPDATA%\NMFS\fantomes\`, une liste et un fichier compressé par tour. Le serveur ajoute seulement une lecture : mes meilleurs tours par circuit et par classe.
 - **Site.** `engine/sealed.ts` (comparaison pure), `/paddock/plans`, `/paddock/defis`, `/paddock/defis/<défi>`, l'encart de l'onglet Stratégie, le chat, l'invitation.
 
@@ -140,3 +141,10 @@ Le **chat** n'avait encore aucun écran. Il arrive ici, dans le tableau de bord 
 3. Pas de preuve contre une appli modifiée, pour les plans comme pour les fantômes.
 4. Un défi compare des tours, pas des conditions : météo et gommes ne sont pas égalisées.
 5. L'invitation finit à la sortie des stands, un drive-through compris.
+6. Une seule porte pour les visiteurs et pour l'ingénieur.
+
+## Mesures (26/12/2026, 5 applis sur ce PC, 40 voitures)
+
+- Carte d'un garage : 0,9 Ko, 1,1 Ko avec un plan scellé.
+- Visite légère : 0,225 Mbit/s ; visite complète : 0,26 Mbit/s.
+- Un tour du Mans avec sa télémétrie : 1,65 Mo de texte, compressé avant de partir.

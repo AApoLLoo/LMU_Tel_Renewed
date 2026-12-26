@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { contests, toPost } from '../engine/challenges'
 import type { BestLap, Ghost, GhostList, LapUpload } from '../protocol'
 import { demoSnapshot, demoTraces } from '../live/demo'
@@ -84,6 +84,30 @@ test('a_challenge_is_opened_from_my_best_laps', async () => {
   expect(link.getAttribute('href')).toBe('/paddock/defis/n')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ of: null, track: 'Le Mans', class: 'LMGT3', vehicle: 'BMW', lap: { session_id: 'hier' } })
+})
+
+test('an_answer_older_than_what_i_did_changes_nothing', async () => {
+  server({
+    'GET /pc/paddock': [200, state(info())],
+    'GET /pc/paddock/ghosts': [200, list([])],
+    'GET /api/teams/seul/bests': [200, [best(229.1)]],
+    'GET /api/sessions/hier/laps/4': [200, samples[0]],
+    'PUT /pc/paddock/ghosts': [200, list([ghost('n', 'moi', 229.1, { of: null })])],
+  })
+  const answer = fetch
+  let arrive = () => {}
+  const late = new Promise<void>((r) => { arrive = r })
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const r = await answer(url, init)
+    if (url.endsWith('/ghosts') && init?.method !== 'PUT') await late
+    return r
+  })
+  renderApp('/paddock/defis')
+  fireEvent.click(await screen.findByRole('button', { name: 'Lancer un défi' }))
+  fireEvent.click(await screen.findByRole('button', { name: /3:49.100/ }))
+  await screen.findByRole('link', { name: 'Le Mans GT3' })
+  await act(async () => arrive())
+  expect(screen.getByRole('link', { name: 'Le Mans GT3' })).toBeTruthy()
 })
 
 test('without_a_recorded_lap_the_app_says_how', async () => {

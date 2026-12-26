@@ -6,18 +6,22 @@ import { TextField } from '../ui/Field'
 import { useDashboard } from './context'
 
 const TEXT_MAX = 1000
+/** The first time on this PC, what was said longer ago is not news. */
+const NEWS_MS = 3_600_000
 const saidAt = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export function Chat() {
-  const { store, sendChat } = useDashboard()
+  const { store, team, sendChat } = useDashboard()
   const lines = useLive(store, (s) => s.chat)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
-  // When the last line read was said. What was there before this page opened is not news.
-  const [read, setRead] = useState<number | null>(null)
+  // When the last line read was said, kept for the next time: a message may come while I am on another page.
+  const key = `nmfs.chat.${team.id}`
+  const [read, setRead] = useState(() => Number(localStorage.getItem(key)) || Date.now() - NEWS_MS)
   const last = lines?.at(-1)?.at_ms ?? 0
-  if (lines && (read === null || (open && read < last))) setRead(last)
-  const unread = lines && read !== null ? lines.filter((l) => l.at_ms > read).length : 0
+  if (open && read < last) setRead(last)
+  useEffect(() => localStorage.setItem(key, String(read)), [key, read])
+  const unread = lines?.filter((l) => l.at_ms > read).length ?? 0
 
   const log = useRef<HTMLDivElement>(null)
   useEffect(() => {

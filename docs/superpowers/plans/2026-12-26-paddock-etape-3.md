@@ -6,7 +6,7 @@
 
 **Architecture :**
 - Le serveur garde les scellés et l'invitation dans deux tables ; la tâche de l'équipe les ouvre et les ferme en lisant le classement. La carte du garage les montre.
-- L'appli garde les fantômes et les fait passer de PC en PC ; elle ouvre la porte `/ingenieur` au seul PC invité.
+- L'appli garde les fantômes et les fait passer de PC en PC ; elle écrit dans chaque demande de visite quel PC demande, et le serveur ouvre la stratégie et le chat au seul PC invité.
 - Le site compare les plans dans une fonction pure, réutilise l'écran de Télémétrie pour les fantômes, et gagne un chat.
 
 **Stack :** Rust 2024, axum 0.8, sqlx 0.9 (SQLite), ts-rs, iroh 1.7, React 19, Vitest 5. `flate2`, déjà utilisé par le serveur, sert aussi à l'appli. Aucune autre dépendance.
@@ -54,8 +54,8 @@ pub struct Seal {
 // POST /api/teams/{id}/seal/open   {session_id}
 ```
 
-- [ ] **Étape 1 : tests qui échouent.** `a_plan_is_sealed_once` (second envoi → 409, séance d'essais → 422, arrêts non croissants ou avant `lap` → 422, plan de 400 arrêts → 422) ; `nobody_else_reads_a_sealed_plan` (carte : `opened: false`, `plan: None`, et aucun des nombres du plan dans son JSON ; garage Fermé : `seal: None` ; à soi : plan lisible) ; `a_seal_opens_at_the_flag` (classement avec `finish_status` 1 → ouvert, `over`, place notée ; tâche d'équipe neuve : même résultat, date d'ouverture inchangée) ; `another_session_opens_it` ; `opened_by_hand_it_is_not_over` ; `stops_are_counted_as_stints_are` (tours 29 et 30 marqués « stand » → un arrêt au tour 29 ; arrêt avant le scellé absent).
-- [ ] **Étape 2 :** les voir échouer, écrire le minimum, tout le serveur passe, liaisons TS régénérées. Commit.
+- [x] **Étape 1 : tests qui échouent.** `a_plan_is_sealed_once` (second envoi → 409, séance d'essais → 422, arrêts non croissants ou avant `lap` → 422, plan de 400 arrêts → 422) ; `nobody_else_reads_a_sealed_plan` (carte : `opened: false`, `plan: None`, et aucun des nombres du plan dans son JSON ; garage Fermé : `seal: None` ; à soi : plan lisible) ; `a_seal_opens_at_the_flag` (classement avec `finish_status` 1 → ouvert, `over`, place notée ; tâche d'équipe neuve : même résultat, date d'ouverture inchangée) ; `another_session_opens_it` ; `opened_by_hand_it_is_not_over` ; `stops_are_counted_as_stints_are` (tours 29 et 30 marqués « stand » → un arrêt au tour 29 ; arrêt avant le scellé absent).
+- [x] **Étape 2 :** les voir échouer, écrire le minimum, tout le serveur passe, liaisons TS régénérées. Commit.
 
 ### Tâche 2 : les scellés, au site
 
@@ -73,8 +73,8 @@ export function ranked<T extends { seal: Seal }>(all: T[]): { best: T | null; or
 export interface SealSource { load(): Promise<Seal | null>; seal(session: string, lap: number, plan: SealedPlan): Promise<unknown>; open(session: string): Promise<unknown> }  // DashboardValue.seals
 ```
 
-- [ ] **Étape 1 : tests qui échouent.** `judge` : même nombre d'arrêts, un de plus, un de moins, aucun arrêt ; `ranked` : le nombre d'arrêts passe avant l'écart, l'écart avant le total, un plan non terminé ou sans arrêt n'est jamais le meilleur, un seul plan terminé → `best: null` ; `verdict` : les phrases exactes ; `planOf` : arrêts restants seulement, plan coupé avant l'arrivée → `null`. Encart : `the_plan_is_sealed_in_two_clicks`, `outside_a_race_there_is_nothing_to_seal`, `an_unfinished_plan_says_why_it_waits`. Page : `the_plans_of_the_paddock_side_by_side`, `a_sealed_plan_shows_only_its_lap`.
-- [ ] **Étape 2 :** écrire, `npx vitest run`, `npx tsc -b`, `npx eslint src`, tests de l'appli. Commit.
+- [x] **Étape 1 : tests qui échouent.** `judge` : même nombre d'arrêts, un de plus, un de moins, aucun arrêt ; `ranked` : le nombre d'arrêts passe avant l'écart, l'écart avant le total, un plan non terminé ou sans arrêt n'est jamais le meilleur, un seul plan terminé → `best: null` ; `verdict` : les phrases exactes ; `planOf` : arrêts restants seulement, plan coupé avant l'arrivée → `null`. Encart : `the_plan_is_sealed_in_two_clicks`, `outside_a_race_there_is_nothing_to_seal`, `an_unfinished_plan_says_why_it_waits`. Page : `the_plans_of_the_paddock_side_by_side`, `a_sealed_plan_shows_only_its_lap`.
+- [x] **Étape 2 :** écrire, `npx vitest run`, `npx tsc -b`, `npx eslint src`, tests de l'appli. Commit.
 
 ### Tâche 3 : les fantômes, dans l'appli
 
@@ -92,8 +92,8 @@ pub struct BestLap { pub session_id: String, pub lap: u32, pub lap_time_s: f64, 
 // Serveur :    GET /api/teams/{id}/bests -> Vec<BestLap>
 ```
 
-- [ ] **Étape 1 : tests qui échouent.** Unités de `ghosts.rs` : `an_older_or_forged_list_changes_nothing` (identifiant, temps, textes hors limites ; un tour dont l'auteur est moi et que je n'ai pas), `the_best_lap_replaces_mine`, `a_slower_lap_is_refused`, `another_class_is_refused`, `ten_challenges_at_most`, `a_withdrawn_challenge_takes_its_laps`, `gone_is_forgotten_after_30_days`, `an_unreadable_list_is_left_as_it_is`. Entre vraies applis : `a_lap_outlives_its_author` (A poste, B reçoit, A ferme, C arrive et reçoit de B), `a_withdrawn_lap_stays_withdrawn`, `the_list_travels_only_when_it_changes`, `a_lap_says_nothing_of_its_session` (ni `session_id`, ni nom du jeu dans ce qui part), `leaving_forgets_the_laps`. Serveur : `my_best_laps_by_track_and_class`.
-- [ ] **Étape 2 :** écrire, suites de l'appli et du serveur, liaisons TS. Commit.
+- [x] **Étape 1 : tests qui échouent.** Unités de `ghosts.rs` : `an_older_or_forged_list_changes_nothing` (identifiant, temps, textes hors limites ; un tour dont l'auteur est moi et que je n'ai pas), `the_best_lap_replaces_mine`, `a_slower_lap_is_refused`, `another_class_is_refused`, `ten_challenges_at_most`, `a_withdrawn_challenge_takes_its_laps`, `gone_is_forgotten_after_30_days`, `an_unreadable_list_is_left_as_it_is`. Entre vraies applis : `a_lap_outlives_its_author` (A poste, B reçoit, A ferme, C arrive et reçoit de B), `a_withdrawn_lap_stays_withdrawn`, `the_list_travels_only_when_it_changes`, `a_lap_says_nothing_of_its_session` (ni `session_id`, ni nom du jeu dans ce qui part), `leaving_forgets_the_laps`. Serveur : `my_best_laps_by_track_and_class`.
+- [x] **Étape 2 :** écrire, suites de l'appli et du serveur, liaisons TS. Commit.
 
 ### Tâche 4 : les défis, au site
 
@@ -106,10 +106,12 @@ export function contests(all: Ghost[]): Contest[]                              /
 export function toPost(c: Contest, me: string, bests: BestLap[]): BestLap | null   // mon meilleur ici, s'il bat ce que j'ai envoyé
 ```
 
-- [ ] **Étape 1 : tests qui échouent.** `my_lap_is_offered_when_it_helps` (autre circuit, autre classe, plus lent que mon envoi : rien), `a_challenge_is_opened_from_my_best_laps`, `the_ranking_and_two_laps_side_by_side` (le meilleur sert de référence au mien), `a_lap_on_its_way_is_not_ranked`, `only_mine_can_be_withdrawn`.
-- [ ] **Étape 2 :** écrire, vérifier, commit.
+- [x] **Étape 1 : tests qui échouent.** `my_lap_is_offered_when_it_helps` (autre circuit, autre classe, plus lent que mon envoi : rien), `a_challenge_is_opened_from_my_best_laps`, `the_ranking_and_two_laps_side_by_side` (le meilleur sert de référence au mien), `a_lap_on_its_way_is_not_ranked`, `only_mine_can_be_withdrawn`.
+- [x] **Étape 2 :** écrire, vérifier, commit.
 
 ### Tâche 5 : l'ingénieur, au serveur et dans l'appli
+
+Changé en route : une seule porte, `/visite`. Là où cette tâche parle de `/ingenieur` et de son secret, c'est l'identité du PC, écrite par l'appli du garage, qui décide.
 
 **Fichiers :**
 - Créer : `bridge-rs/server/migrations/0008_engineers.sql`
@@ -125,8 +127,8 @@ pub struct GaragePc { pub id: String, pub name: String }
 // guest::ENGINEER = "/ingenieur"
 ```
 
-- [ ] **Étape 1 : tests qui échouent.** `the_engineer_edits_the_plan` (reçoit stratégie et chat, écrit les deux sous « Léa (invité) », conflit de version comme un membre), `the_engineer_sees_no_more_than_that` (réglages, anciennes séances, écritures REST refusés), `a_visitor_does_not_open_the_other_door` (texte de visite sur `/ingenieur` et l'inverse → 401), `the_stint_ends_the_invitation` (en piste → fini à la sortie suivante ; aux stands → un relais complet ; nouvelle séance ; « Arrêter »), `only_the_leader_invites`. Entre applis : `only_the_invited_pc_gets_in` (le même texte depuis un autre PC est refusé), `the_engineer_of_a_team_follows_its_host`.
-- [ ] **Étape 2 :** écrire, suites complètes, liaisons TS. Commit.
+- [x] **Étape 1 : tests qui échouent.** `the_engineer_edits_the_plan` (reçoit stratégie et chat, écrit les deux sous « Léa (invité) », conflit de version comme un membre), `the_engineer_sees_no_more_than_that` (réglages, anciennes séances, écritures REST refusés), `a_visitor_does_not_open_the_other_door` (texte de visite sur `/ingenieur` et l'inverse → 401), `the_stint_ends_the_invitation` (en piste → fini à la sortie suivante ; aux stands → un relais complet ; nouvelle séance ; « Arrêter »), `only_the_leader_invites`. Entre applis : `only_the_invited_pc_gets_in` (le même texte depuis un autre PC est refusé), `the_engineer_of_a_team_follows_its_host`.
+- [x] **Étape 2 :** écrire, suites complètes, liaisons TS. Commit.
 
 ### Tâche 6 : l'ingénieur et le chat, au site
 
@@ -139,11 +141,11 @@ pub struct GaragePc { pub id: String, pub name: String }
 export function useInvite(): …      // inviter, arrêter
 ```
 
-- [ ] **Étape 1 : tests qui échouent.** `chat_lines_arrive_and_are_counted`, `a_message_is_sent_and_the_field_emptied`, `alone_there_is_no_chat`, `inviting_asks_which_pc`, `the_banner_stops_the_invitation`, `the_engineer_gets_the_plan_and_the_chat`, `the_guest_becomes_a_visitor_again`.
-- [ ] **Étape 2 :** écrire, vérifier, commit.
+- [x] **Étape 1 : tests qui échouent.** `chat_lines_arrive_and_are_counted`, `a_message_is_sent_and_the_field_emptied`, `alone_there_is_no_chat`, `inviting_asks_which_pc`, `the_banner_stops_the_invitation`, `the_engineer_gets_the_plan_and_the_chat`, `the_guest_becomes_a_visitor_again`.
+- [x] **Étape 2 :** écrire, vérifier, commit.
 
 ### Tâche 7 : essai, mesures, relecture
 
-- [ ] Essai avec 5 applis : sceller, arriver, page Les plans ; lancer et relever un défi, auteur parti ; inviter, écrire, sortir des stands. Images relues à 1920 px et en fenêtre étroite.
-- [ ] Mesures : taille de la carte, débit d'une visite légère, taille et durée du passage d'un tour.
-- [ ] Mutations des règles principales, relecture de toute la branche, suites complètes, documents à jour. Commit.
+- [x] Essai avec 5 applis : sceller, arriver, page Les plans ; lancer et relever un défi, auteur parti ; inviter, écrire, sortir des stands. Images relues à 1920 px et en fenêtre étroite.
+- [x] Mesures : taille de la carte, débit d'une visite légère, taille et durée du passage d'un tour.
+- [x] Mutations des règles principales, relecture de toute la branche, suites complètes, documents à jour. Commit.

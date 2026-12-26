@@ -72,7 +72,7 @@ function Ranking({ contest: { challenge, laps, coming }, me, withdraw }: { conte
           <li key={g.id} className={`flex flex-wrap items-baseline gap-x-4 rounded-[9px] px-3 py-2 ${g.pc === me ? 'bg-ink-raised' : ''}`}>
             <span className="w-5 tabular-nums text-fg-3">{i + 1}</span>
             <span className="min-w-0 flex-1 truncate font-medium text-fg-1">{g.name}</span>
-            <span className="min-w-0 truncate text-sm text-fg-2">{g.vehicle}</span>
+            <span className="order-last basis-full truncate pl-9 text-sm text-fg-2 sm:order-none sm:min-w-0 sm:basis-auto sm:pl-0">{g.vehicle}</span>
             <span className="w-20 text-right tabular-nums text-fg-1">{lapTime(g.lap_time_s)}</span>
             <span className="w-16 text-right tabular-nums text-fg-2">{i ? `+${(g.lap_time_s - laps[0]!.lap_time_s).toFixed(3)}` : ''}</span>
           </li>
