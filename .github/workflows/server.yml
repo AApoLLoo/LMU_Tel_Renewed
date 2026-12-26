@@ -32,7 +32,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bridge-rs
-      - run: cargo test -p nmfs-server -p protocol
+      - run: cargo test -p nmfs-server -p protocol --no-fail-fast 2>&1 | tee ../test.txt
+        shell: bash
+        env:
+          # In memory: several PCs of a race share one disk here, sometimes a slow one.
+          TMPDIR: /dev/shm
+      # The logs ask for an account, an annotation does not.
+      - if: failure()
+        run: echo "::error::$(grep -hE -A8 "panicked at|^error" ../test.txt | head -c 3500 | sed "s/%/%25/g" | sed ":a;N;\$!ba;s/\n/%0A/g")"
 
   build:
     runs-on: ubuntu-latest

@@ -564,7 +564,8 @@ async fn nobody_else_reads_a_sealed_plan() {
     mine(&e, "POST", "seal", plan(LAST, 7, &[7777, 8888], 9999)).await;
     let text = reqwest::get(format!("http://{at}/carte")).await.unwrap().text().await.unwrap();
     for secret in ["7777", "8888", "9999"] {
-        assert!(!text.contains(secret), "{text}");
+        // Whole numbers: the time in milliseconds may hold these digits.
+        assert!(!text.split(|c: char| !c.is_ascii_digit()).any(|n| n == secret), "{text}");
     }
     let seen = card(&at).await.seal.expect("they know there is one");
     assert_eq!((seen.lap, seen.opened, seen.plan), (7, false, None));

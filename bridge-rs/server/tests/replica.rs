@@ -148,8 +148,9 @@ async fn until(what: &str, mut ok: impl AsyncFnMut() -> bool) {
     }
 }
 
+/// And the change is confirmed: a host lost in the middle of it is not replaced.
 async fn three_vote(pcs: &[&Pc]) {
-    until("three PCs vote", async || pcs.iter().any(|p| p.replica.serves() && p.replica.voters().len() == 3)).await;
+    until("three PCs vote", async || pcs.iter().any(|p| p.replica.serves() && p.replica.voters().len() == 3 && p.replica.can_be_replaced())).await;
 }
 
 /// The one that answers for the race.
@@ -233,7 +234,7 @@ async fn a_late_pc_gets_a_new_copy() {
         a.says(&format!("sans c {i}")).await.unwrap();
     }
     let d = table.copies("d", &a).await;
-    until("d votes in place of c", async || a.replica.voters().len() == 3 && a.replica.voters().contains(&d.replica.id())).await;
+    until("d votes in place of c", async || a.replica.voters().len() == 3 && a.replica.voters().contains(&d.replica.id()) && a.replica.can_be_replaced()).await;
     a.off().await;
     if host(&[&b, &d]).await.name == "b" {
         assert!(b.replica.hand_over().await);
