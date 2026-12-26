@@ -2,6 +2,7 @@
 //! snapshot, then the team's events in order and the live car / field at a capped rate.
 
 use super::{WS_MAX, close_with, first_message, send_json};
+use crate::guest::{self, Sight};
 use crate::hub::{EditError, SiteOut};
 use crate::{AppState, auth, teams};
 use axum::extract::State;
@@ -23,7 +24,8 @@ const LIGHT_CAR_INTERVAL: Duration = Duration::from_millis(500);
 
 pub async fn handler(ws: WebSocketUpgrade, State(s): State<AppState>, headers: HeaderMap) -> Response {
     let origin_ok = headers.get(header::ORIGIN).is_some_and(|o| o.as_bytes() == s.config.site_origin.as_bytes());
-    ws.max_message_size(WS_MAX).max_frame_size(WS_MAX).on_upgrade(move |socket| run(socket, s, origin_ok))
+    let pc = guest::who(&headers).map(str::to_owned);
+    ws.max_message_size(WS_MAX).max_frame_size(WS_MAX).on_upgrade(move |socket| run(socket, s, origin_ok, pc))
 }
 
 async fn reject(mut socket: WebSocket, reason: SiteRejectReason, message: &str, close_reason: &'static str) {
@@ -59,7 +61,7 @@ async fn show(socket: &mut WebSocket, event: Option<SiteEvent>) -> bool {
     }
 }
 
-async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
+async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool, pc: Option<String>) {
     // Read before any answer: closing with the hello unread resets the connection, and the answer is lost.
     let hello = first_message(&mut socket, s.config.hello_timeout).await;
     if !origin_ok {
@@ -92,16 +94,19 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
     }
 
     let visit = s.guest.as_ref().and_then(|g| g.visit.as_ref().map(|v| (g, v)));
-    let mut level = GarageLevel::Open;
+    let mut sight = Sight { level: GarageLevel::Open, engineer: None };
     let mut _seat = None;
     if let Some((guest, visit)) = visit {
-        level = guest.level(&s.db).await;
-        if level == GarageLevel::Closed {
+        sight = guest.sight(&s.db, pc.as_deref()).await;
+        if sight.level == GarageLevel::Closed {
             return reject(socket, SiteRejectReason::Closed, "Ce garage est fermé", "garage_closed").await;
         }
-        match visit.seats.clone().try_acquire_owned() {
-            Ok(seat) => _seat = Some(seat),
-            Err(_) => return reject(socket, SiteRejectReason::Closed, &format!("Garage plein : {} visiteurs au plus", crate::guest::VISITORS), "garage_full").await,
+        // The engineer was asked to come.
+        if sight.engineer.is_none() {
+            match visit.seats.clone().try_acquire_owned() {
+                Ok(seat) => _seat = Some(seat),
+                Err(_) => return reject(socket, SiteRejectReason::Closed, &format!("Garage plein : {} visiteurs au plus", guest::VISITORS), "garage_full").await,
+            }
         }
     }
 
@@ -118,7 +123,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
     // What a visitor may see; everything for the team.
     let visible = |e: SiteEvent| {
         let shown = match &s.guest {
-            Some(g) => g.filter(level, e),
+            Some(g) => g.filter(&sight, e),
             None => Some(e),
         };
         if light { shown.and_then(lighter) } else { shown }
@@ -133,7 +138,7 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
                 },
                 _ = car_tick.tick() => {
                     let same = match visit {
-                        Some((guest, _)) => guest.level(&s.db).await == level,
+                        Some((guest, _)) => guest.sight(&s.db, pc.as_deref()).await == sight,
                         None => true,
                     };
                     // The visitor comes back with what the garage now shows.
@@ -141,20 +146,27 @@ async fn run(mut socket: WebSocket, s: AppState, origin_ok: bool) {
                 },
                 _ = field_tick.tick() => show(&mut socket, changed(&mut field_rx).and_then(|f| visible(SiteEvent::Field(f)))).await,
                 incoming = socket.recv() => match incoming {
-                    Some(Ok(Message::Text(t))) => match serde_json::from_str::<SiteRequest>(&t) {
-                        Ok(SiteRequest::Hello { .. }) => true,
-                        Ok(_) if let Some(g) = &s.guest => send_json(&mut socket, &SiteEvent::Error { message: g.why.into() }).await,
-                        Ok(SiteRequest::StrategyEdit { base_version, plan }) => match team.strategy_edit(user.username.clone(), base_version, plan).await {
-                            Ok(_) => true, // the broadcast reaches the author too
-                            Err(EditError::Conflict(current)) => send_json(&mut socket, &SiteEvent::StrategyConflict { current }).await,
-                            Err(EditError::TooLarge) => send_json(&mut socket, &SiteEvent::Error { message: "Stratégie trop volumineuse (256 Ko maximum)".into() }).await,
-                        },
-                        Ok(SiteRequest::ChatSend { text }) => match team.chat(user.username.clone(), text).await {
-                            Ok(()) => true,
-                            Err(message) => send_json(&mut socket, &SiteEvent::Error { message }).await,
-                        },
-                        Err(_) => send_json(&mut socket, &SiteEvent::Error { message: "Message illisible".into() }).await,
-                    },
+                    Some(Ok(Message::Text(t))) => {
+                        // Read again: the engineer's stint may just have ended.
+                        let author = match &s.guest {
+                            None => Ok(user.username.clone()),
+                            Some(g) => g.sight(&s.db, pc.as_deref()).await.engineer.map(|name| format!("{name} (invité)")).ok_or(g.why),
+                        };
+                        match (serde_json::from_str::<SiteRequest>(&t), author) {
+                            (Ok(SiteRequest::Hello { .. }), _) => true,
+                            (Ok(_), Err(why)) => send_json(&mut socket, &SiteEvent::Error { message: why.into() }).await,
+                            (Ok(SiteRequest::StrategyEdit { base_version, plan }), Ok(author)) => match team.strategy_edit(author, base_version, plan).await {
+                                Ok(_) => true, // the broadcast reaches the author too
+                                Err(EditError::Conflict(current)) => send_json(&mut socket, &SiteEvent::StrategyConflict { current }).await,
+                                Err(EditError::TooLarge) => send_json(&mut socket, &SiteEvent::Error { message: "Stratégie trop volumineuse (256 Ko maximum)".into() }).await,
+                            },
+                            (Ok(SiteRequest::ChatSend { text }), Ok(author)) => match team.chat(author, text).await {
+                                Ok(()) => true,
+                                Err(message) => send_json(&mut socket, &SiteEvent::Error { message }).await,
+                            },
+                            (Err(_), _) => send_json(&mut socket, &SiteEvent::Error { message: "Message illisible".into() }).await,
+                        }
+                    }
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => false,
                     Some(Ok(_)) => true,
                 },

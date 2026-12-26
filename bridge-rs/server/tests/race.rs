@@ -276,10 +276,10 @@ async fn a_race_is_closed_until_its_leader_opens_it() {
     let host = hosting(dir.path()).await;
     host.enter(enter("pc-Lea", "Lea")).await;
     let card = async |seat: &Seat| get(seat.router(), "", "/visite/carte").await;
-    assert_eq!(card(&host).await, (200, json!({ "level": "closed", "name": "Équipe de Max", "live": null, "seal": null })));
+    assert_eq!(card(&host).await, (200, json!({ "level": "closed", "name": "Équipe de Max", "live": null, "seal": null, "engineer": null })));
     let max = host.pass().await.unwrap().token;
     ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open", "name": "Vortex" })).await;
-    let open = (200, json!({ "level": "open", "name": "Vortex", "live": null, "seal": null }));
+    let open = (200, json!({ "level": "open", "name": "Vortex", "live": null, "seal": null, "engineer": null }));
     assert_eq!(card(&host).await, open);
 
     // Kept with the race: the PC that takes over shows the same.
@@ -290,4 +290,33 @@ async fn a_race_is_closed_until_its_leader_opens_it() {
     let lea = Seat::open(config(&path, "Lea")).await.unwrap();
     assert_eq!(card(&lea).await, open);
     lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_leader_invites() {
+    let dir = temp_dir();
+    let host = hosting(dir.path()).await;
+    let lea = copied(&host, &dir.path().join("lea"), "Lea").await;
+    let (max, token) = (host.pass().await.unwrap().token, lea.pass().await.unwrap().token);
+    let invite = async |who: &str, method: &str, body: Value| ask(host.router(), method, who, "/api/teams/equipe/engineer", body).await.0;
+    let zoe = json!({ "pc": "pc-zoe", "name": "Zoé" });
+    assert_eq!(invite(&token, "POST", zoe.clone()).await, 403);
+    for (what, body) in [("no name", json!({ "pc": "pc-zoe", "name": " " })), ("no PC", json!({ "pc": "", "name": "Zoé" })), ("a long name", json!({ "pc": "pc-zoe", "name": "Z".repeat(33) }))] {
+        assert_eq!(invite(&max, "POST", body).await, 422, "{what}");
+    }
+    assert_eq!(invite(&max, "POST", zoe.clone()).await, 201);
+    let engineer = async |seat: &Seat| get(seat.router(), "", "/visite/carte").await.1["engineer"].clone();
+    assert_eq!(engineer(&host).await, json!({ "id": "pc-zoe", "name": "Zoé" }));
+    assert_eq!(invite(&token, "DELETE", Value::Null).await, 403);
+    // Kept with the race, for the PC that takes over.
+    let path = dir.path().join("tom");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("nmfs.db"), host.copy().await.unwrap()).unwrap();
+    let tom = Seat::open(config(&path, "Tom")).await.unwrap();
+    assert_eq!(engineer(&tom).await["name"], "Zoé");
+    assert_eq!(invite(&max, "DELETE", Value::Null).await, 200);
+    assert_eq!(engineer(&host).await, Value::Null);
+    for seat in [tom, lea, host] {
+        seat.close().await;
+    }
 }

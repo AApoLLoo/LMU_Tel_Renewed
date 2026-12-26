@@ -77,6 +77,13 @@ pub struct Seal {
     pub class_position: Option<u32>,
 }
 
+/// A PC of the Paddock, by its identity.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct GaragePc {
+    pub id: String,
+    pub name: String,
+}
+
 /// What a garage says of itself to the whole Paddock.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
 pub struct GarageCard {
@@ -88,6 +95,9 @@ pub struct GarageCard {
     /// Of its last race with one; `None` when closed.
     #[serde(default)]
     pub seal: Option<Seal>,
+    /// Who helps with its strategy until the end of the stint.
+    #[serde(default)]
+    pub engineer: Option<GaragePc>,
 }
 
 /// What opens another garage, through this PC.
@@ -95,6 +105,9 @@ pub struct GarageCard {
 pub struct GarageVisit {
     pub token: String,
     pub team_id: String,
+    /// This PC is its engineer: strategy and chat too.
+    #[serde(default)]
+    pub engineer: bool,
 }
 
 /// A setup saved in the game.
@@ -127,6 +140,11 @@ pub struct Garage {
     pub visit: Option<GarageVisit>,
     #[serde(default)]
     pub seal: Option<Seal>,
+    #[serde(default)]
+    pub engineer: Option<GaragePc>,
+    /// Those of its PCs that are here.
+    #[serde(default)]
+    pub pcs: Vec<GaragePc>,
 }
 
 /// The garage of this PC, as the others see it.
@@ -139,6 +157,8 @@ pub struct MyGarage {
     pub show_setup: bool,
     /// Setup files offered then, by id.
     pub offered: Vec<String>,
+    #[serde(default)]
+    pub engineer: Option<GaragePc>,
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]

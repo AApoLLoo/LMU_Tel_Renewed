@@ -15,17 +15,17 @@ use crate::team::{new_secret, pc_id};
 use crate::team_keys::{Joined, TeamKeys};
 use axum::body::{Body, to_bytes};
 use axum::extract::{Path as Named, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use book::{Book, Known, MAX_PCS};
 use ghosts::Ghosts;
 use iroh::{EndpointAddr, EndpointId};
-use nmfs_server::guest::{Door, VISITS};
+use nmfs_server::guest::{Door, VISITS, WHO};
 use nmfs_server::race::Pass;
 use nmfs_server::store::now_ms;
-use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GarageVisit, Ghost, MyGarage, PaddockInfo, PaddockState, Seal, SetupFile};
+use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GaragePc, GarageVisit, Ghost, MyGarage, PaddockInfo, PaddockState, Seal, SetupFile};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -109,6 +109,8 @@ struct Shown {
     visit: Option<GarageVisit>,
     #[serde(default)]
     seal: Option<Seal>,
+    #[serde(default)]
+    engineer: Option<GaragePc>,
     /// This PC has no news of its race: another one may know more.
     lost: bool,
 }
@@ -487,6 +489,17 @@ impl Room {
         }
     }
 
+    /// The garage of this PC, as it goes out to `pc`: a closed one lets its engineer in, and nobody else.
+    fn shown_to(&self, pc: &str) -> Shown {
+        let mut g = self.shown();
+        if g.engineer.as_ref().is_some_and(|e| e.id == pc) {
+            g.visit.iter_mut().for_each(|v| v.engineer = true);
+        } else if g.level == GarageLevel::Closed {
+            (g.visit, g.engineer) = (None, None);
+        }
+        g
+    }
+
     /// The garage of this PC. A driver with nothing to show is here all the same.
     fn shown(&self) -> Shown {
         let (me, show_setup, offered) = {
@@ -494,15 +507,15 @@ impl Room {
             (book.me.clone(), book.show_setup, book.offered.len() as u32)
         };
         let mine = self.mine.lock().unwrap();
-        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, lost: true } };
+        let Some(h) = &mine.house else { return Shown { id: self.id(), name: me, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, engineer: None, lost: true } };
         let name = mine.card.as_ref().and_then(|(c, _)| c.name.clone()).unwrap_or(if h.id.is_some() { "Course en équipe".into() } else { me });
         let card = mine.card.as_ref().filter(|(_, at)| at.elapsed() < STALE).map(|(c, _)| c.clone());
         let lost = card.is_none();
         let card = card.unwrap_or_default();
-        let visit = (card.level != GarageLevel::Closed).then(|| GarageVisit { token: h.token.clone(), team_id: h.team_id.clone() });
+        let visit = Some(GarageVisit { token: h.token.clone(), team_id: h.team_id.clone(), engineer: false });
         // The setup of a team's car is never shown.
         let mine_to_show = h.id.is_none() && card.level == GarageLevel::Open;
-        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, seal: card.seal, lost }
+        Shown { id: h.id.clone().unwrap_or_else(|| self.id()), name, level: card.level, live: card.live, setup: mine_to_show && show_setup, setups: if mine_to_show { offered } else { 0 }, visit, seal: card.seal, engineer: card.engineer, lost }
     }
 
     fn offered(&self) -> Vec<SetupFile> {
@@ -514,11 +527,16 @@ impl Room {
         let house = self.mine.lock().unwrap().house.as_ref().map(|h| h.team_id.clone());
         let seen = self.mesh.seen();
         let now = now_ms();
+        let mut pcs: HashMap<String, Vec<GaragePc>> = HashMap::new();
+        for (p, garage) in seen.iter().filter_map(|p| Some((p, &p.says.as_ref()?.garage))) {
+            pcs.entry(garage.id.clone()).or_default().push(GaragePc { id: p.id.to_string(), name: p.name.clone() });
+        }
+        pcs.values_mut().for_each(|l| l.sort_by_cached_key(|p| p.name.to_lowercase()));
         let mut present: Vec<Shown> = seen.iter().filter_map(|p| Some(p.says.as_ref()?.garage.clone())).filter(|g| g.id != mine.id).collect();
         // The passes that the PCs of a race give are all good, but not the same text: always that of the first one.
         present.sort_by(|a, b| (&a.id, a.lost).cmp(&(&b.id, b.lost)));
         present.dedup_by(|a, b| a.id == b.id);
-        let here = |g: Shown| Garage { id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit, seal: g.seal };
+        let here = |g: Shown| Garage { pcs: pcs.remove(&g.id).unwrap_or_default(), id: g.id, name: clean_name(&g.name), here: true, no_direct: false, seen_ms: now, level: g.level, live: g.live, setup: g.setup, setups: g.setups, visit: g.visit, seal: g.seal, engineer: g.engineer };
         let mut garages: Vec<Garage> = present.into_iter().map(here).collect();
         let book = self.book.lock().unwrap();
         for k in book.pcs.iter().filter(|k| !k.left) {
@@ -528,7 +546,7 @@ impl Room {
                 continue;
             }
             let no_direct = link.is_some_and(|p| p.link == LinkState::NotDirect);
-            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None });
+            garages.push(Garage { id, name, here: false, no_direct, seen_ms: k.seen_ms, level: GarageLevel::Closed, live: None, setup: false, setups: 0, visit: None, seal: None, engineer: None, pcs: Vec::new() });
         }
         garages.sort_by_cached_key(|g| (!g.here, g.live.is_none(), Reverse(if g.here { 0 } else { g.seen_ms }), g.name.to_lowercase()));
         let others = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.garage.id != mine.id)).count();
@@ -536,7 +554,7 @@ impl Room {
             name: book.name.clone(),
             code: if self.mesh.found() { self.mesh.invite().encode(Kind::Paddock) } else { String::new() },
             seen_by: others as u32,
-            mine: house.map(|team_id| MyGarage { team_id, name: mine.name, level: mine.level, show_setup: book.show_setup, offered: book.offered.iter().map(|s| s.id.clone()).collect() }),
+            mine: house.map(|team_id| MyGarage { team_id, name: mine.name, level: mine.level, show_setup: book.show_setup, offered: book.offered.iter().map(|s| s.id.clone()).collect(), engineer: mine.engineer }),
             garages,
         }
     }
@@ -595,7 +613,7 @@ struct At {
 }
 
 async fn state(State(at): State<At>) -> Json<Says> {
-    let garage = at.room.shown();
+    let garage = at.room.shown_to(&at.from.to_string());
     let whole = at.asked.fetch_add(1, Ordering::Relaxed) % LIST_OUT_OF < LIST_IN;
     let book = at.room.book.lock().unwrap();
     let pcs = if whole { book.pcs.clone() } else { Vec::new() };
@@ -637,7 +655,9 @@ async fn file(State(at): State<At>, id: String) -> Result<Vec<u8>, StatusCode> {
 }
 
 /// A visitor. The server of the garage checks the token, and what may be seen.
-async fn visit(State(at): State<At>, req: Request) -> Response {
+async fn visit(State(at): State<At>, mut req: Request) -> Response {
+    // Whatever it says itself.
+    req.headers_mut().insert(WHO, HeaderValue::from_str(&at.from.to_string()).expect("hexadecimal"));
     let way = at.room.mine.lock().unwrap().house.as_ref().map(|h| h.way.clone());
     match way {
         Some(way) => proxy::by(way, req).await,

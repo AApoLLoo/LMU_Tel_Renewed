@@ -6,7 +6,7 @@ use crate::{AppState, auth, garage, http, ws};
 use crate::error::ApiError;
 use axum::Router;
 use axum::extract::{MatchedPath, Request};
-use axum::http::{Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -20,6 +20,8 @@ use tokio::sync::Semaphore;
 pub const ORIGIN: &str = "http://partage";
 /// Where the server of a race answers its visitors.
 pub const VISITS: &str = "/visite";
+/// Who asks: the PC's identity, which the app of the garage writes itself from the link.
+pub const WHO: &str = "x-nmfs-pc";
 /// Screens at once in a garage.
 pub const VISITORS: usize = 4;
 const VISITING: &str = "Lecture seule : c'est le garage d'un autre";
@@ -56,6 +58,14 @@ impl Visit {
     }
 }
 
+/// What whoever asks may see, and do.
+#[derive(Clone, PartialEq)]
+pub struct Sight {
+    pub level: GarageLevel,
+    /// The name of the engineer: the strategy and the chat too, to read and to write.
+    pub engineer: Option<String>,
+}
+
 pub struct Door {
     pub router: Router,
     pub token: String,
@@ -68,31 +78,47 @@ impl Guest {
         Guest { since_ms: i64::MIN, show_setup: Arc::new(true.into()), visit: None, why: OVER }
     }
 
-    /// Read each time: the leader may close the garage at any moment.
+    /// What the garage shows everyone.
     pub(crate) async fn level(&self, db: &SqlitePool) -> GarageLevel {
-        let Some(visit) = &self.visit else { return GarageLevel::Open };
-        match sqlx::query_scalar::<_, Option<String>>("SELECT garage_level FROM teams WHERE id = $1").bind(&visit.team_id).fetch_one(db).await {
-            Ok(chosen) => chosen.map_or_else(|| visit.by_default(), |l| serde_json::from_value(l.into()).unwrap_or_default()),
-            Err(_) => GarageLevel::Closed,
+        self.sight(db, None).await.level
+    }
+
+    /// Read each time: the leader may close the garage at any moment, and the engineer's stint may end.
+    pub(crate) async fn sight(&self, db: &SqlitePool, pc: Option<&str>) -> Sight {
+        let Some(visit) = &self.visit else { return Sight { level: GarageLevel::Open, engineer: None } };
+        let row = sqlx::query_as::<_, (Option<String>, Option<String>)>("SELECT garage_level, (SELECT name FROM engineers WHERE team_id = teams.id AND pc = $2) FROM teams WHERE id = $1");
+        match row.bind(&visit.team_id).bind(pc).fetch_one(db).await {
+            Ok((_, Some(engineer))) => Sight { level: GarageLevel::Open, engineer: Some(engineer) },
+            Ok((chosen, None)) => Sight { level: chosen.map_or_else(|| visit.by_default(), |l| serde_json::from_value(l.into()).unwrap_or_default()), engineer: None },
+            Err(_) => Sight { level: GarageLevel::Closed, engineer: None },
         }
     }
 
     /// What goes out of an event. A new kind of event does not compile until it is listed here.
-    pub fn filter(&self, level: GarageLevel, event: SiteEvent) -> Option<SiteEvent> {
-        match level {
+    pub fn filter(&self, sight: &Sight, event: SiteEvent) -> Option<SiteEvent> {
+        match sight.level {
             _ if self.visit.is_none() => Some(event),
             GarageLevel::Closed => None,
             GarageLevel::Timing => timing(event),
-            GarageLevel::Open => open(event, self.show_setup.load(Ordering::Relaxed)),
+            GarageLevel::Open => open(event, self.show_setup.load(Ordering::Relaxed), sight.engineer.is_some()),
         }
     }
 }
 
-fn open(event: SiteEvent, show_setup: bool) -> Option<SiteEvent> {
+/// The PC that asks, as the garage's app wrote it.
+pub(crate) fn who(headers: &HeaderMap) -> Option<&str> {
+    headers.get(WHO)?.to_str().ok()
+}
+
+fn open(event: SiteEvent, show_setup: bool, engineer: bool) -> Option<SiteEvent> {
     let env = |e: Env| if show_setup { e } else { Env { setup: Vec::new(), ..e } };
     match event {
-        SiteEvent::Snapshot(s) => Some(SiteEvent::Snapshot(Snapshot { strategy: StrategyDoc::default(), chat: Vec::new(), env: s.env.map(env), ..s })),
+        SiteEvent::Snapshot(s) => {
+            let (strategy, chat) = if engineer { (s.strategy, s.chat) } else { Default::default() };
+            Some(SiteEvent::Snapshot(Snapshot { strategy, chat, env: s.env.map(env), ..s }))
+        }
         SiteEvent::Env(e) => Some(SiteEvent::Env(env(e))),
+        SiteEvent::Strategy(_) | SiteEvent::StrategyConflict { .. } | SiteEvent::Chat(_) if engineer => Some(event),
         SiteEvent::Strategy(_) | SiteEvent::StrategyConflict { .. } | SiteEvent::Chat(_) => None,
         e @ (SiteEvent::Welcome { .. }
         | SiteEvent::Rejected { .. }
@@ -252,7 +278,7 @@ pub(crate) fn routes(state: AppState) -> Router {
             }
             let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().trim_start_matches(VISITS).to_string()).unwrap_or_default();
             // The screens learn why from the socket itself.
-            if guest.visit.is_some() && route != "/ws/site" && !opens(guest.level(&db).await, &route) {
+            if guest.visit.is_some() && route != "/ws/site" && !opens(guest.sight(&db, who(req.headers())).await.level, &route) {
                 return ApiError::Forbidden.into_response();
             }
             next.run(req).await
@@ -409,8 +435,16 @@ mod tests {
 
     type Listed = BTreeMap<String, BTreeSet<String>>;
 
+    fn anyone(level: GarageLevel) -> Sight {
+        Sight { level, engineer: None }
+    }
+
+    fn engineer() -> Sight {
+        Sight { level: GarageLevel::Open, engineer: Some("léa".into()) }
+    }
+
     /// The names of the values that go out, for each kind of event. The parts of the snapshot are checked apart.
-    fn shown(level: GarageLevel, show_setup: bool) -> Listed {
+    fn shown(sight: Sight, show_setup: bool) -> Listed {
         fn names(v: &Value, at: &str, to: &mut BTreeSet<String>) {
             match v {
                 Value::Null => {}
@@ -423,7 +457,7 @@ mod tests {
         }
         let g = guest(show_setup);
         let mut out = Listed::new();
-        for v in events().into_iter().filter_map(|e| g.filter(level, e)).map(|e| json!(e)) {
+        for v in events().into_iter().filter_map(|e| g.filter(&sight, e)).map(|e| json!(e)) {
             let kind = v["t"].as_str().unwrap();
             let mut found = BTreeSet::new();
             names(&v, "", &mut found);
@@ -455,14 +489,17 @@ mod tests {
 
     #[test]
     fn what_goes_out_is_listed() {
-        assert_eq!(shown(GarageLevel::Closed, true), Listed::new());
-        assert_eq!(shown(GarageLevel::Timing, true), listed(TIMING));
-        let open = listed(OPEN);
+        assert_eq!(shown(anyone(GarageLevel::Closed), true), Listed::new());
+        assert_eq!(shown(anyone(GarageLevel::Timing), true), listed(TIMING));
         let mut all = listed(TIMING);
-        for (kind, names) in open {
+        for (kind, names) in listed(OPEN) {
             all.entry(kind).or_default().extend(names);
         }
-        assert_eq!(shown(GarageLevel::Open, false), all);
+        assert_eq!(shown(anyone(GarageLevel::Open), false), all);
+        for (kind, names) in listed(ENGINEER) {
+            all.entry(kind).or_default().extend(names);
+        }
+        assert_eq!(shown(engineer(), false), all);
         for word in ["fuel", " ve_", "wear", "setup", "presence", "tyre", "stationary"] {
             assert!(!TIMING.contains(word), "{word}");
         }
@@ -471,18 +508,20 @@ mod tests {
     /// The setup goes out only from an open garage whose driver shows it.
     #[test]
     fn the_setup_goes_out_if_shown() {
-        assert!(!shown(GarageLevel::Open, false)["env"].contains("setup.value"));
-        assert!(shown(GarageLevel::Open, true)["env"].contains("setup.value"));
+        for sight in [anyone(GarageLevel::Open), engineer()] {
+            assert!(!shown(sight.clone(), false)["env"].contains("setup.value"));
+            assert!(shown(sight, true)["env"].contains("setup.value"));
+        }
     }
 
     /// The snapshot says no more than the events do.
     #[test]
     fn the_snapshot_hides_the_same() {
-        for level in [GarageLevel::Timing, GarageLevel::Open] {
+        for sight in [anyone(GarageLevel::Timing), anyone(GarageLevel::Open), engineer()] {
             let g = guest(false);
-            let mut out = events().into_iter().filter_map(|e| g.filter(level, e)).collect::<Vec<_>>().into_iter();
+            let mut out = events().into_iter().filter_map(|e| g.filter(&sight, e)).collect::<Vec<_>>().into_iter();
             let Some(SiteEvent::Snapshot(s)) = out.next() else { panic!("the snapshot always goes out") };
-            let (mut car, mut seen) = (None, 0);
+            let (mut car, mut strategy, mut chat, mut seen) = (None, StrategyDoc::default(), vec![], 0);
             for e in out {
                 seen += 1;
                 match e {
@@ -491,13 +530,16 @@ mod tests {
                     SiteEvent::Env(e) => assert_eq!(s.env, Some(e)),
                     SiteEvent::Lap(l) => assert_eq!(s.laps, [l]),
                     SiteEvent::Averages(a) => assert_eq!(s.averages, a),
+                    SiteEvent::Strategy(d) => strategy = d,
+                    SiteEvent::Chat(l) => chat.push(l),
                     _ => seen -= 1,
                 }
             }
             assert_eq!(s.car, car);
             assert!(seen >= 4);
-            assert_eq!((s.strategy, s.chat), (StrategyDoc::default(), vec![]));
-            assert_eq!(s.presence.is_empty(), level == GarageLevel::Timing);
+            assert_eq!(chat.is_empty(), sight.engineer.is_none());
+            assert_eq!((s.strategy, s.chat), (strategy, chat));
+            assert_eq!(s.presence.is_empty(), sight.level == GarageLevel::Timing);
         }
     }
 
@@ -571,5 +613,13 @@ mod tests {
         averages: fuel_per_lap ve_per_lap
         presence: drivers.in_game_name drivers.last_seen_ms drivers.state drivers.user
         run_started: first_lap session_id
+    ";
+
+    /// What the engineer has more than a visitor of an open garage.
+    const ENGINEER: &str = "
+        snapshot: chat
+        strategy: edited_by plan version
+        strategy_conflict: current.edited_by current.plan current.version
+        chat: at_ms from text
     ";
 }

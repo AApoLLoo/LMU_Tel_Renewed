@@ -236,6 +236,8 @@ struct TeamTask {
     field_history: FieldHistory,
     /// The team's car has finished its race, retired or been disqualified.
     finished: bool,
+    /// The team's car is out of the pits; unknown until it is seen.
+    out: Option<bool>,
 }
 
 impl TeamTask {
@@ -260,6 +262,7 @@ impl TeamTask {
             tracker: FieldTracker::default(),
             field_history: FieldHistory::default(),
             finished: false,
+            out: None,
         }
     }
 
@@ -559,18 +562,36 @@ impl TeamTask {
         let seals = Stmt::new(
             "UPDATE seals SET opened_at = COALESCE(opened_at, $3), over = 1 WHERE over = 0 AND session_id IN (SELECT id FROM sessions WHERE team_id = $1 AND id <> $2)",
         );
-        self.save(vec![row, seals.bind(&self.team_id).bind(&s.session_id).bind(now())]).await
+        // Their stint was in the session before.
+        let engineer = Stmt::new("DELETE FROM engineers WHERE team_id = $1 AND on_track = 1").bind(&self.team_id);
+        self.save(vec![row, seals.bind(&self.team_id).bind(&s.session_id).bind(now()), engineer]).await
     }
 
-    /// The flag opens the sealed plan, once.
+    /// The flag opens the sealed plan, once. Leaving the pits begins a stint, and ends the one before.
     async fn watch(&mut self, f: &Field) {
         let Some(me) = f.vehicles.iter().find(|v| v.is_player) else { return };
+        let out = !me.in_pits && !me.in_garage;
+        if out && self.out == Some(false) && let Err(e) = self.new_stint().await {
+            tracing::error!(team = %self.team_id, "ending the engineer's stint failed: {e}");
+            return;
+        }
+        self.out = Some(out);
         let finished = me.finish_status > 0 || f.session.game_phase == SESSION_OVER;
         if finished && !self.finished && let Err(e) = self.open_seal(me.class_position).await {
             tracing::error!(team = %self.team_id, "opening the sealed plan failed: {e}");
             return;
         }
         self.finished = finished;
+    }
+
+    async fn new_stint(&mut self) -> Result<(), StoreError> {
+        let on_track: Option<bool> = sqlx::query_scalar("SELECT on_track FROM engineers WHERE team_id = $1").bind(&self.team_id).fetch_optional(self.store.db()).await?;
+        let change = match on_track {
+            None => return Ok(()),
+            Some(true) => "DELETE FROM engineers WHERE team_id = $1",
+            Some(false) => "UPDATE engineers SET on_track = 1 WHERE team_id = $1",
+        };
+        self.save(vec![Stmt::new(change).bind(&self.team_id)]).await
     }
 
     async fn open_seal(&mut self, class_position: Option<u32>) -> Result<(), StoreError> {

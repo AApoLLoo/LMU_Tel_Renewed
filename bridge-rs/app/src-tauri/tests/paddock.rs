@@ -342,6 +342,11 @@ impl App {
         (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
     }
 
+    /// Its identity in the Paddock.
+    fn id(&self) -> String {
+        self.core.paddock.invite().unwrap().addr.id.to_string()
+    }
+
     /// As its own page does.
     async fn own(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
         self.ask(method, path, &self.page().1, body).await
@@ -838,4 +843,82 @@ async fn online_mode_leaves_the_links() {
     max.sees(&["Léa"]).await;
     max.close().await;
     lea.close().await;
+}
+
+/// The snapshot that a garage gives this PC, or `None` when it does not let it in.
+async fn plan_seen(app: &App, g: &Garage) -> Option<i64> {
+    let (mut ws, first) = app.watch(g, &app.page().0).await;
+    if first["t"] != "welcome" {
+        return None;
+    }
+    let snapshot: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    snapshot["strategy"]["version"].as_i64()
+}
+
+fn only(s: PaddockState, name: &str) -> Garage {
+    s.paddock.unwrap().garages.into_iter().find(|g| g.name == name).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_invited_pc_gets_in() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    let tom = App::join("Tom", &max).await;
+    assert_eq!(max.own("PATCH", "/api/teams/seul/garage", Some(json!({ "level": "closed" }))).await.0, 200);
+    let closed = |s: &PaddockState| s.paddock.as_ref().unwrap().garages.iter().any(|g| g.name == "Max" && g.level == GarageLevel::Closed && g.visit.is_none());
+    for pc in [&lea, &tom] {
+        pc.until("Max closed", closed).await;
+    }
+    let s = max.until("Léa's PC", |s| s.paddock.as_ref().unwrap().garages.iter().any(|g| g.name == "Léa" && !g.pcs.is_empty())).await;
+    let her = only(s, "Léa").pcs.remove(0);
+    assert_eq!(her.name, "Léa");
+    assert_eq!(max.own("POST", "/api/teams/seul/engineer", Some(json!({ "pc": her.id, "name": her.name }))).await.0, 201);
+
+    let s = lea.until("the invitation", |s| s.paddock.as_ref().unwrap().garages.iter().any(|g| g.name == "Max" && g.visit.as_ref().is_some_and(|v| v.engineer))).await;
+    let garage = only(s, "Max");
+    assert_eq!(garage.level, GarageLevel::Closed);
+    assert_eq!(plan_seen(&lea, &garage).await, Some(0));
+    assert_eq!(max.until("on my own page", |s| s.paddock.as_ref().unwrap().mine.as_ref().unwrap().engineer.is_some()).await.paddock.unwrap().mine.unwrap().engineer, Some(her));
+    // The same text on another PC opens nothing, even if it says that it is her.
+    let s = tom.until("Max", |s| s.paddock.is_some()).await;
+    assert!(only(s.clone(), "Max").engineer.is_none(), "a closed garage tells nobody else");
+    let stolen = Garage { visit: garage.visit.clone(), ..only(s, "Max") };
+    assert_eq!(plan_seen(&tom, &stolen).await, None);
+    let r = reqwest::Client::new().get(format!("{}/pc/garages/{}/api/teams/seul/sessions", tom.page().0, garage.id)).bearer_auth(&stolen.visit.unwrap().token).header("x-nmfs-pc", lea.id()).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // Open, the whole Paddock knows.
+    max.own("PATCH", "/api/teams/seul/garage", Some(json!({ "level": "open" }))).await;
+    tom.until("who is there", |s| s.paddock.as_ref().unwrap().garages.iter().any(|g| g.name == "Max" && g.engineer.as_ref().is_some_and(|e| e.name == "Léa") && !g.visit.as_ref().unwrap().engineer)).await;
+
+    max.own("PATCH", "/api/teams/seul/garage", Some(json!({ "level": "closed" }))).await;
+    assert_eq!(max.own("DELETE", "/api/teams/seul/engineer", None).await.0, 200);
+    lea.until("no longer", closed).await;
+    assert_eq!(plan_seen(&lea, &garage).await, None);
+    for app in [max, lea, tom] {
+        app.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engineer_of_a_team_follows_its_host() {
+    let max = Mate::new(1, "Max", None).await;
+    let lea = Mate::new(2, "Léa", Some(&max)).await;
+    let tom = Mate::new(3, "Tom", Some(&max)).await;
+    let zoe = visitor("Zoé", &max).await;
+    let s = zoe.until("the whole team", |s| s.paddock.as_ref().is_some_and(|p| p.garages.first().is_some_and(|g| g.pcs.len() == 3))).await;
+    assert_eq!(only(s, "Équipe de Max").pcs.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Léa", "Max", "Tom"]);
+    assert_eq!(max.send("POST", "/api/teams/equipe/engineer", json!({ "pc": zoe.id(), "name": "Zoé" })).await, 201);
+    let invited = |s: &PaddockState| s.paddock.as_ref().is_some_and(|p| p.garages.iter().any(|g| g.here && g.visit.as_ref().is_some_and(|v| v.engineer)));
+    let garage = only(zoe.until("the invitation", invited).await, "Équipe de Max");
+    assert_eq!(plan_seen(&zoe, &garage).await, Some(0), "through any PC of the team");
+    max.race.state().wait_for(|s| s.takeover == Some(Takeover::Ready)).await.unwrap();
+    max.close().await;
+    let since = Instant::now();
+    while plan_seen(&zoe, &garage).await != Some(0) {
+        assert!(since.elapsed() < Duration::from_secs(30), "no engineer any more");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    zoe.close().await;
+    lea.close().await;
+    tom.close().await;
 }

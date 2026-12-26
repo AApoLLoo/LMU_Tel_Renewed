@@ -3,4 +3,8 @@
 /**
  * What opens another garage, through this PC.
  */
-export type GarageVisit = { token: string, team_id: string, };
+export type GarageVisit = { token: string, team_id: string, 
+/**
+ * This PC is its engineer: strategy and chat too.
+ */
+engineer: boolean, };

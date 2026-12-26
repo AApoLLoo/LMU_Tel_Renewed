@@ -83,7 +83,11 @@ async fn knock(at: &str, door: &Door) -> FakeSite {
 }
 
 async fn knock_for(at: &str, door: &Door, light: bool) -> FakeSite {
-    let mut s = FakeSite::open(format!("ws://{at}/ws/site"), Some(ORIGIN)).await;
+    knock_as(at, door, light, None).await
+}
+
+async fn knock_as(at: &str, door: &Door, light: bool, pc: Option<&str>) -> FakeSite {
+    let mut s = FakeSite::open_as(format!("ws://{at}/ws/site"), Some(ORIGIN), pc).await;
     s.send(SiteRequest::Hello { protocol_version: SITE_PROTOCOL_VERSION, token: door.token.clone(), team_id: door.team_id.clone(), light }).await;
     s
 }
@@ -93,7 +97,11 @@ async fn watch(at: &str, door: &Door) -> (FakeSite, Snapshot) {
 }
 
 async fn watch_for(at: &str, door: &Door, light: bool) -> (FakeSite, Snapshot) {
-    let mut s = knock_for(at, door, light).await;
+    inside(knock_for(at, door, light).await).await
+}
+
+/// Let in, whoever it is.
+async fn inside(mut s: FakeSite) -> (FakeSite, Snapshot) {
     assert!(matches!(s.recv().await, SiteEvent::Welcome { role: TeamRole::Member }));
     let SiteEvent::Snapshot(snap) = s.recv().await else { panic!("expected the snapshot") };
     (s, snap)
@@ -654,5 +662,182 @@ async fn stops_are_counted_as_stints_are() {
     mine(&e, "POST", "seal", plan(LAST, 10, &[30], 60)).await;
     let s = until(async || my_seal(&e).await.unwrap(), |s| s.laps == 40).await;
     assert_eq!(s.stops, [29, 31], "nor the one made before");
+    e.stop().await;
+}
+
+const LEA: &str = "pc-lea";
+
+async fn invite(e: &Embedded, pc: &str, name: &str) -> u16 {
+    mine(e, "POST", "engineer", Some(json!({ "pc": pc, "name": name }))).await.0
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engineer_edits_the_plan() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let _b = drive(&e, LAST).await;
+    let mut me = my_page(&e).await;
+    me.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({ "stops": 5 }) }).await;
+    me.send(SiteRequest::ChatSend { text: "box au tour 30".into() }).await;
+    me.wait_for(|m| matches!(m, SiteEvent::Chat(_))).await;
+    // Inviting is enough, whatever the garage shows the others.
+    show(&e, "closed").await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let lea = async || knock_as(&at, &door, false, Some(LEA)).await;
+    assert!(matches!(lea().await.recv().await, SiteEvent::Rejected { .. }), "not invited yet");
+    assert_eq!(invite(&e, LEA, " Léa ").await, 201);
+
+    let (mut s, snap) = inside(lea().await).await;
+    assert_eq!((snap.strategy.version, snap.strategy.plan, snap.chat.len()), (1, json!({ "stops": 5 }), 1));
+    s.send(SiteRequest::StrategyEdit { base_version: 1, plan: json!({ "stops": 4 }) }).await;
+    let edited = |m: &SiteEvent| matches!(m, SiteEvent::Strategy(d) if d.version == 2 && d.edited_by.as_deref() == Some("Léa (invité)"));
+    s.wait_for(edited).await;
+    me.wait_for(edited).await;
+    s.send(SiteRequest::StrategyEdit { base_version: 1, plan: json!({ "stops": 3 }) }).await;
+    s.wait_for(|m| matches!(m, SiteEvent::StrategyConflict { current } if current.version == 2)).await;
+    s.send(SiteRequest::ChatSend { text: "bien reçu".into() }).await;
+    let said = |m: &SiteEvent| matches!(m, SiteEvent::Chat(l) if l.from == "Léa (invité)" && l.text == "bien reçu");
+    s.wait_for(said).await;
+    me.wait_for(said).await;
+    e.stop().await;
+}
+
+/// The same text, from a PC that was not invited, gives what the garage shows everyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_pc_is_only_a_visitor() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let _b = drive(&e, LAST).await;
+    let mut me = my_page(&e).await;
+    me.send(SiteRequest::StrategyEdit { base_version: 0, plan: json!({ "stops": 5 }) }).await;
+    me.wait_for(|m| matches!(m, SiteEvent::Strategy(_))).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    assert_eq!(invite(&e, LEA, "Léa").await, 201);
+    for pc in [None, Some("pc-tom")] {
+        let (mut s, snap) = inside(knock_as(&at, &door, false, pc).await).await;
+        assert_eq!(snap.strategy, StrategyDoc::default(), "{pc:?}");
+        for m in [SiteRequest::StrategyEdit { base_version: 1, plan: json!({}) }, SiteRequest::ChatSend { text: "salut".into() }] {
+            s.send(m).await;
+            s.wait_for(|m| matches!(m, SiteEvent::Error { .. })).await;
+        }
+    }
+    // The one invited before no longer is.
+    assert_eq!(invite(&e, "pc-tom", "Tom").await, 201);
+    assert_eq!(inside(knock_as(&at, &door, false, Some(LEA)).await).await.1.strategy, StrategyDoc::default());
+    assert_eq!(inside(knock_as(&at, &door, false, Some("pc-tom")).await).await.1.strategy.version, 1);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engineer_sees_no_more_than_that() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    drop(drive(&e, OLD).await);
+    let mut b = drive(&e, LAST).await;
+    trace(&e, OLD).await;
+    trace(&e, LAST).await;
+    b.send(env()).await;
+    let mut me = my_page(&e).await;
+    mine(&e, "POST", "seal", plan(LAST, 0, &[30, 60], 90)).await;
+    show(&e, "closed").await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    invite(&e, LEA, "Léa").await;
+    let ask = async |method: &str, path: String| {
+        let r = reqwest::Client::new().request(method.parse().unwrap(), format!("http://{at}{path}")).header(nmfs_server::guest::WHO, LEA).bearer_auth(&door.token).json(&json!({})).send().await.unwrap();
+        r.status().as_u16()
+    };
+    assert_eq!(ask("GET", format!("/api/sessions/{LAST}/laps/1")).await, 200, "though the garage is closed");
+    assert_eq!(ask("GET", format!("/api/sessions/{OLD}/laps/1")).await, 404);
+    for (method, path) in [("GET", "seal"), ("GET", "tests"), ("PATCH", "garage"), ("POST", "engineer"), ("DELETE", "engineer"), ("POST", "seal/open")] {
+        assert_eq!(ask(method, format!("/api/teams/seul/{path}")).await, 403, "{method} {path}");
+    }
+    // Every one of the four places stays free for the visitors.
+    show(&e, "open").await;
+    let (_s, snap) = inside(knock_as(&at, &door, false, Some(LEA)).await).await;
+    let mut inside_too = Vec::new();
+    for _ in 0..4 {
+        inside_too.push(watch(&at, &door).await.0);
+    }
+    assert_eq!(snap.env.unwrap().setup.len(), 0, "the setup is not shown");
+    me.send(SiteRequest::ChatSend { text: "ok".into() }).await;
+    let card: GarageCard = card(&at).await;
+    assert_eq!(card.engineer, Some(GaragePc { id: LEA.into(), name: "Léa".into() }));
+    assert_eq!(card.seal.unwrap().plan, None);
+    // A closed garage says nothing of it to the others.
+    show(&e, "closed").await;
+    let told = async |pc: &str| -> GarageCard {
+        reqwest::Client::new().get(format!("http://{at}/carte")).header(nmfs_server::guest::WHO, pc).send().await.unwrap().json().await.unwrap()
+    };
+    assert_eq!((told("pc-tom").await.engineer, told(LEA).await.engineer.is_some()), (None, true));
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stint_ends_the_invitation() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    let there = async || card(&at).await.engineer.is_some();
+    let on = |in_pits: bool, in_garage: bool| {
+        let me = FieldVehicle { is_player: true, in_pits, in_garage, ..FieldVehicle::default() };
+        BridgeMessage::Field(Field { vehicles: vec![me], ..Field::default() })
+    };
+    // The server has seen the car there.
+    let mut seen = async |in_pits: bool, in_garage: bool| {
+        b.send(on(in_pits, in_garage)).await;
+        until(async || card(&at).await.live, |l| l.as_ref().is_some_and(|l| l.in_pits == (in_pits || in_garage))).await;
+    };
+    seen(false, false).await;
+    invite(&e, LEA, "Léa").await;
+    let (mut s, _) = inside(knock_as(&at, &door, false, Some(LEA)).await).await;
+    seen(true, false).await;
+    assert!(there().await, "until the car leaves");
+    seen(false, false).await;
+    assert!(!there().await, "invited on the track: gone at the next exit");
+    s.closed_reason().await;
+
+    seen(false, true).await;
+    invite(&e, LEA, "Léa").await;
+    seen(false, false).await;
+    assert!(there().await, "invited in the garage: a whole stint");
+    seen(true, false).await;
+    seen(false, false).await;
+    assert!(!there().await);
+
+    seen(true, false).await;
+    invite(&e, LEA, "Léa").await;
+    assert_eq!(mine(&e, "DELETE", "engineer", None).await.0, 200);
+    assert!(!there().await, "thanked");
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_ends_the_invitation() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    // Nobody drives yet: for the stint to come.
+    invite(&e, LEA, "Léa").await;
+    let mut b = drive(&e, OLD).await;
+    assert!(card(&at).await.engineer.is_some());
+    b.send(racing(0)).await;
+    until(async || card(&at).await.live, Option::is_some).await;
+    invite(&e, LEA, "Léa").await;
+    drop(b);
+    let _b = drive(&e, LAST).await;
+    until(async || card(&at).await.engineer, Option::is_none).await;
+
+    // Not even after a crash in the middle of a stint.
+    invite(&e, LEA, "Léa").await;
+    e.stop().await;
+    let e = solo(dir.path()).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    assert_eq!(card(&serve(&door).await).await.engineer, None);
     e.stop().await;
 }

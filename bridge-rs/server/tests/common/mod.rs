@@ -132,9 +132,16 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 impl<In: DeserializeOwned> FakeClient<In> {
     pub async fn open(url: String, origin: Option<&str>) -> Self {
+        Self::open_as(url, origin, None).await
+    }
+
+    /// `pc`: who the app of the garage says is asking.
+    pub async fn open_as(url: String, origin: Option<&str>, pc: Option<&str>) -> Self {
         let mut req = url.into_client_request().unwrap();
-        if let Some(o) = origin {
-            req.headers_mut().insert("origin", o.parse().unwrap());
+        for (name, value) in [("origin", origin), (nmfs_server::guest::WHO, pc)] {
+            if let Some(v) = value {
+                req.headers_mut().insert(name, v.parse().unwrap());
+            }
         }
         let (ws, _) = tokio_tungstenite::connect_async(req).await.expect("ws connects");
         FakeClient { ws, _in: PhantomData }

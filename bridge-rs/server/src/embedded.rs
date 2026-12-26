@@ -97,6 +97,8 @@ async fn local_leader(store: &Store, username: &str, team_id: &str) -> Result<i6
     let batch = vec![
         Stmt::new("INSERT INTO users (username, password_hash, created_at) VALUES ($1, $2, $3) ON CONFLICT (lower(username)) DO NOTHING").bind(username).bind(NO_PASSWORD).bind(now_ms()),
         Stmt::new("INSERT INTO team_members (team_id, user_id, role) SELECT $1, id, 'leader' FROM users WHERE lower(username) = lower($2) ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'leader'").bind(team_id).bind(username),
+        // The app was closed since: nobody saw the end of their stint.
+        Stmt::new("DELETE FROM engineers WHERE team_id = $1").bind(team_id),
     ];
     store.write(batch).await?;
     Ok(sqlx::query_scalar("SELECT id FROM users WHERE lower(username) = lower($1)").bind(username).fetch_one(store.db()).await?)

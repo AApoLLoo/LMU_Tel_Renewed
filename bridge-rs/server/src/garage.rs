@@ -1,11 +1,12 @@
 //! How a garage's race goes, for the other teams of the Paddock.
 
-use crate::AppState;
+use crate::{AppState, guest};
 use crate::error::{ApiError, ApiResult};
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
-use protocol::{Field, FieldVehicle, GarageCard, GarageLevel, GarageLive, GarageNear, Seal};
+use protocol::{Field, FieldVehicle, GarageCard, GarageLevel, GarageLive, GarageNear, GaragePc, Seal};
 
 /// LMU's phase for a full-course yellow.
 const FULL_COURSE_YELLOW: u8 = 6;
@@ -46,7 +47,7 @@ pub(crate) fn live(field: Option<&Field>, driving: bool) -> Option<GarageLive> {
 }
 
 /// Asked by the app of the garage itself, which hands it to the others: no token.
-async fn card(State(s): State<AppState>) -> ApiResult<Json<GarageCard>> {
+async fn card(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<GarageCard>> {
     let Some((guest, visit)) = s.guest.as_ref().and_then(|g| Some((g, g.visit.as_ref()?))) else { return Err(ApiError::NotFound) };
     let level = guest.level(&s.db).await;
     let chosen: Option<String> = sqlx::query_scalar("SELECT garage_name FROM teams WHERE id = $1").bind(&visit.team_id).fetch_one(&s.db).await?;
@@ -54,13 +55,16 @@ async fn card(State(s): State<AppState>) -> ApiResult<Json<GarageCard>> {
         None if !visit.alone => crate::teams::first_leader(&s.db, &visit.team_id).await?.map(|(_, name)| format!("Équipe de {name}")),
         chosen => chosen,
     };
+    let engineer: Option<(String, String)> = sqlx::query_as("SELECT pc, name FROM engineers WHERE team_id = $1").bind(&visit.team_id).fetch_optional(&s.db).await?;
+    // A closed garage tells nobody else.
+    let engineer = engineer.map(|(id, name)| GaragePc { id, name }).filter(|e| level != GarageLevel::Closed || guest::who(&headers).is_none_or(|w| w == e.id));
     let (live, seal) = if level == GarageLevel::Closed {
         (None, None)
     } else {
         let seal = crate::http::seals::last(&s.db, &visit.team_id, guest.since_ms).await?;
         (s.hub.team(&visit.team_id).live().await, seal.map(|x| Seal { plan: x.plan.filter(|_| x.opened), ..x }))
     };
-    Ok(Json(GarageCard { level, name, live, seal }))
+    Ok(Json(GarageCard { level, name, live, seal, engineer }))
 }
 
 pub(crate) fn routes() -> Router<AppState> {
