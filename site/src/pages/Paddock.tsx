@@ -3,13 +3,17 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { SERVER_URL, type Lineup } from '../api/client'
 import { useAuth } from '../api/useAuth'
+import { dayText } from '../format'
 import type { WebSocketLike } from '../live/connection'
 import { useLive } from '../live/useLive'
 import { useLiveStore } from '../live/useLiveStore'
+import { nextRace, raceState } from '../paddock/agenda'
 import { rivalOf } from '../paddock/duel'
 import { EngineerBanner } from '../paddock/Engineer'
 import { GarageCard } from '../paddock/GarageCard'
+import { Members } from '../paddock/Members'
 import { MyGarage } from '../paddock/MyGarage'
+import { useList } from '../paddock/useList'
 import { usePaddock } from '../paddock/usePaddock'
 import type { GarageLevel, GaragePc, MyGarage as Mine, PaddockInfo, PaddockState } from '../protocol'
 import { isSolo } from '../solo'
@@ -70,7 +74,7 @@ function Invite({ code, onClose }: { code: string; onClose: () => void }) {
     <Modal title="Inviter une équipe" onClose={onClose}>
       {code ? (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-fg-2">Envoie ce code à ceux que tu veux voir ici. Il reste le même, et quiconque l'a peut entrer. Ton appli doit être ouverte quand ils le collent.</p>
+          <p className="text-sm text-fg-2">Envoie ce code à ceux que tu veux voir ici. Quiconque l'a peut entrer, tant que personne ne le change dans « Membres ». Ton appli doit être ouverte quand ils le collent.</p>
           <TextField label="Code du Paddock" readOnly value={code} onFocus={(e) => e.target.select()} />
           <Button variant="primary" onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Code copié' : 'Copier le code'}</Button>
         </div>
@@ -97,12 +101,28 @@ function Leave({ run, onClose }: { run: Run; onClose: () => void }) {
   )
 }
 
-function Garages({ info, team, run, settle, makeSocket }: { info: PaddockInfo; team: Lineup | null; run: Run; settle: Settle; makeSocket?: (url: string) => WebSocketLike }) {
+/** The next race planned, if any. */
+function NextRace({ now }: { now: number }) {
+  const { client } = useAuth()
+  const { list } = useList(client.agenda)
+  const race = list && nextRace(list.meetings, now)
+  if (!race) return null
+  const unanswered = !race.coming.some((c) => c.pc === list.me)
+  return (
+    <Link to="/paddock/calendrier" className="nmfs-panel flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4 text-sm text-fg-2 hover:bg-ink-raised">
+      <b className="text-base font-semibold italic text-fg-1">{race.track}</b>
+      <span>{dayText(race.start_ms)}</span>
+      <span className="font-semibold text-fg-1">{raceState(race, now)}</span>
+      {unanswered && <span className="ml-auto font-semibold text-flag">Tu viens ?</span>}
+    </Link>
+  )
+}
+
+function Garages({ info, now, team, run, settle, makeSocket }: { info: PaddockInfo; now: number; team: Lineup | null; run: Run; settle: Settle; makeSocket?: (url: string) => WebSocketLike }) {
   const { client, token } = useAuth()
   // My own race, to say who is in it.
   const { store } = useLiveStore({ url: `${SERVER_URL.replace(/^http/, 'ws')}/ws/site`, token: info.mine && token, teamId: info.mine?.team_id ?? '', light: true, makeSocket })
   const field = useLive(store, (s) => s.field)
-  const now = useNow(60_000)
   const { mine } = info
   const leads = team?.myRole === 'leader'
   const change = (g: { name?: string; level?: GarageLevel }) => settle(() => client.setGarage(mine!.team_id, g), (m) => !g.level || m?.level === g.level)
@@ -111,6 +131,7 @@ function Garages({ info, team, run, settle, makeSocket }: { info: PaddockInfo; t
     : undefined
   return (
     <>
+      <NextRace now={now} />
       {mine?.engineer && <EngineerBanner engineer={mine.engineer} stop={leads ? () => settle(() => client.thankEngineer(mine.team_id), (m) => !m?.engineer) : undefined} />}
       {mine
         ? <MyGarage mine={mine} seenBy={info.seen_by} canChange={leads} change={change} offer={(show, offered) => run(() => client.offerSetups(show, offered))} />
@@ -130,8 +151,9 @@ export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocke
   const said = (useLocation().state as { message?: string } | null)?.message
   // The only team this PC's own server knows at the moment.
   const [team, setTeam] = useState<Lineup | null>(null)
-  const [asking, setAsking] = useState<'invite' | 'leave' | null>(null)
+  const [asking, setAsking] = useState<'invite' | 'leave' | 'members' | null>(null)
   const close = useCallback(() => setAsking(null), [])
+  const now = useNow(60_000)
   useEffect(() => {
     client.myLineups().then((all) => setTeam(all[0] ?? null)).catch(() => {})
   }, [client])
@@ -145,8 +167,10 @@ export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocke
         {info && (
           <div className="flex flex-wrap gap-2">
             {info.garages.length > 0 && <Link to="/paddock/mur" className={go}>Mur d'écrans</Link>}
+            <Link to="/paddock/calendrier" className={go}>Calendrier</Link>
             <Link to="/paddock/plans" className={go}>Plans</Link>
             <Link to="/paddock/defis" className={go}>Défis</Link>
+            <Button onClick={() => setAsking('members')}>Membres</Button>
             <Button variant="primary" onClick={() => setAsking('invite')}>Inviter</Button>
             <Button variant="ghost" onClick={() => setAsking('leave')}>Quitter</Button>
           </div>
@@ -154,8 +178,10 @@ export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocke
       </header>
       {said && <Card variant="alert">{said}</Card>}
       {error && <Card variant="alert"><span role="alert">{error}</span></Card>}
-      {info ? <Garages info={info} team={team} run={run} settle={settle} makeSocket={makeSocket} /> : state ? <Entrance me={state.me} run={run} /> : !error && <Loading />}
+      {info?.removed && <Card variant="alert"><span role="alert">Tu as été retiré de ce Paddock. Pour y revenir, quitte-le puis entre le nouveau code qu'on te donnera.</span></Card>}
+      {info ? <Garages info={info} now={now} team={team} run={run} settle={settle} makeSocket={makeSocket} /> : state ? <Entrance me={state.me} run={run} /> : !error && <Loading />}
       {asking === 'invite' && info && <Invite code={info.code} onClose={close} />}
+      {asking === 'members' && info && <Members people={info.people} now={now} run={run} onClose={close} />}
       {asking === 'leave' && info && <Leave run={run} onClose={close} />}
     </div>
   )

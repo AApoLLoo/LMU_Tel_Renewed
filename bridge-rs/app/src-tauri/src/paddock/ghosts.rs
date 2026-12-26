@@ -27,7 +27,7 @@ pub const LIST_LIMIT: usize = 512 * 1024;
 /// Compressed: a real lap is 0.2 to 0.35 MB.
 pub const LAP_LIMIT: usize = 2 * 1024 * 1024;
 const JSON_LIMIT: u64 = 32 * 1024 * 1024;
-const TEXT_MAX: usize = 100;
+pub const TEXT_MAX: usize = 100;
 const LAP_S: RangeInclusive<f64> = 10.0..=1800.0;
 const FORGET_MS: i64 = 30 * 24 * 3600 * 1000;
 
@@ -48,8 +48,17 @@ pub struct Ghosts {
     problem: Option<String>,
 }
 
-fn is_id(id: &str) -> bool {
+pub fn is_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn new_id() -> Result<String, String> {
+    Ok(new_secret::<8>()?.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Says that two lists differ, never 0.
+pub fn digest_of(bytes: impl Iterator<Item = u8>) -> u64 {
+    bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)).max(1)
 }
 
 /// A lap as told by another PC, or nothing if it cannot be one.
@@ -126,8 +135,7 @@ impl Ghosts {
         }
         let mut known: Vec<_> = self.all.iter().map(|g| (&g.id, g.gone)).collect();
         known.sort_unstable();
-        let bytes = known.iter().flat_map(|(id, gone)| id.bytes().chain([u8::from(*gone)]));
-        bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+        digest_of(known.iter().flat_map(|(id, gone)| id.bytes().chain([u8::from(*gone)])))
     }
 
     pub fn all(&self) -> Vec<Ghost> {
@@ -194,8 +202,7 @@ impl Ghosts {
         self.writable()?;
         let time = p.lap.lap_time.filter(|_| !p.lap.invalidated && !p.lap.samples.is_empty());
         let lap_time_s = time.ok_or("Il faut un tour valide, chronométré et enregistré")?;
-        let id = new_secret::<8>()?.iter().map(|b| format!("{b:02x}")).collect();
-        let g = Ghost { id, of: p.of, pc: me.into(), name: name.into(), track: p.track, class: p.class, vehicle: p.vehicle, lap_time_s, at_ms: now_ms, gone: false };
+        let g = Ghost { id: new_id()?, of: p.of, pc: me.into(), name: name.into(), track: p.track, class: p.class, vehicle: p.vehicle, lap_time_s, at_ms: now_ms, gone: false };
         let g = checked(g, now_ms).ok_or("Il manque le circuit, la classe ou la voiture de ce tour")?;
         match &g.of {
             None if self.all.iter().filter(|o| !o.gone && o.of.is_none()).count() >= CHALLENGES_MAX => {

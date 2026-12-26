@@ -10,6 +10,7 @@ import { Card } from '../ui/Card'
 import { Modal } from '../ui/Modal'
 import { useLastChange, useSlidingRows } from '../ui/motion'
 import { PlaceChange } from '../ui/PlaceChange'
+import { TrackMap } from './map/TrackMap'
 
 const FINISH: Record<number, string> = { 1: 'arrivé', 2: 'abandon', 3: 'disqualifié' }
 
@@ -90,7 +91,7 @@ function Row({ v, bestOverall, classBest, onOpen }: { v: FieldVehicle; bestOvera
 }
 
 export default function StandingsView() {
-  const { store } = useDashboard()
+  const { store, tabs } = useDashboard()
   const field = useLive(store, (s) => s.field)
   const [prefs, setPrefs] = usePrefs()
   const rows = useSlidingRows<HTMLTableSectionElement>()
@@ -117,6 +118,9 @@ export default function StandingsView() {
   const chip = (on: boolean) => `min-h-9 rounded-md px-3 text-sm transition-colors duration-150 ${on ? 'bg-ink-hover text-fg-1' : 'text-fg-2 hover:text-fg-1'}`
 
   return (
+    <div className="flex flex-col gap-4">
+    {/* A discreet garage has no Live tab, where the map is. */}
+    {tabs && !tabs.includes('wall') && <section className="nmfs-panel flex h-96 p-5"><TrackMap compact /></section>}
     <Card>
       <div role="group" aria-label="Classes" className="mb-3 inline-flex flex-wrap gap-1 rounded-[10px] bg-ink-bg p-1">
         <button type="button" aria-pressed={!filter.length} className={chip(!filter.length)} onClick={() => setPrefs({ classFilter: [] })}>Toutes</button>
@@ -151,5 +155,6 @@ export default function StandingsView() {
       <p className="mt-2 text-xs text-fg-3">T = tours de retard · en violet, le meilleur tour de la course · en vert, le meilleur secteur de la classe sur le dernier tour · carburant connu pour ta voiture seulement · un clic sur un pilote montre tous ses tours.</p>
       {opened && <CarLaps v={opened} onClose={close} />}
     </Card>
+    </div>
   )
 }

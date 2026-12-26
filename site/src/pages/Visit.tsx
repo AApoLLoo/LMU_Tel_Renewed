@@ -13,7 +13,7 @@ import { garageUrl, usePaddock, useVisited, type Visited } from '../paddock/useP
 import type { TabId } from '../prefs'
 import { isSolo } from '../solo'
 import { Loading } from '../ui/Loading'
-import { loadSessionTrack } from '../views/map/track'
+import { loadNamedTrack, loadSessionTrack } from '../views/map/track'
 
 /** Both PCs name their sessions alike: mine carry this mark. */
 const MINE = 'moi~'
@@ -24,7 +24,7 @@ const OPEN: TabId[] = ['wall', 'training', 'traces', 'standings', 'analysis', 'c
 
 const stintOver = (name: string) => `Ton relais au muret de ${name} est fini`
 
-function VisitedDashboard({ garage, away, makeSocket }: { garage: Visited; away: boolean; makeSocket?: (url: string) => WebSocketLike }) {
+function VisitedDashboard({ garage, me, away, makeSocket }: { garage: Visited; /** My name in the Paddock. */ me: string; away: boolean; makeSocket?: (url: string) => WebSocketLike }) {
   const { client: mine } = useAuth()
   const navigate = useNavigate()
   const { token, team_id: teamId, engineer } = garage.visit
@@ -50,7 +50,9 @@ function VisitedDashboard({ garage, away, makeSocket }: { garage: Visited; away:
     const their = await theirs.sessions(teamId)
     return [...their, ...(await own).map((s) => ({ ...s, id: MINE + s.id, mine: true }))]
   }, at), [mine, theirs, teamId, at])
-  const loadTrack = useCallback((id: string) => loadSessionTrack(...at(id)), [at])
+  // Discreet, their drawing of the circuit stays with them: mine is as good, if I drove there.
+  const discreet = garage.level === 'timing'
+  const loadTrack = useCallback((id: string) => (discreet ? loadNamedTrack(mine, store.getState().session?.track) : loadSessionTrack(...at(id))), [discreet, mine, store, at])
   const training = useMemo<TrainingSource>(() => {
     const never = () => Promise.reject(new Error('Une visite ne change rien'))
     return {
@@ -67,12 +69,13 @@ function VisitedDashboard({ garage, away, makeSocket }: { garage: Visited; away:
       engineer, members, tabs: [...open, 'stints'],
       editStrategy: (base, plan) => connection.current?.editStrategy(base, plan),
       sendChat: (text) => connection.current?.sendChat(text) ?? false,
+      me, notify: (title, text) => void mine.notify(title, text).catch(() => {}),
     }
     return {
       store, team: { id: garage.name, role: null }, members: [], editStrategy: () => {}, loadTrack, traces, training,
-      readOnly: true, tabs: garage.level === 'timing' ? TIMING : open, ...(engineer && help),
+      readOnly: true, tabs: discreet ? TIMING : open, ...(engineer && help),
     }
-  }, [store, connection, garage.name, garage.level, garage.setup, loadTrack, traces, training, engineer, members])
+  }, [store, connection, garage.name, discreet, garage.setup, loadTrack, traces, training, engineer, members, me, mine])
 
   return (
     <DashboardShell
@@ -102,5 +105,5 @@ export function Visit({ makeSocket }: { makeSocket?: (url: string) => WebSocketL
   if (!isSolo()) return <Navigate to="/" replace />
   if (!open) return <Loading className="p-6" />
   // Nothing of what an open garage or its pit wall showed stays on screen once it is over.
-  return <VisitedDashboard key={`${id} ${open.level} ${open.visit.engineer}`} garage={open} away={!now?.here} makeSocket={makeSocket} />
+  return <VisitedDashboard key={`${id} ${open.level} ${open.visit.engineer}`} garage={open} me={state?.me ?? ''} away={!now?.here} makeSocket={makeSocket} />
 }

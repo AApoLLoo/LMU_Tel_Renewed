@@ -1,48 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../api/useAuth'
-import type { BestLap, GhostList } from '../protocol'
-
-const POLL_MS = 3000
+import type { BestLap } from '../protocol'
+import { useList } from './useList'
 
 /** The laps left in the Paddock, asked again now and then. */
 export function useGhosts() {
   const { client } = useAuth()
-  const [list, setList] = useState<GhostList | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  // An answer asked before the last change is out of date.
-  const turn = useRef(0)
-
-  useEffect(() => {
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const ask = async () => {
-      const at = turn.current
-      const now = await client.ghosts().catch(() => null)
-      if (stopped) return
-      if (now && at === turn.current) setList(now)
-      timer = setTimeout(ask, POLL_MS)
-    }
-    void ask()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [client])
-
-  /** True when it was done. */
-  const run = useCallback(async (action: () => Promise<GhostList>) => {
-    setError(null)
-    turn.current++
-    try {
-      const now = await action()
-      turn.current++
-      setList(now)
-      return true
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      return false
-    }
-  }, [])
+  const { list, error, run } = useList(client.ghosts)
 
   /** Leaves one of my recorded laps, as a challenge or as an answer to one. */
   const send = useCallback((best: BestLap, of: string | null) => run(async () => {
@@ -50,7 +14,7 @@ export function useGhosts() {
     return client.leaveLap({ of, track: best.track, class: best.class, vehicle: best.vehicle, lap })
   }), [client, run])
   const withdraw = useCallback((id: string) => run(() => client.withdrawLap(id)), [client, run])
-  return useMemo(() => ({ list, error: error ?? list?.problem ?? null, send, withdraw }), [list, error, send, withdraw])
+  return useMemo(() => ({ list, error, send, withdraw }), [list, error, send, withdraw])
 }
 
 /** My best recorded laps, those of my garage as it is now; null until they are known. */

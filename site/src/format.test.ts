@@ -42,3 +42,11 @@ test('speed_in_kmh', () => {
   expect(f.kmh(287.6)).toBe('288 km/h')
   expect(f.kmh(null)).toBe(f.WAITING)
 })
+
+test('a race to come', () => {
+  const hour = 3_600_000
+  expect(f.countdown(48 * hour)).toBe('dans 2 jours')
+  expect(f.countdown(47.5 * hour)).toBe('dans 47 h 30')
+  expect(f.countdown(5 * 60_000)).toBe('dans 5 min 00')
+  expect(f.dayText(new Date(2027, 0, 3, 21).getTime())).toBe('dimanche 3 janvier à 21:00')
+})

@@ -1,14 +1,16 @@
 //! The Paddock: teams that know each other see where each one's race is. Every PC is linked to all
 //! the others, as in a team race; none of them hosts anything for the rest.
 
+mod agenda;
 mod book;
 mod ghosts;
+mod news;
 mod page;
 
 use crate::auth_store::TokenStore;
 use crate::log::{Level, LogSink};
 use crate::notify::Notifier;
-use crate::peer::mesh::{self, Net};
+use crate::peer::mesh::{self, Entry, Net};
 use crate::peer::proxy::{self, Way};
 use crate::peer::{CONNECT_WAIT, DIRECT_WAIT, Invite, Kind, LinkState, TICK, clean_name, http};
 use crate::setups;
@@ -21,13 +23,17 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use book::{Book, Known, MAX_PCS};
+use agenda::Diary;
+use book::{Book, Known, MAX_PCS, Out};
 use ghosts::Ghosts;
+use iroh::endpoint::Connection;
 use iroh::{EndpointAddr, EndpointId};
+use news::News;
 use nmfs_server::guest::{Door, VISITS, WHO};
 use nmfs_server::race::Pass;
 use nmfs_server::store::now_ms;
-use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GaragePc, GarageVisit, Ghost, MyGarage, PaddockInfo, PaddockState, Seal, SetupFile};
+use protocol::{Garage, GarageCard, GarageLevel, GarageLive, GaragePc, GarageVisit, Ghost, Meeting, MyGarage, PaddockInfo, PaddockPc, PaddockState, Seal, SetupFile};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -56,6 +62,7 @@ const WRITE_EVERY: Duration = Duration::from_secs(300);
 const LIST_IN: u32 = 3;
 const LIST_OUT_OF: u32 = 10;
 const CARD_LIMIT: usize = 16 * 1024;
+const LOCK_LIMIT: usize = 64 * 1024;
 const GOODBYE: Duration = Duration::from_secs(2);
 /// For this long after a departure, another PC may still say that it saw the one that left.
 const GONE_MS: i64 = 60_000;
@@ -129,6 +136,29 @@ struct Says {
     /// What its list of laps comes to. 0 from an app that has none.
     #[serde(default)]
     ghosts: u64,
+    /// The same for the planned races…
+    #[serde(default)]
+    agenda: u64,
+    /// …and for the code, with those put out.
+    #[serde(default)]
+    door: u64,
+}
+
+/// What opens the Paddock, for those who are in it.
+#[derive(Serialize, Deserialize)]
+struct Lock {
+    /// How many times the code changed: the highest is the last one.
+    code: u32,
+    secret: [u8; 16],
+    outs: Vec<Out>,
+}
+
+impl Lock {
+    fn digest(&self) -> u64 {
+        let mut outs: Vec<_> = self.outs.iter().map(|o| format!("{}{}{} ", o.id, u8::from(o.out), o.rev)).collect();
+        outs.sort_unstable();
+        ghosts::digest_of(self.code.to_le_bytes().into_iter().chain(self.secret).chain(outs.concat().into_bytes()))
+    }
 }
 
 pub struct Paddock {
@@ -243,15 +273,26 @@ impl Paddock {
     pub async fn leave(&self) -> Result<(), String> {
         let _busy = self.busy()?;
         let Some(room) = self.current() else { return Ok(()) };
-        let mut keys = TeamKeys::load(&*self.keys)?;
-        keys.joined = None;
-        keys.save(&*self.keys)?;
+        // No code is kept from now on.
+        let store = room.keys.lock().unwrap().take();
+        let forgotten = TeamKeys::load(&*self.keys).and_then(|k| TeamKeys { joined: None, ..k }.save(&*self.keys));
+        if let Err(e) = forgotten {
+            *room.keys.lock().unwrap() = store;
+            return Err(e);
+        }
         self.now.lock().unwrap().room = None;
         // Chosen for the garages of this Paddock.
         self.show_setup.store(false, Ordering::Relaxed);
         room.leave().await;
         room.ghosts.lock().unwrap().forget();
+        room.agenda.lock().unwrap().forget();
         Book { me: room.book.lock().unwrap().me.clone(), ..Book::default() }.write(&self.dir)
+    }
+
+    /// The code given so far opens nothing more; without `out`, everybody stays.
+    pub fn change_code(&self, out: Option<&str>) -> Result<(), String> {
+        let room = self.current().ok_or("Tu n'es dans aucun Paddock")?;
+        room.change_code(out)
     }
 
     /// What to show of my setups. It goes out only while I am alone, with my garage open.
@@ -301,6 +342,7 @@ impl Paddock {
         }
         // Those of a Paddock that this PC did not leave properly are not for this one.
         Ghosts::read(&self.dir).forget();
+        Diary::read(&self.dir).forget();
         Ok(Book { me, ..Book::default() })
     }
 
@@ -311,10 +353,12 @@ impl Paddock {
         };
         let mesh = Mesh::new(NET, &keys.key, secret, book.me.clone(), rendezvous, self.relay.clone(), log.clone()).await?;
         let to = to.map(|a| mesh.everywhere(a));
-        let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), game: self.game.clone(), book: Mutex::new(book), ghosts: Mutex::new(Ghosts::read(&self.dir)), to, keeper: Mutex::default(), log });
+        let room = Arc::new(Room { mesh, dir: self.dir.clone(), mine: self.mine.clone(), game: self.game.clone(), book: Mutex::new(book), ghosts: Mutex::new(Ghosts::read(&self.dir)), agenda: Mutex::new(Diary::read(&self.dir)), keys: Mutex::new(Some(self.keys.clone())), notifier: self.notifier.clone(), to, keeper: Mutex::default(), log });
         // Weak: the links hold what they answer with, and the room holds the links.
-        let weak = Arc::downgrade(&room);
-        room.mesh.open(Box::new(move |from| weak.upgrade().map(|r| r.routes(from)).unwrap_or_default()));
+        let (weak, door) = (Arc::downgrade(&room), Arc::downgrade(&room));
+        let routes = move |from| weak.upgrade().map(|r| r.routes(from)).unwrap_or_default();
+        let lets_in = move |from, good| door.upgrade().map_or(Entry::BadCode, |r| r.lets_in(from, good));
+        room.mesh.open(Box::new(routes), Box::new(lets_in));
         Ok(room)
     }
 
@@ -361,6 +405,10 @@ struct Room {
     game: Arc<OnceLock<PathBuf>>,
     book: Mutex<Book>,
     ghosts: Mutex<Ghosts>,
+    agenda: Mutex<Diary>,
+    /// Where the code is kept, until this PC leaves.
+    keys: Mutex<Option<Arc<dyn TokenStore>>>,
+    notifier: Arc<Notifier>,
     /// The PC whose code was given.
     to: Option<EndpointAddr>,
     keeper: Mutex<Option<JoinHandle<()>>>,
@@ -393,8 +441,13 @@ impl Room {
     async fn tend(&self) {
         let list = || self.book.lock().unwrap().list();
         let (mut written, mut at) = (list(), Instant::now());
+        let mut news = News::new(&self.ghosts.lock().unwrap().all(), &self.agenda.lock().unwrap().all());
         loop {
             self.step().await;
+            let (laps, races) = (self.ghosts.lock().unwrap().all(), self.agenda.lock().unwrap().all());
+            for (title, text) in news.heard(&self.id(), &self.info().garages, &laps, &races, now_ms()) {
+                self.notifier.tell(&title, &text);
+            }
             let now = list();
             if now != written || at.elapsed() > WRITE_EVERY {
                 self.write();
@@ -404,21 +457,28 @@ impl Room {
         }
     }
 
-    /// Takes the laps that the others have and this PC has not.
+    /// Takes the code, the races and the laps that the others have and this PC has not.
     async fn share(&self) {
-        let mut read: HashMap<EndpointId, u64> = HashMap::new();
+        let mut read = Read::new();
         let mut tried: HashMap<(EndpointId, String), Instant> = HashMap::new();
         loop {
             sleep(TICK).await;
-            let there: Vec<_> = self.mesh.seen().into_iter().filter_map(|p| Some((p.id, p.says?.ghosts, self.mesh.conn(p.id)?))).collect();
-            for (id, theirs, conn) in &there {
-                let mine = self.ghosts.lock().unwrap().digest();
-                if !has_news(mine, *theirs, read.get(id).copied()) {
-                    continue;
+            // Forgets the races that are over.
+            self.learned("Calendrier", self.agenda.lock().unwrap().learn(Vec::new(), now_ms()));
+            let there: Vec<_> = self.mesh.seen().into_iter().filter_map(|p| Some((p.id, p.says?, self.mesh.conn(p.id)?))).collect();
+            for (id, says, conn) in &there {
+                let mine = self.lock().digest();
+                if let Some(lock) = newer::<Lock>(conn, (*id, "/paddock/door"), LOCK_LIMIT, mine, says.door, &mut read).await {
+                    self.learned("Code", self.heed(lock));
                 }
-                let Ok(Ok(list)) = timeout(CONNECT_WAIT, http::get(conn, "/paddock/ghosts", ghosts::LIST_LIMIT)).await else { continue };
-                read.insert(*id, *theirs);
-                self.learned(serde_json::from_slice::<Vec<Ghost>>(&list).map_err(|e| e.to_string()).and_then(|l| self.ghosts.lock().unwrap().learn(l, now_ms())));
+                let mine = self.agenda.lock().unwrap().digest();
+                if let Some(l) = newer::<Vec<Meeting>>(conn, (*id, "/paddock/agenda"), agenda::LIST_LIMIT, mine, says.agenda, &mut read).await {
+                    self.learned("Calendrier", self.agenda.lock().unwrap().learn(l, now_ms()));
+                }
+                let mine = self.ghosts.lock().unwrap().digest();
+                if let Some(l) = newer::<Vec<Ghost>>(conn, (*id, "/paddock/ghosts"), ghosts::LIST_LIMIT, mine, says.ghosts, &mut read).await {
+                    self.learned("Défis", self.ghosts.lock().unwrap().learn(l, now_ms()));
+                }
             }
             let missing = self.ghosts.lock().unwrap().missing();
             tried.retain(|(_, id), at| at.elapsed() < LAP_RETRY && missing.contains(id));
@@ -430,7 +490,7 @@ impl Room {
                     tried.insert((*id, lap.clone()), Instant::now());
                     let Ok(Ok(bytes)) = timeout(LAP_WAIT, http::get(conn, &format!("/paddock/ghosts/{lap}"), ghosts::LAP_LIMIT)).await else { continue };
                     let kept = self.ghosts.lock().unwrap().keep(&lap, &bytes);
-                    if self.learned(kept) {
+                    if self.learned("Défis", kept) {
                         break;
                     }
                 }
@@ -438,8 +498,82 @@ impl Room {
         }
     }
 
-    fn learned(&self, done: Result<(), String>) -> bool {
-        done.map_err(|e| self.log.log(Level::Warn, format!("Défis du Paddock : {e}"))).is_ok()
+    fn learned(&self, what: &str, done: Result<(), String>) -> bool {
+        done.map_err(|e| self.log.log(Level::Warn, format!("Paddock, {what} : {e}"))).is_ok()
+    }
+
+    // ---- Who may enter ----
+
+    fn lock(&self) -> Lock {
+        let book = self.book.lock().unwrap();
+        Lock { code: book.code, secret: self.mesh.secret(), outs: book.outs.clone() }
+    }
+
+    /// A PC that was away when the code changed is known by its own identity.
+    fn lets_in(&self, from: EndpointId, good: bool) -> Entry {
+        let id = from.to_string();
+        let mut book = self.book.lock().unwrap();
+        match (good, book.is_out(&id)) {
+            // Someone gave it the new code.
+            (true, true) => {
+                book.mark(&id, false);
+                Entry::Yes
+            }
+            (true, false) => Entry::Yes,
+            (false, true) => Entry::Out,
+            (false, false) if book.knows(&id) => Entry::Yes,
+            (false, false) => Entry::BadCode,
+        }
+    }
+
+    fn change_code(&self, out: Option<&str>) -> Result<(), String> {
+        let secret = new_secret()?;
+        {
+            let mut book = self.book.lock().unwrap();
+            if let Some(id) = out {
+                if !book.knows(id) {
+                    return Err("Ce PC n'est plus dans le Paddock".into());
+                }
+                book.mark(id, true);
+            }
+            book.code += 1;
+            self.mesh.set_secret(secret);
+        }
+        self.keep_lock()
+    }
+
+    /// What another PC of the Paddock knows of the code.
+    fn heed(&self, theirs: Lock) -> Result<(), String> {
+        {
+            let mut book = self.book.lock().unwrap();
+            if (theirs.code, theirs.secret) > (book.code, self.mesh.secret()) {
+                book.code = theirs.code;
+                self.mesh.set_secret(theirs.secret);
+            }
+            book.heed(theirs.outs);
+        }
+        self.keep_lock()
+    }
+
+    fn keep_lock(&self) -> Result<(), String> {
+        self.send_away();
+        let store = self.keys.lock().unwrap();
+        if let Some(store) = &*store {
+            let mut keys = TeamKeys::load(&**store)?;
+            if let Some(joined) = &mut keys.joined {
+                joined.code = self.mesh.invite().encode(Kind::Paddock);
+                keys.save(&**store)?;
+            }
+        }
+        self.book.lock().unwrap().write(&self.dir)
+    }
+
+    fn send_away(&self) {
+        let out: Vec<_> = {
+            let book = self.book.lock().unwrap();
+            self.mesh.seen().into_iter().map(|p| p.id).filter(|id| book.is_out(&id.to_string())).collect()
+        };
+        out.into_iter().for_each(|id| self.mesh.expel(id));
     }
 
     fn write(&self) {
@@ -450,10 +584,11 @@ impl Room {
 
     async fn step(&self) {
         self.ask_card().await;
+        self.send_away();
         self.look();
         let wanted: Vec<_> = {
             let book = self.book.lock().unwrap();
-            let first = self.to.clone().filter(|a| !book.pcs.iter().any(|k| k.id == a.id.to_string()));
+            let first = self.to.clone().filter(|a| !book.is_out(&a.id.to_string()) && !book.pcs.iter().any(|k| k.id == a.id.to_string()));
             book.pcs.iter().filter(|k| !k.left).filter_map(|k| self.mesh.addr_of(&k.id, &k.addr)).chain(first).collect()
         };
         self.mesh.tend(&wanted);
@@ -557,12 +692,17 @@ impl Room {
         }
         garages.sort_by_cached_key(|g| (!g.here, g.live.is_none(), Reverse(if g.here { 0 } else { g.seen_ms }), g.name.to_lowercase()));
         let others = seen.iter().filter(|p| p.says.as_ref().is_some_and(|s| s.garage.id != mine.id)).count();
+        let here = |id: &str| seen.iter().any(|p| p.says.is_some() && p.id.to_string() == id);
+        let mut people: Vec<_> = book.pcs.iter().filter(|k| !k.left).map(|k| PaddockPc { id: k.id.clone(), name: k.name.clone(), here: here(&k.id), seen_ms: k.seen_ms }).collect();
+        people.sort_by_cached_key(|p| (!p.here, p.name.to_lowercase()));
         PaddockInfo {
             name: book.name.clone(),
             code: if self.mesh.found() { self.mesh.invite().encode(Kind::Paddock) } else { String::new() },
             seen_by: others as u32,
             mine: house.map(|team_id| MyGarage { team_id, name: mine.name, level: mine.level, show_setup: book.show_setup, offered: book.offered.iter().map(|s| s.id.clone()).collect(), engineer: mine.engineer }),
             garages,
+            people,
+            removed: self.mesh.put_out(),
         }
     }
 
@@ -604,6 +744,8 @@ impl Room {
             .route("/paddock/setups", get(files))
             .route("/paddock/setup", post(file))
             .route("/paddock/strategies", get(plans))
+            .route("/paddock/door", get(door))
+            .route("/paddock/agenda", get(races))
             .route("/paddock/ghosts", get(ghost_list))
             .route("/paddock/ghosts/{id}", get(ghost_lap))
             .route(&format!("{VISITS}/{{*rest}}"), any(visit))
@@ -622,15 +764,40 @@ struct At {
 
 async fn state(State(at): State<At>) -> Json<Says> {
     let garage = at.room.shown_to(&at.from.to_string());
+    let door = at.room.lock().digest();
     let whole = at.asked.fetch_add(1, Ordering::Relaxed) % LIST_OUT_OF < LIST_IN;
     let book = at.room.book.lock().unwrap();
     let pcs = if whole { book.pcs.clone() } else { Vec::new() };
-    Json(Says { paddock: book.name.clone(), addr: at.room.mesh.plain_addr(), garage, pcs, ghosts: at.room.ghosts.lock().unwrap().digest() })
+    Json(Says { paddock: book.name.clone(), addr: at.room.mesh.plain_addr(), garage, pcs, ghosts: at.room.ghosts.lock().unwrap().digest(), agenda: at.room.agenda.lock().unwrap().digest(), door })
 }
 
 /// Theirs is asked for only when it differs from mine, and once for each change.
 fn has_news(mine: u64, theirs: u64, read: Option<u64>) -> bool {
     mine != 0 && theirs != 0 && theirs != mine && read != Some(theirs)
+}
+
+/// The lists already read, by PC and address: what they came to.
+type Read = HashMap<(EndpointId, &'static str), u64>;
+
+/// The list of another PC, when it is not mine. An older app has none.
+async fn newer<T: DeserializeOwned>(conn: &Connection, at: (EndpointId, &'static str), limit: usize, mine: u64, theirs: u64, read: &mut Read) -> Option<T> {
+    if !has_news(mine, theirs, read.get(&at).copied()) {
+        return None;
+    }
+    let list = timeout(CONNECT_WAIT, http::get(conn, at.1, limit)).await.ok()?.ok()?;
+    read.insert(at, theirs);
+    serde_json::from_slice(&list).ok()
+}
+
+/// The code of the moment, for whoever is still in the Paddock.
+async fn door(State(at): State<At>) -> Result<Json<Lock>, StatusCode> {
+    let lock = at.room.lock();
+    let out = lock.outs.iter().any(|o| o.out && o.id == at.from.to_string());
+    if out { Err(StatusCode::FORBIDDEN) } else { Ok(Json(lock)) }
+}
+
+async fn races(State(at): State<At>) -> Json<Vec<Meeting>> {
+    Json(at.room.agenda.lock().unwrap().all())
 }
 
 async fn ghost_list(State(at): State<At>) -> Json<Vec<Ghost>> {

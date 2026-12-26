@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createLiveStore } from '../live/store'
 import type { ChatLine, SiteEvent } from '../protocol'
 import { Chat } from './Chat'
-import { DashboardContext } from './context'
+import { DashboardContext, type DashboardValue } from './context'
 
 const NOW = Date.now()
 /** Said `minute` minutes from now. */
@@ -12,9 +12,9 @@ const snapshot = (chat: ChatLine[]): SiteEvent => ({
   strategy: { version: 0, plan: {}, edited_by: null }, chat, car: null, field: null, env: null, field_history: { laps: [], stops: [] },
 })
 
-function open(sendChat = vi.fn(() => true)) {
+function open(sendChat = vi.fn(() => true), more: Partial<DashboardValue> = {}) {
   const store = createLiveStore()
-  render(<DashboardContext.Provider value={{ store, team: { id: 'nmfs', role: null }, members: [], editStrategy: () => {}, sendChat }}><Chat /></DashboardContext.Provider>)
+  render(<DashboardContext.Provider value={{ store, team: { id: 'nmfs', role: null }, members: [], editStrategy: () => {}, sendChat, ...more }}><Chat /></DashboardContext.Provider>)
   return { sendChat, hear: (e: SiteEvent) => act(() => store.apply(e, 0)) }
 }
 beforeEach(() => localStorage.clear())
@@ -53,6 +53,23 @@ test('the_first_message_of_all_is_new', () => {
   hear(snapshot([]))
   hear({ t: 'chat', ...line('salut', 2) })
   expect(button().getAttribute('aria-label')).toBe('Chat, 1 nouveau message')
+})
+
+test('a_message_is_told_outside_a_page_nobody_looks_at', () => {
+  const notify = vi.fn()
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  const { hear } = open(undefined, { me: 'max', notify })
+  hear(snapshot([line('avant', 1)]))
+  expect(notify).not.toHaveBeenCalled()
+  hear({ t: 'chat', ...line('box ce tour', 2) })
+  expect(notify.mock.calls).toEqual([['Message de léa', 'box ce tour']])
+  hear({ t: 'chat', ...line('ok', 3), from: 'max' })
+  // The same lines, after the connection was lost.
+  hear(snapshot([line('avant', 1), line('box ce tour', 2), { ...line('ok', 3), from: 'max' }]))
+  focus.mockReturnValue(true)
+  hear({ t: 'chat', ...line('vu', 4) })
+  expect(notify).toHaveBeenCalledTimes(1)
+  focus.mockRestore()
 })
 
 test('a_message_is_sent_and_the_field_emptied', () => {

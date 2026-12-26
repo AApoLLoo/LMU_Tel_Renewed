@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { demoSnapshot } from '../live/demo'
 import type { Garage, PaddockState } from '../protocol'
 import { renderApp, server, where, type Routes } from '../test/app'
 import { garage, info, state } from '../test/paddock'
@@ -56,6 +57,34 @@ test('the_level_says_which_tabs', async () => {
   await screen.findByRole('tab', { name: 'Classement', selected: true })
   expect(tabs()).toEqual(['Classement', 'Direction de course', 'Résumé'])
   expect(JSON.parse(localStorage.getItem('nmfs.prefs')!).tab).toBe('traces')
+})
+
+test('a_discreet_garage_has_a_map_drawn_by_my_pc', async () => {
+  now = paddock([garage({ level: 'timing' })])
+  const { session, field } = demoSnapshot(4500)
+  const points = Array.from({ length: Math.ceil(field!.session.track_length_m! / 10) }, (_, i) => ({ d: i * 10, x: i, z: i % 50 }))
+  const named = `/api/teams/seul/track?name=${encodeURIComponent(session!.track)}`
+  const { calls, sockets } = visit({ 'GET /api/teams/seul/track': [200, { points, pit: [], sectors_m: null }] })
+  await waitFor(() => expect(sockets).toHaveLength(1))
+  act(() => {
+    sockets[0]!.open()
+    sockets[0]!.receive({ t: 'snapshot', ...demoSnapshot(4500) })
+  })
+  expect(await screen.findByRole('group', { name: 'Carte du circuit' })).toBeTruthy()
+  await waitFor(() => expect(screen.queryByText(/Le circuit se dessine/)).toBeNull())
+  expect(calls.filter((c) => c.url.includes('/track')).map((c) => c.url.slice(c.url.indexOf('/', 8)))).toEqual([named])
+  cleanup()
+  // An open garage has its map in Live.
+  now = paddock([garage()])
+  localStorage.setItem('nmfs.prefs', JSON.stringify({ tab: 'standings' }))
+  const open = visit()
+  await waitFor(() => expect(open.sockets).toHaveLength(1))
+  act(() => {
+    open.sockets[0]!.open()
+    open.sockets[0]!.receive({ t: 'snapshot', ...demoSnapshot(4500) })
+  })
+  expect(await screen.findByRole('table')).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Carte du circuit' })).toBeNull()
 })
 
 test('my_sessions_are_read_at_home', async () => {

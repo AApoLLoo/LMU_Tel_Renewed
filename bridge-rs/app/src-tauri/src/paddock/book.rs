@@ -11,6 +11,8 @@ use std::path::Path;
 const FILE: &str = "paddock.json";
 /// PCs in a Paddock, this one included.
 pub const MAX_PCS: usize = 24;
+/// PCs put out, or let back in, that are remembered.
+const OUTS_MAX: usize = 200;
 const FORGET_MS: i64 = 30 * 24 * 3600 * 1000;
 /// An address without a rendezvous, in tests, is shorter.
 const ADDR_MAX: usize = 4096;
@@ -31,6 +33,15 @@ pub struct Known {
     pub garage: Option<(String, String)>,
 }
 
+/// Whether a PC was put out of the Paddock.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Out {
+    pub id: String,
+    /// Goes up at each change: the highest is the last one.
+    pub rev: u32,
+    pub out: bool,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
 pub struct Book {
@@ -42,6 +53,9 @@ pub struct Book {
     /// The values of the car's setup go to those who visit.
     pub show_setup: bool,
     pub offered: Vec<SetupFile>,
+    /// How many times the code changed.
+    pub code: u32,
+    pub outs: Vec<Out>,
 }
 
 impl Book {
@@ -61,10 +75,41 @@ impl Book {
         bytes.and_then(|b| replace_file(&dir.join(FILE), &b)).map_err(|e| format!("Impossible de garder le Paddock sur ce PC : {e}"))
     }
 
+    pub fn is_out(&self, id: &str) -> bool {
+        self.outs.iter().any(|o| o.out && o.id == id)
+    }
+
+    /// Let in once, and it did not leave.
+    pub fn knows(&self, id: &str) -> bool {
+        self.pcs.iter().any(|k| k.id == id && !k.left)
+    }
+
+    /// Puts a PC out, or lets it back in.
+    pub fn mark(&mut self, id: &str, out: bool) {
+        let rev = self.outs.iter().find(|o| o.id == id).map_or(0, |o| o.rev) + 1;
+        self.heed(vec![Out { id: id.into(), rev, out }]);
+    }
+
+    /// What another PC knows of those put out.
+    pub fn heed(&mut self, theirs: Vec<Out>) {
+        for o in theirs.into_iter().take(OUTS_MAX).filter(|o| o.id.parse::<EndpointId>().is_ok()) {
+            let room = self.outs.len() < OUTS_MAX;
+            match self.outs.iter_mut().find(|mine| mine.id == o.id) {
+                Some(mine) if (o.rev, o.out) > (mine.rev, mine.out) => *mine = o,
+                Some(_) => {}
+                None if room => self.outs.push(o),
+                None => {}
+            }
+        }
+        let outs = std::mem::take(&mut self.outs);
+        self.pcs.retain(|k| !outs.iter().any(|o| o.out && o.id == k.id));
+        self.outs = outs;
+    }
+
     /// What another PC knows. `me` is this one.
     pub fn learn(&mut self, theirs: &[Known], me: &str, now_ms: i64) {
         // shortcut: a PC whose clock is far ahead can bring back one that left, for 30 days at most; send the clock along if it happens.
-        for k in theirs.iter().take(8 * MAX_PCS).filter(|k| k.id != me && k.id.parse::<EndpointId>().is_ok() && k.addr.len() <= ADDR_MAX) {
+        for k in theirs.iter().take(8 * MAX_PCS).filter(|k| k.id != me && !self.outs.iter().any(|o| o.out && o.id == k.id) && k.id.parse::<EndpointId>().is_ok() && k.addr.len() <= ADDR_MAX) {
             let garage = k.garage.as_ref().map(|(id, name)| (id.chars().take(100).collect(), clean_name(name)));
             let new = Known { name: clean_name(&k.name), seen_ms: k.seen_ms.min(now_ms), garage, ..k.clone() };
             match self.pcs.iter_mut().find(|o| o.id == k.id) {
@@ -155,6 +200,28 @@ mod tests {
         assert!(!b.pcs.iter().any(|k| k.left), "the PC in front of me is here");
         b.learn(&[Known { left: true, ..pc(1, NOW - 1) }], &id(9), NOW);
         assert!(!b.pcs.iter().any(|k| k.left));
+    }
+
+    #[test]
+    fn a_pc_put_out_stays_out_until_it_is_let_in() {
+        let mut b = book(vec![pc(1, NOW), pc(2, NOW)]);
+        b.mark(&id(1), true);
+        b.learn(&[pc(1, NOW + 1), pc(3, NOW)], &id(9), NOW + 1);
+        assert_eq!((b.is_out(&id(1)), b.knows(&id(1)), b.knows(&id(2)), b.knows(&id(3))), (true, false, true, true));
+        // Another PC, told of it, then of the return.
+        let mut other = book(vec![pc(1, NOW)]);
+        other.heed(b.outs.clone());
+        assert!(other.is_out(&id(1)) && !other.knows(&id(1)));
+        other.mark(&id(1), false);
+        b.heed(other.outs.clone());
+        other.heed(vec![Out { id: id(1), rev: 1, out: true }]);
+        assert!(!b.is_out(&id(1)) && !other.is_out(&id(1)), "older news changes nothing");
+        b.learn(&[pc(1, NOW + 1)], &id(9), NOW + 1);
+        assert!(b.knows(&id(1)));
+        b.see(Known { left: true, ..pc(1, NOW + 2) });
+        assert!(!b.knows(&id(1)), "who left needs the code");
+        b.heed((0..=255).map(|n| Out { id: id(n), rev: 1, out: true }).chain([Out { id: "x".into(), rev: 1, out: true }]).collect());
+        assert!(b.outs.len() <= OUTS_MAX && !b.is_out("x"));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::session_id;
 use crate::store::{Stmt, now_ms};
 use crate::teams::{can_manage, can_read, membership};
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -15,8 +15,10 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use protocol::{BestLap, LapSample, LapUpload, TrackUpload};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
 use std::io::Read;
 use tower_http::limit::RequestBodyLimitLayer;
 
@@ -179,7 +181,7 @@ async fn bests(State(s): State<AppState>, user: AuthUser, Path(team): Path<Strin
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
-    let best = |r: &sqlx::sqlite::SqliteRow| BestLap {
+    let best = |r: &SqliteRow| BestLap {
         session_id: r.get("session_id"),
         lap: r.get("lap"),
         lap_time_s: r.get("lap_time"),
@@ -240,7 +242,18 @@ async fn lap(State(s): State<AppState>, user: AuthUser, Path((session, lap)): Pa
     }))
 }
 
-/// The outline of the session's circuit, from any of the team's sessions there; without points when none is known yet.
+/// Without points when the circuit is not known yet.
+fn circuit(row: Option<SqliteRow>) -> Json<Value> {
+    Json(match row {
+        Some(r) => {
+            let sectors = r.get::<Option<f64>, _>("sector2_m").zip(r.get::<Option<f64>, _>("sector3_m"));
+            json!({ "points": r.get::<Value, _>("points"), "pit": r.get::<Value, _>("pit"), "sectors_m": sectors })
+        }
+        None => json!({ "points": [], "pit": [], "sectors_m": null }),
+    })
+}
+
+/// The outline of the session's circuit, from any of the team's sessions there.
 async fn session_track(State(s): State<AppState>, user: AuthUser, Path(session): Path<String>) -> ApiResult<Json<Value>> {
     readable_session(&s, &user, &session).await?;
     let row = sqlx::query(
@@ -249,13 +262,21 @@ async fn session_track(State(s): State<AppState>, user: AuthUser, Path(session):
     .bind(&session)
     .fetch_optional(&s.db)
     .await?;
-    Ok(Json(match row {
-        Some(r) => {
-            let sectors = r.get::<Option<f64>, _>("sector2_m").zip(r.get::<Option<f64>, _>("sector3_m"));
-            json!({ "points": r.get::<Value, _>("points"), "pit": r.get::<Value, _>("pit"), "sectors_m": sectors })
-        }
-        None => json!({ "points": [], "pit": [], "sectors_m": null }),
-    }))
+    Ok(circuit(row))
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+/// A circuit where the team has driven, by its name: to draw the race of a garage that keeps its own.
+async fn named_track(State(s): State<AppState>, user: AuthUser, Path(team): Path<String>, Query(q): Query<Named>) -> ApiResult<Json<Value>> {
+    if membership(&s.db, &team, user.id).await?.is_none() {
+        return Err(ApiError::Forbidden);
+    }
+    let row = sqlx::query("SELECT points, pit, sector2_m, sector3_m FROM track_outlines WHERE team_id = $1 AND track = $2").bind(&team).bind(&q.name).fetch_optional(&s.db).await?;
+    Ok(circuit(row))
 }
 
 /// The circuit as the game gives it. Kept with a lap time of 0, so no lap replaces it.
@@ -297,7 +318,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/teams/{id}/sessions", get(sessions))
         .route("/api/teams/{id}/bests", get(bests))
-        .route("/api/teams/{id}/track", post(game_track))
+        .route("/api/teams/{id}/track", get(named_track).post(game_track))
         .route("/api/sessions/{id}", delete(delete_session))
         .route("/api/sessions/{id}/laps", get(session_laps))
         .route("/api/sessions/{id}/laps/{lap}", get(lap))

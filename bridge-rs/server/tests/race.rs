@@ -221,6 +221,7 @@ async fn a_visit_opens_nothing_of_the_team() {
         ("GET", "/api/sessions/s/laps"),
         ("GET", "/api/sessions/s/laps/1"),
         ("GET", "/api/sessions/s/track"),
+        ("GET", "/api/teams/equipe/track?name=Spa"),
         ("GET", "/api/sessions/s/training"),
         ("POST", "/api/teams"),
         ("POST", "/api/teams/equipe/join"),

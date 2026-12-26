@@ -160,6 +160,7 @@ async fn guest_cannot_write() {
         ("PATCH", "/api/tests/1".into()),
         ("DELETE", "/api/tests/1".into()),
         ("POST", "/api/teams/seul/track".into()),
+        ("GET", "/api/teams/seul/track?name=Spa".into()),
         ("POST", "/api/auth/register".into()),
         ("PATCH", "/api/teams/seul/members/pilote".into()),
     ] {

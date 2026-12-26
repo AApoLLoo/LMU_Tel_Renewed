@@ -225,6 +225,77 @@ async fn a_wrong_secret_is_refused() {
     eve.close().await;
 }
 
+/// Léa's PC is off when Tom is put out.
+#[tokio::test(flavor = "multi_thread")]
+async fn put_out_by_a_new_code() {
+    let max = Pc::create("Max").await;
+    let (lea, tom) = (Pc::join("Léa", &max).await, Pc::join("Tom", &max).await);
+    let zoe = Pc::join("Zoé", &max).await;
+    lea.sees(&["Max", "Tom", "Zoé"]).await;
+    zoe.sees(&["Léa", "Max", "Tom"]).await;
+    let old = max.paddock.invite().unwrap();
+    let id = tom.paddock.invite().unwrap().addr.id.to_string();
+    let (dir, keys) = lea.close().await;
+
+    assert!(max.paddock.change_code(Some(&"0".repeat(64))).unwrap_err().contains("plus dans"));
+    max.paddock.change_code(Some(&id)).unwrap();
+    let without_tom = |s: &PaddockState| s.paddock.as_ref().is_some_and(|p| p.people.iter().all(|x| x.name != "Tom") && p.garages.iter().all(|g| g.name != "Tom"));
+    max.until("Tom is out", without_tom).await;
+    zoe.until("Tom is out", without_tom).await;
+    let secret = max.paddock.invite().unwrap().secret;
+    assert!(secret != old.secret && zoe.paddock.invite().unwrap().secret == secret);
+    assert_eq!(present(&zoe.info()), ["Max"], "those who stay keep their links");
+    tom.until("it knows", |s| s.paddock.as_ref().unwrap().removed).await;
+    assert!(!max.info().removed && !zoe.info().removed);
+
+    // His app starts again: nobody lets him in, and he reads why.
+    let tom = tom.restarted().await;
+    tom.until("it still knows", |s| s.paddock.as_ref().unwrap().removed).await;
+
+    // She comes back with the old code, and gets the new one.
+    let lea = Pc::at(dir, keys).await;
+    lea.sees(&["Max", "Zoé"]).await;
+    lea.until("the new code", |s| without_tom(s) && lea.paddock.invite().unwrap().secret == secret).await;
+    let kept = Invite::decode(&serde_json::from_str::<Value>(&lea.keys.get().unwrap()).unwrap()["joined"]["code"].as_str().unwrap(), Kind::Paddock).unwrap();
+    assert_eq!(kept.secret, secret);
+    let written = std::fs::read_to_string(max.dir.path().join("paddock.json")).unwrap();
+    assert!(written.contains(&id) && !written.contains(&max.info().code));
+
+    let eve = Pc::new().await;
+    assert!(eve.paddock.join("Eve", Invite { addr: max.paddock.invite().unwrap().addr, secret: old.secret }).await.unwrap_err().contains("plus bon"));
+    eve.close().await;
+    assert!(present(&max.info()) == ["Léa", "Zoé"] && tom.info().removed, "still out");
+
+    // Someone gives him the new code.
+    tom.paddock.leave().await.unwrap();
+    tom.paddock.join("Tom", lea.paddock.invite().unwrap()).await.unwrap();
+    for pc in [&max, &lea, &zoe] {
+        pc.until("Tom is back", |s| present(s.paddock.as_ref().unwrap()).contains(&"Tom")).await;
+    }
+    max.paddock.change_code(None).unwrap();
+    let secret = max.paddock.invite().unwrap().secret;
+    for pc in [&lea, &tom, &zoe] {
+        pc.until("another code", |_| pc.paddock.invite().unwrap().secret == secret).await;
+    }
+    assert_eq!(present(&max.info()), ["Léa", "Tom", "Zoé"], "nobody was put out");
+    for pc in [max, lea, tom, zoe] {
+        pc.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_new_codes_at_once_end_as_one() {
+    let max = Pc::create("Max").await;
+    let lea = Pc::join("Léa", &max).await;
+    max.sees(&["Léa"]).await;
+    max.paddock.change_code(None).unwrap();
+    lea.paddock.change_code(None).unwrap();
+    max.until("one code", |_| max.paddock.invite().unwrap().secret == lea.paddock.invite().unwrap().secret).await;
+    for pc in [max, lea] {
+        pc.close().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unreadable_file_is_told_and_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -340,6 +411,14 @@ impl App {
         }
         let r = r.send().await.unwrap();
         (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// The titles of what Windows shows on this PC from now on.
+    fn told(&self) -> Arc<Mutex<Vec<String>>> {
+        let told: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = told.clone();
+        assert!(self.core.notifier.show.set(Box::new(move |title, _| kept.lock().unwrap().push(title.into()))).is_ok());
+        told
     }
 
     /// Its identity in the Paddock.
@@ -612,6 +691,64 @@ async fn a_shared_strategy_reaches_my_friends() {
     assert_eq!(max.own("GET", "/pc/paddock/strategies", None).await, (200, json!([])), "mine are not a friend's");
     assert_eq!(share(false).await, 200);
     assert_eq!(lea.own("GET", "/pc/paddock/strategies", None).await, (200, json!([])));
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planned_race_reaches_everybody() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    let told = lea.told();
+    let page = "/pc/paddock/agenda";
+    let start_ms = nmfs_server::store::now_ms() + 73 * 3600 * 1000;
+    let (status, a) = max.own("POST", page, Some(json!({ "track": "Spa", "start_ms": start_ms, "hours": 6, "note": "GT3" }))).await;
+    assert_eq!((status, &a["meetings"][0]["coming"][0]["name"]), (200, &json!("Max")));
+    let race = format!("{page}/{}", a["meetings"][0]["id"].as_str().unwrap());
+    assert_eq!(max.own("POST", page, Some(json!({ "track": "Spa", "start_ms": 1000, "hours": null }))).await.0, 422);
+    let races = async |app: &App, what: &str, ok: &dyn Fn(&Value) -> bool| {
+        for _ in 0..100 {
+            let a = app.own("GET", page, None).await.1["meetings"].clone();
+            if ok(&a) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never: {what}");
+    };
+    races(&lea, "the race", &|m| m[0]["track"] == "Spa" && m[0]["start_ms"] == start_ms && m[0]["hours"] == 6.0).await;
+    assert_eq!(lea.own("PUT", &race, Some(json!({ "coming": false }))).await.0, 200);
+    races(&max, "her answer", &|m| m[0]["coming"].as_array().is_some_and(|c| c.iter().any(|c| c["name"] == "Léa" && c["coming"] == false))).await;
+    assert_eq!(lea.own("DELETE", &race, None).await.0, 422, "not hers");
+    assert_eq!(max.own("DELETE", &race, None).await.0, 200);
+    races(&lea, "called off", &|m| m == &json!([])).await;
+    assert_eq!(*told.lock().unwrap(), ["Max propose une course"]);
+    assert!(lea.dir.path().join("calendrier.json").exists());
+    lea.core.paddock.leave().await.unwrap();
+    assert!(!lea.dir.path().join("calendrier.json").exists());
+    assert_eq!(lea.own("GET", page, None).await.0, 404);
+    max.close().await;
+    lea.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_friend_on_the_track_is_told() {
+    let max = App::create("Max").await;
+    let lea = App::join("Léa", &max).await;
+    let told = lea.told();
+    lea.visited("Max").await;
+    // Long enough to see him idle.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let mut game = max.game_on().await;
+    let field = Field { vehicles: vec![FieldVehicle { is_player: true, driver: "Max".into(), class: "LMGT3".into(), ..FieldVehicle::default() }], ..Field::default() };
+    game.send(Message::text(serde_json::to_string(&BridgeMessage::Field(field)).unwrap())).await.unwrap();
+    for _ in 0..100 {
+        if !told.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(*told.lock().unwrap(), ["Max prend la piste"]);
     max.close().await;
     lea.close().await;
 }

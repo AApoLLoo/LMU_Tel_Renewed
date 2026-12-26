@@ -78,6 +78,35 @@ test('a_garage_says_that_its_plan_is_sealed', async () => {
   expect(screen.getByRole('link', { name: 'Plans' }).getAttribute('href')).toBe('/paddock/plans')
 })
 
+const people = [{ id: 'pc-lea', name: 'Léa', here: true, seen_ms: 0 }, { id: 'pc-max', name: 'Max', here: false, seen_ms: Date.now() }]
+const newCode = (calls: ReturnType<typeof open>) => calls.filter((c) => c.method === 'POST').map((c) => [new URL(c.url).pathname, c.body])
+
+test('someone_is_put_out_once_confirmed', async () => {
+  const calls = open(state(info({ people })), { 'POST /pc/paddock/code': [200, state(info({ people: [people[1]!] }))] })
+  fireEvent.click(await screen.findByRole('button', { name: 'Membres' }))
+  expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual([expect.stringMatching(/^LéaIci/), expect.stringMatching(/^MaxVu aujourd'hui/)])
+  fireEvent.click(screen.getByRole('button', { name: 'Retirer Léa' }))
+  expect(screen.getByRole('dialog').textContent).toContain('Retirer Léa ?')
+  expect(newCode(calls)).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Retirer' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(newCode(calls)).toEqual([['/pc/paddock/code', { out: 'pc-lea' }]])
+})
+
+test('the_code_changes_and_everybody_stays', async () => {
+  const calls = open(state(info({ people })), { 'POST /pc/paddock/code': [422, { error: 'Impossible de garder le code' }] })
+  fireEvent.click(await screen.findByRole('button', { name: 'Membres' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Changer le code' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Changer le code' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Impossible de garder le code')
+  expect(newCode(calls)).toEqual([['/pc/paddock/code', { out: null }]])
+})
+
+test('who_is_put_out_is_told', async () => {
+  open(state(info({ removed: true })))
+  expect((await screen.findByRole('alert')).textContent).toContain('Tu as été retiré de ce Paddock')
+})
+
 test('nothing_to_visit_is_said', async () => {
   const yesterday = new Date()
   yesterday.setDate(yesterday.getDate() - 1)

@@ -110,14 +110,19 @@ test('an_open_garage_shows_fuel_and_tyres', async () => {
   expect(within(screenNo(1)).getByText('Essence').closest('div')!.textContent).toBe('Essence—')
 })
 
-test('the_circuit_of_a_discreet_garage_stays_with_them', async () => {
+test('the_circuit_of_a_discreet_garage_comes_from_my_pc', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   choose(2, ['a', 'b'])
   garages[1]!.level = 'timing'
   const { session, track_length_m } = { session: demoSnapshot(4500).session!.session_id, track_length_m: demoSnapshot(4500).field!.session.track_length_m! }
   const points = Array.from({ length: Math.ceil(track_length_m / 10) }, (_, i) => ({ d: i * 10, x: i, z: i % 50 }))
   const drawn = { points, pit: [], sectors_m: null }
-  const { calls, sockets } = wall(Object.fromEntries(['a', 'b'].map((id) => [`GET /pc/garages/${id}/api/sessions/${session}/track`, [200, drawn]])))
+  let known = [] as typeof points
+  const { calls, sockets } = wall({
+    ...Object.fromEntries(['a', 'b'].map((id) => [`GET /pc/garages/${id}/api/sessions/${session}/track`, [200, drawn]])),
+    'GET /api/my-lineups': [200, [{ id: 'seul', myRole: 'leader' }]],
+    'GET /api/teams/seul/track': () => [200, { ...drawn, points: known }],
+  })
   await waitFor(() => expect(sockets).toHaveLength(2))
   sockets.forEach((s) => enter(s))
   await waitFor(() => expect(text(1)).not.toContain('Le circuit se dessine'))
@@ -129,6 +134,11 @@ test('the_circuit_of_a_discreet_garage_stays_with_them', async () => {
   await waitFor(() => expect(sockets).toHaveLength(3))
   enter(sockets[2]!)
   expect(text(1)).toContain('Le circuit se dessine')
+  // I drive there: my PC knows it from now on.
+  known = points
+  await act(() => vi.advanceTimersByTimeAsync(5500))
+  await waitFor(() => expect(text(2)).not.toContain('Le circuit se dessine'))
+  expect(calls.filter((c) => JSON.stringify(c).includes('/pc/garages/b/'))).toEqual([])
 })
 
 test('a_full_garage_does_not_stop_the_wall', async () => {

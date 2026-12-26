@@ -37,5 +37,6 @@ pub fn export_all(dir: &std::path::Path) {
     SetupFile::export_all_to(dir).expect("export SetupFile");
     Seal::export_all_to(dir).expect("export Seal");
     GhostList::export_all_to(dir).expect("export GhostList");
+    Agenda::export_all_to(dir).expect("export Agenda");
     BestLap::export_all_to(dir).expect("export BestLap");
 }

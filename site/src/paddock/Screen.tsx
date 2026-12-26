@@ -14,7 +14,7 @@ import type { Garage, GarageLive, GarageNear, MyGarage } from '../protocol'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { useNow } from '../useNow'
-import { loadSessionTrack } from '../views/map/track'
+import { loadNamedTrack, loadSessionTrack } from '../views/map/track'
 import { TrackMap } from '../views/map/TrackMap'
 import { carText } from './car'
 import type { Happening } from './director'
@@ -57,9 +57,10 @@ function LiveRace({ url, client, token, teamId, card, open, away, name, makeSock
   const averages = useLive(store, (s) => s.averages)
   const lastDataAt = useLive(store, (s) => s.lastDataAt)
   const now = useNow(1000)
-  // Discreet, the circuit's drawing stays with them: the cars draw it.
-  const loadTrack = useCallback((id: string) => loadSessionTrack(client, id), [client])
-  const value = useMemo<DashboardValue>(() => ({ store, team: { id: teamId, role: null }, members: [], editStrategy: () => {}, loadTrack: open ? loadTrack : undefined, readOnly: true }), [store, teamId, open, loadTrack])
+  const { client: mine } = useAuth()
+  // Discreet, the circuit's drawing stays with them: mine is as good, and without it the cars draw it.
+  const loadTrack = useCallback((id: string) => (open ? loadSessionTrack(client, id) : loadNamedTrack(mine, store.getState().session?.track)), [open, client, mine, store])
+  const value = useMemo<DashboardValue>(() => ({ store, team: { id: teamId, role: null }, members: [], editStrategy: () => {}, loadTrack, readOnly: true }), [store, teamId, loadTrack])
 
   const live = card === undefined ? liveOf(field) : card
   const said = away ? `${name} ne répond plus. L'écran reprendra tout seul.` : rejected?.message

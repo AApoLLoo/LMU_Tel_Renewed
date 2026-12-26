@@ -245,6 +245,15 @@ async fn track_outline_from_the_game_wins_over_laps() {
         (200, json!({"points": points, "pit": pit, "sectors_m": [1895.0, 3755.0]}))
     );
 
+    // By its name, for a race seen elsewhere.
+    let named = |token: &str, name: &str| {
+        let (app, token, path) = (&app, token.to_owned(), format!("/api/teams/nmfs/track?name={name}"));
+        async move { call(app, "GET", &path, Some(&token), None).await }
+    };
+    assert_eq!(named(&lea, "Le%20Mans").await, (200, json!({"points": points, "pit": pit, "sectors_m": [1895.0, 3755.0]})));
+    assert_eq!(named(&lea, "Spa").await, (200, json!({"points": [], "pit": [], "sectors_m": null})));
+    assert_eq!(named(&bob, "Le%20Mans").await.0, 403);
+
     assert_eq!(post(&bob, json!({"track": "Le Mans", "points": points})).await, 403);
     assert_eq!(post(&max, json!({"track": "", "points": points})).await, 422);
     assert_eq!(post(&max, json!({"track": "Le Mans", "points": []})).await, 422);

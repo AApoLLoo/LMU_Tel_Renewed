@@ -76,6 +76,15 @@ export function momentText(ms: number, now: number): string {
   return `${day} à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
 }
 
+/** "dans 8 jours", "dans 2 h 10" */
+export const countdown = (ms: number): string => (ms >= 2 * 86_400_000 ? `dans ${Math.floor(ms / 86_400_000)} jours` : `dans ${duration(ms / 1000)}`)
+
+/** "samedi 3 janvier à 21:00" */
+export const dayText = (ms: number): string => {
+  const at = new Date(ms)
+  return `${at.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+}
+
 /** How sure a guess is. */
 export const CONFIDENCE = { high: 'haute', medium: 'moyenne', low: 'basse' } as const
 

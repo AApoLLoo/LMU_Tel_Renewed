@@ -1,5 +1,5 @@
 // Track geometry for the map: the circuit built from positions along the lap (recorded laps and every car on track), projection to the SVG.
-import type { Api } from '../../api/client'
+import type { Api, TrackAnswer } from '../../api/client'
 
 export interface Point { x: number; z: number }
 export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -93,12 +93,21 @@ export function lengths(path: Point[]): number[] {
   return cum
 }
 
+const circuitOf = ({ points, pit, sectors_m }: TrackAnswer): Circuit | null =>
+  (points.length >= 3 ? { points, pit: pit.map(([x, z]) => ({ x, z })), sectors: sectors_m } : null)
+
+/** A circuit as my own server knows it, for a garage that keeps its own; null when I never drove there. */
+export async function loadNamedTrack(mine: Api, name: string | undefined): Promise<Circuit | null> {
+  const [team] = await mine.myLineups()
+  return team && name ? circuitOf(await mine.namedTrack(team.id, name)) : null
+}
+
 /** The circuit kept by the server for this track, else the positions of the session's last clean recorded lap
  * (or any lap with positions), or null when there is none. */
 export async function loadSessionTrack(client: Api, sessionId: string): Promise<Circuit | null> {
   const kept = await client.track(sessionId).catch(() => []) // a server without the route yet: fall back to the laps
-  const { points, pit, sectors_m } = Array.isArray(kept) ? { points: kept, pit: [], sectors_m: null } : kept
-  if (points.length >= 3) return { points, pit: pit.map(([x, z]) => ({ x, z })), sectors: sectors_m }
+  const circuit = circuitOf(Array.isArray(kept) ? { points: kept, pit: [], sectors_m: null } : kept)
+  if (circuit) return circuit
   const laps = [...(await client.sessionLaps(sessionId))].reverse().filter((l) => l.has_samples)
   const last = laps.find((l) => !l.invalidated && l.lap_time) ?? laps[0]
   if (!last) return null

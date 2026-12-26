@@ -43,6 +43,7 @@ const SAYS_LIMIT: usize = 256 * 1024;
 const BAD_CODE: u32 = 1;
 const FULL: u32 = 2;
 const INDIRECT: u32 = 3;
+const OUT: u32 = 4;
 
 #[derive(Serialize, Deserialize)]
 struct Hello {
@@ -63,6 +64,8 @@ pub(crate) enum Refusal {
     NotDirect,
     BadCode,
     Full,
+    /// The others put this PC out.
+    Out,
 }
 
 impl Refusal {
@@ -71,6 +74,7 @@ impl Refusal {
             Some(BAD_CODE) => Refusal::BadCode,
             Some(FULL) => Refusal::Full,
             Some(INDIRECT) => Refusal::NotDirect,
+            Some(OUT) => Refusal::Out,
             _ => Refusal::Away,
         }
     }
@@ -124,6 +128,21 @@ pub(crate) struct Seen<S> {
 /// What a PC answers inside a link with another one.
 type Routes = Box<dyn Fn(EndpointId) -> Router + Send + Sync>;
 
+/// What is said to a PC that calls.
+pub(crate) enum Entry {
+    Yes,
+    BadCode,
+    Out,
+}
+
+/// Whether a PC may enter, and whether it has the code of the moment.
+type LetsIn = Box<dyn Fn(EndpointId, bool) -> Entry + Send + Sync>;
+
+/// Whoever has the code enters, and nobody else.
+pub(crate) fn by_code() -> LetsIn {
+    Box::new(|_, good| if good { Entry::Yes } else { Entry::BadCode })
+}
+
 /// `S` is what each PC says once a second.
 pub(crate) struct Mesh<S> {
     net: Net,
@@ -136,6 +155,7 @@ pub(crate) struct Mesh<S> {
     log: LogSink,
     peers: Mutex<BTreeMap<EndpointId, Peer<S>>>,
     routes: OnceLock<Routes>,
+    lets_in: OnceLock<LetsIn>,
     tasks: Mutex<JoinSet<()>>,
     /// Something changed about a PC.
     pub news: Notify,
@@ -154,12 +174,13 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
 
     async fn with(net: Net, endpoint: Builder, secret: [u8; 16], name: String, rendezvous: bool, relay: Arc<AtomicBool>, log: LogSink) -> Result<Arc<Self>, String> {
         let endpoint = endpoint.bind().await.map_err(|e| format!("Liaison impossible : {e}"))?;
-        Ok(Arc::new(Mesh { net, endpoint, secret: Mutex::new(secret), name, rendezvous, relay, log, peers: Mutex::default(), routes: OnceLock::new(), tasks: Mutex::default(), news: Notify::new() }))
+        Ok(Arc::new(Mesh { net, endpoint, secret: Mutex::new(secret), name, rendezvous, relay, log, peers: Mutex::default(), routes: OnceLock::new(), lets_in: OnceLock::new(), tasks: Mutex::default(), news: Notify::new() }))
     }
 
     /// Answers the other PCs from now on.
-    pub fn open(self: &Arc<Self>, routes: Routes) {
+    pub fn open(self: &Arc<Self>, routes: Routes, lets_in: LetsIn) {
         let _ = self.routes.set(routes);
+        let _ = self.lets_in.set(lets_in);
         self.spawn(self.clone().accept());
     }
 
@@ -238,7 +259,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
         let r = self.reach(&addr).await;
         if let Some(p) = self.peers.lock().unwrap().get_mut(&addr.id) {
             p.calling = false;
-            p.next_call = Instant::now() + if matches!(r, Err(Refusal::BadCode | Refusal::Full)) { REFUSED } else { self.net.retry };
+            p.next_call = Instant::now() + if matches!(r, Err(Refusal::BadCode | Refusal::Full | Refusal::Out)) { REFUSED } else { self.net.retry };
             p.refused = r.as_ref().err().copied();
         }
         match r {
@@ -289,16 +310,20 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
             Some((send, serde_json::from_slice::<Hello>(&recv.read_to_end(HELLO_LIMIT).await.ok()?).ok()?))
         });
         let (mut send, hello) = hello.await.ok().flatten().ok_or(BAD_CODE)?;
-        if hello.secret != *self.secret.lock().unwrap() {
-            return Err(BAD_CODE);
-        }
+        let check = || {
+            let good = hello.secret == *self.secret.lock().unwrap();
+            match self.lets_in.get().map(|f| f(conn.remote_id(), good)) {
+                Some(Entry::Yes) => Ok(()),
+                Some(Entry::Out) => Err(OUT),
+                Some(Entry::BadCode) | None => Err(BAD_CODE),
+            }
+        };
+        check()?;
         if !self.may_relay() && !wait_direct(conn, end).await {
             return Err(INDIRECT);
         }
         // The code may have changed meanwhile.
-        if hello.secret != *self.secret.lock().unwrap() {
-            return Err(BAD_CODE);
-        }
+        check()?;
         if self.is_full_for(conn.remote_id()) {
             return Err(FULL);
         }
@@ -351,8 +376,8 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
                 return;
             }
             (p.rtt_ms, p.says) = (None, None);
-            if Refusal::closed(conn) == Refusal::BadCode {
-                (p.refused, p.next_call) = (Some(Refusal::BadCode), Instant::now() + REFUSED);
+            if let why @ (Refusal::BadCode | Refusal::Out) = Refusal::closed(conn) {
+                (p.refused, p.next_call) = (Some(why), Instant::now() + REFUSED);
             }
             self.log.log(Level::Info, format!("{} : liaison coupée avec {}", self.net.label, p.name));
         }
@@ -401,6 +426,7 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
             Refusal::Away => self.net.away.into(),
             Refusal::NotDirect => NOT_DIRECT.into(),
             Refusal::BadCode => "Ce code n'est plus bon : demande le code actuel".into(),
+            Refusal::Out => "Tu as été retiré de ce Paddock : demande le nouveau code".into(),
             Refusal::Full => format!("C'est complet : {} PC au plus", self.net.max),
         }
     }
@@ -413,10 +439,34 @@ impl<S: DeserializeOwned + Clone + Send + 'static> Mesh<S> {
         }
     }
 
+    pub fn secret(&self) -> [u8; 16] {
+        *self.secret.lock().unwrap()
+    }
+
+    /// Another code from now on. Those already linked stay.
+    pub fn set_secret(&self, secret: [u8; 16]) {
+        *self.secret.lock().unwrap() = secret;
+    }
+
+    /// Nobody answers, and at least one PC says that this one was put out.
+    pub fn put_out(&self) -> bool {
+        let peers = self.peers.lock().unwrap();
+        !peers.values().any(Peer::alive) && peers.values().any(|p| p.refused == Some(Refusal::Out))
+    }
+
     /// It left: it is neither linked nor called any more.
     pub fn dismiss(&self, id: EndpointId) {
+        self.hang_up(id, 0);
+    }
+
+    /// The same, and it is told why.
+    pub fn expel(&self, id: EndpointId) {
+        self.hang_up(id, OUT);
+    }
+
+    fn hang_up(&self, id: EndpointId, code: u32) {
         if let Some(p) = self.peers.lock().unwrap().remove(&id) {
-            p.lines.iter().for_each(|l| close(&l.conn, 0));
+            p.lines.iter().for_each(|l| close(&l.conn, code));
         }
     }
 
@@ -439,7 +489,7 @@ mod tests {
     async fn pc(key: u8) -> Arc<Mesh<u8>> {
         let net = Net { alpn: b"nmfs/essai/1", state: "/state", label: "Essai", away: "absent", retry: Duration::from_millis(200), max: 2 };
         let mesh = Mesh::new(net, &[key; 32], [7; 16], format!("PC {key}"), false, Arc::default(), LogSink::discard()).await.unwrap();
-        mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))));
+        mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))), by_code());
         mesh
     }
 
@@ -462,7 +512,7 @@ mod tests {
             let net = Net { alpn: b"nmfs/essai/1", state: "/state", label: "Essai", away: "absent", retry: Duration::from_millis(200), max: 3 };
             let endpoint = Endpoint::builder(presets::Minimal).secret_key(SecretKey::generate()).relay_mode(default_relay_mode()).alpns(vec![net.alpn.to_vec()]).clear_ip_transports();
             let mesh = Mesh::with(net, endpoint, [7; 16], format!("PC {key}"), true, relay.clone(), LogSink::discard()).await.unwrap();
-            mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))));
+            mesh.open(Box::new(move |_| Router::new().route("/state", get(async move || key.to_string()))), by_code());
             mesh
         };
         let (yes, no) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));

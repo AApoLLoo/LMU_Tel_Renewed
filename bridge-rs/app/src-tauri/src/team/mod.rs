@@ -270,7 +270,7 @@ impl Race {
         let to = c.to.map(|a| mesh.everywhere(a));
         let inner = Arc::new(Inner { me, dir: c.dir, mesh, seat: Mutex::default(), way: watch::Sender::default(), state: watch::Sender::default(), turn: Default::default(), to, log: c.log });
         let weak = Arc::downgrade(&inner);
-        inner.mesh.open(Box::new(move |from| weak.upgrade().map(|me| me.routes(from)).unwrap_or_default()));
+        inner.mesh.open(Box::new(move |from| weak.upgrade().map(|me| me.routes(from)).unwrap_or_default()), mesh::by_code());
         let mut tasks = JoinSet::new();
         tasks.spawn(inner.clone().tend());
         let started = async {

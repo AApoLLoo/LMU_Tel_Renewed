@@ -1,6 +1,6 @@
 // REST client for the team server (accounts, teams, recorded laps).
 import type { FriendStrategy, SavedStrategy } from '../dashboard/context'
-import type { BestLap, GarageLevel, GaragePc, GhostList, LapUpload, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
+import type { Agenda, BestLap, GarageLevel, GaragePc, GhostList, LapUpload, Meeting, PaddockState, PracticeTest, Seal, SealedPlan, SetupFile, TeamRole, Training } from '../protocol'
 
 /** `same-origin`: the page comes from the team server itself (the app's build, `npm run build:app`). */
 export function serverUrl(setting: string | undefined, pageOrigin: string): string {
@@ -107,6 +107,13 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     createPaddock: (me: string, name: string) => call<PaddockState>('PUT', '/pc/paddock', { me, name }),
     joinPaddock: (me: string, code: string) => call<PaddockState>('PUT', '/pc/paddock', { me, code }),
     leavePaddock: () => call<PaddockState>('DELETE', '/pc/paddock'),
+    /** The code stops working and another takes its place; `out`: a PC that does not get it. */
+    newPaddockCode: (out: string | null) => call<PaddockState>('POST', '/pc/paddock/code', { out }),
+    /** The races planned together. Every change answers with the whole list. */
+    agenda: () => call<Agenda>('GET', '/pc/paddock/agenda'),
+    proposeRace: (race: Pick<Meeting, 'track' | 'start_ms' | 'hours' | 'note'>) => call<Agenda>('POST', '/pc/paddock/agenda', race),
+    answerRace: (id: string, coming: boolean) => call<Agenda>('PUT', `/pc/paddock/agenda/${encodeURIComponent(id)}`, { coming }),
+    callOffRace: (id: string) => call<Agenda>('DELETE', `/pc/paddock/agenda/${encodeURIComponent(id)}`),
     /** Saved in the game on this PC; `null` when the game is not found. */
     mySetups: () => call<SetupFile[] | null>('GET', '/pc/paddock/setups'),
     offerSetups: (show_setup: boolean, offered: string[]) => call<PaddockState>('PUT', '/pc/paddock/setups', { show_setup, offered }),
@@ -126,6 +133,8 @@ export function api({ base, token, onUnauthorized }: ApiOptions) {
     thankEngineer: (teamId: string) => call<{ ok: true }>('DELETE', `${team(teamId)}/engineer`),
     /** The circuit kept by the server for this session's track, without points when none is known yet; older servers send the outline alone. */
     track: (sessionId: string) => call<TrackAnswer | OutlinePoint[]>('GET', `${session(sessionId)}/track`),
+    /** A circuit by its name, without points when nobody of the team drove there. */
+    namedTrack: (teamId: string, name: string) => call<TrackAnswer>('GET', `${team(teamId)}/track?name=${encodeURIComponent(name)}`),
   }
 }
 

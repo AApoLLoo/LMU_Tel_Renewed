@@ -1,5 +1,6 @@
 //! What the site of this PC asks of the Paddock, at the address the app opened it on.
 
+use super::agenda::{Diary, New};
 use super::ghosts::Post;
 use super::{House, Paddock, Room};
 use crate::peer::proxy::{as_data, inside};
@@ -9,7 +10,7 @@ use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::future::join_all;
 use iroh::endpoint::Connection;
@@ -44,6 +45,17 @@ struct Offer {
     offered: Vec<String>,
 }
 
+#[derive(Deserialize)]
+struct NewCode {
+    /// The PC to put out, if any.
+    out: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    coming: bool,
+}
+
 fn refuse(code: StatusCode, why: &str) -> Response {
     (code, Json(json!({ "error": why }))).into_response()
 }
@@ -58,6 +70,9 @@ impl Paddock {
     pub fn router(self: &Arc<Self>) -> Router {
         Router::new()
             .route("/pc/paddock", get(state).put(enter).delete(leave))
+            .route("/pc/paddock/code", post(new_code))
+            .route("/pc/paddock/agenda", get(agenda).post(propose))
+            .route("/pc/paddock/agenda/{id}", put(come).delete(call_off))
             .route("/pc/paddock/setups", get(my_setups).put(offer))
             .route("/pc/paddock/ghosts", get(challenges).put(leave_lap).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)))
             .route("/pc/paddock/ghosts/{id}", get(ghost).delete(withdraw))
@@ -107,6 +122,10 @@ async fn leave(State(p): Home) -> Response {
     done(p, async |p| p.leave().await).await
 }
 
+async fn new_code(State(p): Home, Json(n): Json<NewCode>) -> Response {
+    done(p, async move |p| p.change_code(n.out.as_deref())).await
+}
+
 /// Goes on to its end even if the page is closed meanwhile: half done, it would keep its links.
 async fn done<F: Future<Output = Result<(), String>> + Send + 'static>(p: Arc<Paddock>, action: impl FnOnce(Arc<Paddock>) -> F) -> Response {
     match tokio::spawn(action(p.clone())).await {
@@ -136,6 +155,33 @@ impl Room {
         let name = self.book.lock().unwrap().me.clone();
         self.ghosts.lock().unwrap().post(&self.id(), &name, p, now_ms())
     }
+}
+
+/// Every answer is the whole calendar.
+fn planned(p: &Paddock, change: impl FnOnce(&mut Diary, &str, &str, i64) -> Result<(), String>) -> Response {
+    let Some(room) = p.current() else { return refuse(StatusCode::NOT_FOUND, OUT) };
+    let (me, name) = (room.id(), room.book.lock().unwrap().me.clone());
+    let mut diary = room.agenda.lock().unwrap();
+    match change(&mut diary, &me, &name, now_ms()) {
+        Ok(()) => Json(diary.list(&me)).into_response(),
+        Err(why) => refuse(StatusCode::UNPROCESSABLE_ENTITY, &why),
+    }
+}
+
+async fn agenda(State(p): Home) -> Response {
+    planned(&p, |_, _, _, _| Ok(()))
+}
+
+async fn propose(State(p): Home, Json(n): Json<New>) -> Response {
+    planned(&p, |d, me, name, now| d.propose(me, name, n, now))
+}
+
+async fn come(State(p): Home, Path(id): Path<String>, Json(a): Json<Answer>) -> Response {
+    planned(&p, |d, me, name, now| d.come(me, name, &id, a.coming, now))
+}
+
+async fn call_off(State(p): Home, Path(id): Path<String>) -> Response {
+    planned(&p, |d, me, _, now| d.withdraw(me, &id, now))
 }
 
 async fn challenges(State(p): Home) -> Response {

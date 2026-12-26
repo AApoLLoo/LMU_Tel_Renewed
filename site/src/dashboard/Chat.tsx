@@ -11,7 +11,7 @@ const NEWS_MS = 3_600_000
 const saidAt = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export function Chat() {
-  const { store, team, sendChat } = useDashboard()
+  const { store, team, sendChat, me, notify } = useDashboard()
   const lines = useLive(store, (s) => s.chat)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -22,6 +22,15 @@ export function Chat() {
   if (open && read < last) setRead(last)
   useEffect(() => localStorage.setItem(key, String(read)), [key, read])
   const unread = lines?.filter((l) => l.at_ms > read).length ?? 0
+
+  // Said while this page is not looked at: Windows says it. What was there at first is not news.
+  const heard = useRef<number | null>(null)
+  useEffect(() => {
+    if (!lines) return
+    const news = lines.filter((l) => l.at_ms > (heard.current ?? Infinity) && l.from !== me).at(-1)
+    heard.current = Math.max(heard.current ?? 0, last)
+    if (news && !document.hasFocus()) notify?.(`Message de ${news.from}`, news.text)
+  }, [lines, last, me, notify])
 
   const log = useRef<HTMLDivElement>(null)
   useEffect(() => {

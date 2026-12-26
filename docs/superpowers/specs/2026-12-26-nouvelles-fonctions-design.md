@@ -58,3 +58,76 @@ tour sous la pluie.
 
 **Partager une stratégie.** Dans « Mes stratégies », un interrupteur par stratégie : les autres PC du
 Paddock la voient et peuvent la charger ou la garder. L'équipe, elle, partage déjà le plan à l'écran.
+
+## Lot 3 : Paddock
+
+**Notifications.** Données par l'appli, même fenêtre réduite : un ami prend la piste (son garage n'est pas
+fermé, et il n'y était pas depuis 10 min) ; quelqu'un passe devant mon tour alors que j'étais premier d'un
+défi, y compris pendant que mon PC était éteint ; on m'appelle à un muret ; quelqu'un propose une course.
+Un message du chat est annoncé par la page de la course quand elle n'est pas sous les yeux. Rien au
+démarrage pour ce qui était déjà là. Tout passe par l'interrupteur « Notifications ».
+
+**Calendrier.** `calendrier.json` : circuit, date et heure (chacun les lit à son heure), durée et note
+facultatives, et la réponse de chacun (« Je viens », « Je ne peux pas »). La liste se copie de PC en PC
+comme les défis : une réponse porte un numéro qui monte, le plus grand gagne, donc une horloge fausse ne
+change rien. Seul l'auteur retire sa course. Une course disparaît 6 h après sa fin. 20 courses au plus.
+Page « Calendrier » avec compte à rebours, et la prochaine en haut du Paddock.
+
+**Exclure, changer le code.** N'importe quel membre peut le faire : il n'y a pas de chef dans un Paddock.
+Le nouveau code part tout seul vers les PC restants, tout de suite ou à leur retour : un PC déjà connu est
+reconnu à son identité (clé du PC), pas à son vieux code. Un PC exclu est coupé partout, il lit « Tu as été
+retiré de ce Paddock », et son vieux code n'ouvre plus rien. Lui donner le nouveau code le fait revenir.
+Le code ne va que dans le gestionnaire d'identifiants Windows ; `paddock.json` ne garde que le numéro du
+code et les identités exclues.
+
+**Carte d'un garage discret.** Le classement d'un garage discret donne déjà la place des voitures. Le tracé
+vient de mon PC s'il connaît ce circuit ; sinon il se dessine au passage des voitures. Rien de plus n'est
+demandé à l'autre.
+
+## Lot 4 : Pour progresser
+
+**Où.** L'onglet Entraînement gagne quatre parties : « Séries » (l'existant), « Tour idéal », « Progrès »,
+« Mes données » (en mode Seul). L'onglet Setup en gagne trois : « Ma voiture » (l'existant), « Mes setups »,
+« Créer un setup » (dans l'appli : les fichiers du jeu sont sur ce PC).
+
+**Tour idéal.** Sur la séance choisie, au plus les 15 tours valides les plus rapides, avec leur télémétrie. Le meilleur
+tour donne les virages (mêmes coupures que « Où va le temps » : au bout des lignes droites). Chaque morceau garde
+le meilleur temps de tous les tours ; la somme est le tour idéal. Les morceaux d'un tour font exactement son
+temps. Page : temps idéal, meilleur tour, écart, et les virages triés par ce qu'il reste à y gagner, avec le tour
+qui a fait mieux et le bouton pour comparer les deux. Il faut deux tours valides ; sinon une phrase.
+
+**Tout ce qui a été roulé.** `GET /api/teams/{id}/runs` : chaque sortie des stands de l'espace, avec circuit, type
+de séance, date, voiture, réglages, pilote, et les temps de ses tours valides hors stands. Fermé aux visiteurs.
+Progrès et bibliothèque se calculent dans la page.
+
+**Progrès.** Par circuit et par voiture (nom sans numéro), pour un pilote : mois par mois, meilleur tour, écart avec le
+meilleur d'avant, régularité (médiane de « Écart entre les tours » des séries d'au moins 5 tours propres), tours
+propres. Piste sèche seulement (humidité ≤ 5 %), c'est écrit. Une courbe du meilleur tour par jour roulé.
+
+**Mes setups.** Deux sorties avec les mêmes réglages sur le même circuit, la même voiture et la même météo (sec ou
+mouillé) sont le même setup. Carburant, énergie, arrêts et gommes n'en font pas partie : ils se choisissent à
+chaque sortie. Nom : celui du fichier du jeu qui a exactement ces réglages, sinon celui donné à une série, sinon
+la date. Triés du plus rapide au plus lent par circuit ; meilleur tour, rythme, tours. Deux setups cochés : leurs
+différences.
+
+**Créer un setup.** Vérifié sur un vrai fichier : les crans du `.svm` sont ceux que le jeu montre (56 réglages sur
+56 identiques entre un fichier chargé et la sortie qui a suivi). On part d'un fichier du jeu, on change des crans, on enregistre un
+**nouveau** fichier dans le dossier du circuit choisi : jamais un fichier remplacé. Les bornes de chaque réglage
+viennent d'une sortie avec une voiture de la même classe dont tous les réglages du fichier respectent les bornes ;
+sans elle, on ne modifie rien et on le dit. Depuis « Mes setups », « En faire un fichier » reprend les réglages
+d'une sortie dans un fichier de la même voiture. Le texte d'un cran jamais vu n'est pas inventé : « cran 12 ».
+Les octets non modifiés du fichier restent tels quels.
+
+**Essai guidé.** Dans Séries, « Essai guidé » : 1. cinq tours propres de référence ; 2. au garage, un seul réglage
+change (gauche et droite d'un même essieu comptent pour un), l'appli le vérifie, et dit quoi remettre s'il y en a
+plusieurs ; 3. cinq tours propres ; 4. le verdict de la comparaison existante, puis « Garder » (devient la
+référence) ou « Revenir en arrière » (elle reste, on remet le réglage). Rien n'est deviné : tout se lit dans les séries.
+
+**Mes données.** Poids du fichier, et de chaque séance. Effacer une séance (route existante). « Alléger » : la
+télémétrie des séances plus vieilles que 1, 3 ou 6 mois disparaît, sauf celle du meilleur tour valide de chaque
+séance ; temps, relais et réglages restent. Puis le fichier est resserré. Une confirmation dit ce qui part.
+En mode Seul seulement : une course en équipe a la même base sur plusieurs PC.
+
+**Exporter un tour.** Dans Télémétrie : CSV (une ligne par point enregistré, toutes les courbes) ou MoTeC (`.ld`,
+50 Hz, courbes de l'appli). Dans l'appli, le fichier va dans Téléchargements et s'y montre ; dans un navigateur, il se
+télécharge. MoTeC n'est pas installé ici : le format suit celui d'un lecteur public, relu par un test.

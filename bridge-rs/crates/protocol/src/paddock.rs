@@ -164,6 +164,16 @@ pub struct MyGarage {
     pub engineer: Option<GaragePc>,
 }
 
+/// Someone of the Paddock, by PC.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct PaddockPc {
+    pub id: String,
+    pub name: String,
+    pub here: bool,
+    #[ts(type = "number")]
+    pub seen_ms: i64,
+}
+
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
 pub struct PaddockInfo {
     pub name: String,
@@ -174,6 +184,48 @@ pub struct PaddockInfo {
     pub mine: Option<MyGarage>,
     /// Those who drive, those who are here, then the others.
     pub garages: Vec<Garage>,
+    /// All the other PCs, those here first.
+    pub people: Vec<PaddockPc>,
+    /// The others put this PC out.
+    pub removed: bool,
+}
+
+/// What someone answers about a planned race.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Coming {
+    pub pc: String,
+    pub name: String,
+    pub coming: bool,
+    /// Goes up at each change: the highest is the last one.
+    pub rev: u32,
+}
+
+/// A race that someone of the Paddock proposes.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Meeting {
+    /// 16 hexadecimal digits.
+    pub id: String,
+    /// The PC of its author.
+    pub pc: String,
+    pub name: String,
+    pub track: String,
+    #[ts(type = "number")]
+    pub start_ms: i64,
+    /// How long it lasts, when it is known.
+    pub hours: Option<f64>,
+    pub note: String,
+    pub coming: Vec<Coming>,
+    pub gone: bool,
+}
+
+/// `GET /pc/paddock/agenda`, answered by the app itself.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq)]
+pub struct Agenda {
+    /// This PC, as an author.
+    pub me: String,
+    /// The next one first.
+    pub meetings: Vec<Meeting>,
+    pub problem: Option<String>,
 }
 
 /// A lap left in the Paddock.
