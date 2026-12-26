@@ -1,8 +1,12 @@
 // The Paddock: teams that know each other see where each one's race is, and visit each other.
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import type { Lineup } from '../api/client'
+import { SERVER_URL, type Lineup } from '../api/client'
 import { useAuth } from '../api/useAuth'
+import type { WebSocketLike } from '../live/connection'
+import { useLive } from '../live/useLive'
+import { useLiveStore } from '../live/useLiveStore'
+import { rivalOf } from '../paddock/duel'
 import { GarageCard } from '../paddock/GarageCard'
 import { MyGarage } from '../paddock/MyGarage'
 import { usePaddock } from '../paddock/usePaddock'
@@ -89,8 +93,11 @@ function Leave({ run, onClose }: { run: Run; onClose: () => void }) {
   )
 }
 
-function Garages({ info, team, run }: { info: PaddockInfo; team: Lineup | null; run: Run }) {
-  const { client } = useAuth()
+function Garages({ info, team, run, makeSocket }: { info: PaddockInfo; team: Lineup | null; run: Run; makeSocket?: (url: string) => WebSocketLike }) {
+  const { client, token } = useAuth()
+  // My own race, to say who is in it.
+  const { store } = useLiveStore({ url: `${SERVER_URL.replace(/^http/, 'ws')}/ws/site`, token: info.mine && token, teamId: info.mine?.team_id ?? '', light: true, makeSocket })
+  const field = useLive(store, (s) => s.field)
   const now = useNow(60_000)
   const change = async (g: { name?: string; level?: GarageLevel }) => {
     await run(async () => {
@@ -110,14 +117,14 @@ function Garages({ info, team, run }: { info: PaddockInfo; team: Lineup | null; 
         : <Card title="Mon garage">Fermé tant que tu relis une ancienne course.</Card>}
       {info.garages.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {info.garages.map((g) => <GarageCard key={g.id} garage={g} now={now} />)}
+          {info.garages.map((g) => <GarageCard key={g.id} garage={g} now={now} rival={rivalOf(g.live, field)} />)}
         </div>
       ) : <Card>Aucune autre équipe pour l'instant : envoie-leur le code avec « Inviter ».</Card>}
     </>
   )
 }
 
-export function Paddock() {
+export function Paddock({ makeSocket }: { makeSocket?: (url: string) => WebSocketLike }) {
   const { client } = useAuth()
   const { state, error, run } = usePaddock()
   const said = (useLocation().state as { message?: string } | null)?.message
@@ -145,7 +152,7 @@ export function Paddock() {
       </header>
       {said && <Card variant="alert">{said}</Card>}
       {error && <Card variant="alert"><span role="alert">{error}</span></Card>}
-      {info ? <Garages info={info} team={team} run={run} /> : state ? <Entrance me={state.me} run={run} /> : !error && <Loading />}
+      {info ? <Garages info={info} team={team} run={run} makeSocket={makeSocket} /> : state ? <Entrance me={state.me} run={run} /> : !error && <Loading />}
       {asking === 'invite' && info && <Invite code={info.code} onClose={close} />}
       {asking === 'leave' && info && <Leave run={run} onClose={close} />}
     </div>

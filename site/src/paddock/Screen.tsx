@@ -1,5 +1,5 @@
 // One screen of the wall: a garage's race at a glance. Its visit is light, and stops with the screen.
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, SERVER_URL, type Api } from '../api/client'
 import { useAuth } from '../api/useAuth'
@@ -16,6 +16,7 @@ import { Button } from '../ui/Button'
 import { useNow } from '../useNow'
 import { loadSessionTrack } from '../views/map/track'
 import { TrackMap } from '../views/map/TrackMap'
+import { carText } from './car'
 import type { Happening } from './director'
 import { liveOf } from './live'
 import { MY_RACE } from './slots'
@@ -27,7 +28,6 @@ const RETRY_MS = 10_000
 type MakeSocket = (url: string) => WebSocketLike
 
 const near = (n: GarageNear | null) => (n ? <>{n.driver} <b className="font-mono font-bold text-fg-1">{seconds(n.gap_s)}</b></> : WAITING)
-const laps = (left: number | null | undefined, perLap: number | null) => (left != null && perLap ? `${(left / perLap).toFixed(1)} tours` : WAITING)
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -51,17 +51,12 @@ function LiveRace({ url, client, token, teamId, card, open, away, name, makeSock
   name: string
   makeSocket?: MakeSocket
 }) {
-  const { store, rejected, retry } = useLiveStore({ url: `${url.replace(/^http/, 'ws')}/ws/site`, token, teamId, light: true, makeSocket })
+  const { store, rejected } = useLiveStore({ url: `${url.replace(/^http/, 'ws')}/ws/site`, token, teamId, light: true, retryMs: RETRY_MS, makeSocket })
   const field = useLive(store, (s) => s.field)
   const car = useLive(store, (s) => s.car)
   const averages = useLive(store, (s) => s.averages)
   const lastDataAt = useLive(store, (s) => s.lastDataAt)
   const now = useNow(1000)
-  useEffect(() => {
-    if (!rejected) return
-    const t = setTimeout(retry, RETRY_MS)
-    return () => clearTimeout(t)
-  }, [rejected, retry])
   // Discreet, the circuit's drawing stays with them: the cars draw it.
   const loadTrack = useCallback((id: string) => loadSessionTrack(client, id), [client])
   const value = useMemo<DashboardValue>(() => ({ store, team: { id: teamId, role: null }, members: [], editStrategy: () => {}, loadTrack: open ? loadTrack : undefined, readOnly: true }), [store, teamId, open, loadTrack])
@@ -70,7 +65,7 @@ function LiveRace({ url, client, token, teamId, card, open, away, name, makeSock
   const said = away ? `${name} ne répond plus. L'écran reprendra tout seul.` : rejected?.message
   if (!live) return <p className="m-auto text-fg-2">{said ?? 'Personne en piste'}</p>
   const cls = live.class && carClass(live.class).label
-  const wear = car?.tyres.wear
+  const { fuel, energy, tyres } = carText(car, averages)
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-2">
@@ -92,9 +87,9 @@ function LiveRace({ url, client, token, teamId, card, open, away, name, makeSock
           <Row label="Reste">{duration(live.remaining_s)}</Row>
           {open && (
             <>
-              <Row label="Essence">{laps(car?.fuel_l, averages.fuel_per_lap)}</Row>
-              {averages.ve_per_lap !== null && <Row label="Énergie">{laps(car?.ve_fraction, averages.ve_per_lap)}</Row>}
-              <Row label="Pneus"><span className="font-mono">{wear?.some((w) => w !== null) ? `${wear.map((w) => (w === null ? WAITING : Math.round(w * 100))).join(' ')} %` : WAITING}</span></Row>
+              <Row label="Essence">{fuel}</Row>
+              {energy !== null && <Row label="Énergie">{energy}</Row>}
+              <Row label="Pneus"><span className="font-mono">{tyres}</span></Row>
             </>
           )}
         </dl>

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useDashboard } from '../dashboard/context'
 import { duration, seconds } from '../format'
 import { useLive } from '../live/useLive'
+import { DuelLine } from '../paddock/DuelLine'
 import { nudgeLaps } from '../strategy/plan'
 import { useStintShortcuts } from '../strategy/useStintShortcuts'
 import { Card } from '../ui/Card'
@@ -96,6 +97,7 @@ export default function WallView() {
       {wall.stale && state.lastDataAt !== null
         ? <StaleBanner driver={state.activeDriver} lastDataAt={state.lastDataAt} now={wall.now} />
         : (wall.planned || calls.length > 0) && <Calls items={calls} />}
+      <DuelLine />
       <div className={`enter flex flex-col gap-4 transition-opacity duration-300 ${wall.stale ? 'opacity-45' : ''}`}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
           <section className="nmfs-panel flex flex-col gap-5 p-5 xl:flex-row">

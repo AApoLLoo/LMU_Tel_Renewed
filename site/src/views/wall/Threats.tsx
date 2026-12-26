@@ -1,6 +1,6 @@
 // Who threatens us: the class rivals nearest on track, when they will likely stop, and what that means for our stop.
-import type { Confidence, ThreatKind } from '../../engine/rivals'
-import { WAITING } from '../../format'
+import type { ThreatKind } from '../../engine/rivals'
+import { CONFIDENCE, WAITING } from '../../format'
 import type { WallData } from './useWall'
 
 const READING: Record<ThreatKind, { text: string; tone: string }> = {
@@ -9,7 +9,6 @@ const READING: Record<ThreatKind, { text: string; tone: string }> = {
   overcut: { text: 'overcut', tone: 'text-flag' },
   out_of_reach: { text: 'hors de portée', tone: 'text-fg-3' },
 }
-const CONFIDENCE: Record<Confidence, string> = { high: 'haute', medium: 'moyenne', low: 'basse' }
 
 export function Threats({ wall }: { wall: WallData }) {
   const { rivals } = wall.lap

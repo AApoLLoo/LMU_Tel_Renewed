@@ -35,7 +35,12 @@ function status(g: Garage, now: number): string | null {
   return g.live ? null : 'Personne en piste'
 }
 
-export function GarageCard({ garage: g, now }: { garage: Garage; now: number }) {
+export function GarageCard({ garage: g, now, rival }: {
+  garage: Garage
+  now: number
+  /** In my own race, in my class or in another one. */
+  rival?: { sameClass: boolean } | null
+}) {
   const said = status(g, now)
   const [reading, setReading] = useState(false)
   return (
@@ -43,11 +48,13 @@ export function GarageCard({ garage: g, now }: { garage: Garage; now: number }) 
       <h2 className="truncate text-lg font-semibold italic text-fg-1" title={g.name}>{g.name}</h2>
       {g.live && <Live live={g.live} />}
       {said && <p>{said}</p>}
+      {rival && <p className="pt-1"><Badge tone="info">Dans ta course</Badge></p>}
       {g.visit && (
         <div className="mt-auto flex gap-2 pt-2">
           <Link to={`/paddock/${encodeURIComponent(g.id)}`} aria-label={`Visiter ${g.name}`} className="flex min-h-10 flex-1 items-center justify-center rounded-[9px] bg-ink-raised px-4 text-fg-1 hover:bg-ink-hover">
             Visiter
           </Link>
+          {rival?.sameClass && <Link to={`/paddock/duel/${encodeURIComponent(g.id)}`} aria-label={`Duel avec ${g.name}`} className="flex min-h-10 items-center rounded-[9px] bg-ink-raised px-4 text-fg-1 hover:bg-ink-hover">Duel</Link>}
           {g.setups > 0 && <Button variant="ghost" aria-label={`Setups de ${g.name} (${g.setups})`} onClick={() => setReading(true)}>Setups ({g.setups})</Button>}
         </div>
       )}

@@ -76,6 +76,9 @@ export function momentText(ms: number, now: number): string {
   return `${day} à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
 }
 
+/** How sure a guess is. */
+export const CONFIDENCE = { high: 'haute', medium: 'moyenne', low: 'basse' } as const
+
 export const SESSION_KIND: Record<string, string> = { race: 'Course', practice: 'Essais', qualify: 'Qualifications', warmup: 'Warm-up' }
 /** A session in a list to choose from. */
 export const sessionName = (s: TraceSession, live: string | null) =>

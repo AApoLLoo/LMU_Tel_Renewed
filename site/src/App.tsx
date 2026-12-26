@@ -8,6 +8,7 @@ import { Loading } from './ui/Loading'
 
 // Each page past the home one loads on demand, to keep the first download small.
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const Duel = lazy(() => import('./pages/Duel').then((m) => ({ default: m.Duel })))
 const Demo = lazy(() => import('./pages/Demo').then((m) => ({ default: m.Demo })))
 const Paddock = lazy(() => import('./pages/Paddock').then((m) => ({ default: m.Paddock })))
 const TeamAdmin = lazy(() => import('./pages/TeamAdmin').then((m) => ({ default: m.TeamAdmin })))
@@ -32,8 +33,9 @@ export function AppRoutes({ makeSocket }: { makeSocket?: (url: string) => WebSoc
         <Route path="/equipes" element={<SignedIn><Teams /></SignedIn>} />
         <Route path="/equipe/:id" element={<SignedIn><Dashboard makeSocket={makeSocket} /></SignedIn>} />
         <Route path="/equipe/:id/membres" element={<SignedIn><TeamAdmin /></SignedIn>} />
-        <Route path="/paddock" element={<SignedIn><Paddock /></SignedIn>} />
+        <Route path="/paddock" element={<SignedIn><Paddock makeSocket={makeSocket} /></SignedIn>} />
         <Route path="/paddock/mur" element={<SignedIn><PaddockWall makeSocket={makeSocket} /></SignedIn>} />
+        <Route path="/paddock/duel/:garage" element={<SignedIn><Duel makeSocket={makeSocket} /></SignedIn>} />
         <Route path="/paddock/:garage" element={<SignedIn><Visit makeSocket={makeSocket} /></SignedIn>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
