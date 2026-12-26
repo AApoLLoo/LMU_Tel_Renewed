@@ -35,6 +35,27 @@ fn in_car(s: DriverState) -> bool {
     matches!(s, DriverState::Driving | DriverState::Pit)
 }
 
+/// A new stint starts when the driver changes, or on the lap after a pit lap. Consecutive pit
+/// laps (in-lap and out-lap of one stop) start a single stint, at the last of them.
+pub fn stints(laps: &[LapRecord]) -> Vec<Stint> {
+    let mut out: Vec<Stint> = Vec::new();
+    let mut prev: Option<&LapRecord> = None;
+    for l in laps {
+        let split = match (out.last(), prev) {
+            (Some(cur), Some(p)) => cur.driver != l.driver || (p.pit_lap && cur.first_lap < p.lap),
+            _ => true,
+        };
+        if split {
+            out.push(Stint { driver: l.driver.clone(), first_lap: l.lap, last_lap: l.lap, laps: 1 });
+        } else if let Some(cur) = out.last_mut() {
+            cur.last_lap = l.lap;
+            cur.laps += 1;
+        }
+        prev = Some(l);
+    }
+    out
+}
+
 pub struct RaceState {
     team_id: String,
     ttl_ms: u64,
@@ -224,25 +245,8 @@ impl RaceState {
         vec![Change::Lap(record)]
     }
 
-    /// A new stint starts when the driver changes, or on the lap after a pit lap. Consecutive pit
-    /// laps (in-lap and out-lap of one stop) start a single stint, at the last of them.
     pub fn stints(&self) -> Vec<Stint> {
-        let mut out: Vec<Stint> = Vec::new();
-        let mut prev: Option<&LapRecord> = None;
-        for l in &self.laps {
-            let split = match (out.last(), prev) {
-                (Some(cur), Some(p)) => cur.driver != l.driver || (p.pit_lap && cur.first_lap < p.lap),
-                _ => true,
-            };
-            if split {
-                out.push(Stint { driver: l.driver.clone(), first_lap: l.lap, last_lap: l.lap, laps: 1 });
-            } else if let Some(cur) = out.last_mut() {
-                cur.last_lap = l.lap;
-                cur.laps += 1;
-            }
-            prev = Some(l);
-        }
-        out
+        stints(&self.laps)
     }
 
     /// Each value is the mean over the last [`AVERAGE_LAPS`] laps out of the pits that have it,

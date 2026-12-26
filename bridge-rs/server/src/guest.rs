@@ -504,7 +504,7 @@ mod tests {
     /// Every address of the server, read from its source.
     #[test]
     fn routes_are_listed() {
-        let sources = [include_str!("lib.rs"), include_str!("http/accounts.rs"), include_str!("http/teams.rs"), include_str!("http/laps.rs"), include_str!("http/training.rs"), include_str!("http/garage.rs"), include_str!("garage.rs"), include_str!("guest.rs")];
+        let sources = [include_str!("lib.rs"), include_str!("http/accounts.rs"), include_str!("http/teams.rs"), include_str!("http/laps.rs"), include_str!("http/training.rs"), include_str!("http/garage.rs"), include_str!("http/seals.rs"), include_str!("garage.rs"), include_str!("guest.rs")];
         let all: BTreeSet<&str> = sources.iter().flat_map(|s| s.split(".route(\"").skip(1)).filter_map(|s| s.split('"').next()).filter(|r| r.starts_with('/')).collect();
         assert!(all.len() > 20, "{all:?}");
         let open = |level| all.iter().copied().filter(|r| opens(level, r)).collect::<Vec<_>>();

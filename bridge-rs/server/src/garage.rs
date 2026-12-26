@@ -5,7 +5,7 @@ use crate::error::{ApiError, ApiResult};
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
-use protocol::{Field, FieldVehicle, GarageCard, GarageLevel, GarageLive, GarageNear};
+use protocol::{Field, FieldVehicle, GarageCard, GarageLevel, GarageLive, GarageNear, Seal};
 
 /// LMU's phase for a full-course yellow.
 const FULL_COURSE_YELLOW: u8 = 6;
@@ -54,8 +54,13 @@ async fn card(State(s): State<AppState>) -> ApiResult<Json<GarageCard>> {
         None if !visit.alone => crate::teams::first_leader(&s.db, &visit.team_id).await?.map(|(_, name)| format!("Équipe de {name}")),
         chosen => chosen,
     };
-    let live = if level == GarageLevel::Closed { None } else { s.hub.team(&visit.team_id).live().await };
-    Ok(Json(GarageCard { level, name, live }))
+    let (live, seal) = if level == GarageLevel::Closed {
+        (None, None)
+    } else {
+        let seal = crate::http::seals::last(&s.db, &visit.team_id, guest.since_ms).await?;
+        (s.hub.team(&visit.team_id).live().await, seal.map(|x| Seal { plan: x.plan.filter(|_| x.opened), ..x }))
+    };
+    Ok(Json(GarageCard { level, name, live, seal }))
 }
 
 pub(crate) fn routes() -> Router<AppState> {

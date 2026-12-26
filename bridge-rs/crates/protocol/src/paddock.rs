@@ -49,6 +49,34 @@ pub struct GarageLive {
     pub finished: bool,
 }
 
+/// The stops still to make, by the lap that ends with one, and how long the race should be.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct SealedPlan {
+    pub stops: Vec<u32>,
+    pub laps: u32,
+}
+
+/// A race's plan that its team can no longer change, beside what it did since.
+#[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
+pub struct Seal {
+    pub session_id: String,
+    pub track: String,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    /// Laps done when it was sealed.
+    pub lap: u32,
+    pub opened: bool,
+    /// The car's race is finished: nothing will be added.
+    pub over: bool,
+    /// `None` for the other garages until it is opened.
+    pub plan: Option<SealedPlan>,
+    /// The stops made since.
+    pub stops: Vec<u32>,
+    pub laps: u32,
+    /// At the flag.
+    pub class_position: Option<u32>,
+}
+
 /// What a garage says of itself to the whole Paddock.
 #[derive(Serialize, Deserialize, TS, Debug, Clone, PartialEq, Default)]
 pub struct GarageCard {
@@ -57,6 +85,9 @@ pub struct GarageCard {
     pub name: Option<String>,
     /// `None` when closed, or when nobody drives.
     pub live: Option<GarageLive>,
+    /// Of its last race with one; `None` when closed.
+    #[serde(default)]
+    pub seal: Option<Seal>,
 }
 
 /// What opens another garage, through this PC.

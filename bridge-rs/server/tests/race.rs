@@ -276,10 +276,10 @@ async fn a_race_is_closed_until_its_leader_opens_it() {
     let host = hosting(dir.path()).await;
     host.enter(enter("pc-Lea", "Lea")).await;
     let card = async |seat: &Seat| get(seat.router(), "", "/visite/carte").await;
-    assert_eq!(card(&host).await, (200, json!({ "level": "closed", "name": "Équipe de Max", "live": null })));
+    assert_eq!(card(&host).await, (200, json!({ "level": "closed", "name": "Équipe de Max", "live": null, "seal": null })));
     let max = host.pass().await.unwrap().token;
     ask(host.router(), "PATCH", &max, "/api/teams/equipe/garage", json!({ "level": "open", "name": "Vortex" })).await;
-    let open = (200, json!({ "level": "open", "name": "Vortex", "live": null }));
+    let open = (200, json!({ "level": "open", "name": "Vortex", "live": null, "seal": null }));
     assert_eq!(card(&host).await, open);
 
     // Kept with the race: the PC that takes over shows the same.

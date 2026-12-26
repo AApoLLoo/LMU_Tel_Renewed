@@ -71,6 +71,7 @@ pub fn router(state: AppState) -> Router {
         .merge(http::laps::routes())
         .merge(http::training::routes())
         .merge(http::garage::routes())
+        .merge(http::seals::routes())
         .route("/ws/bridge", get(ws::bridge::handler))
         .route("/ws/site", get(ws::site::handler))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))

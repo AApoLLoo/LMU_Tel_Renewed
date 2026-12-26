@@ -20,6 +20,8 @@ pub const CHAT_MAX_CHARS: usize = 1000;
 const CHAT_HISTORY: usize = 100;
 const CHAT_INTERVAL: Duration = Duration::from_secs(1);
 pub const SITE_EVENTS_CAPACITY: usize = 256;
+/// LMU's phase once the session is over.
+const SESSION_OVER: u8 = 8;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Timings {
@@ -232,6 +234,8 @@ struct TeamTask {
     env: Option<Env>,
     tracker: FieldTracker,
     field_history: FieldHistory,
+    /// The team's car has finished its race, retired or been disqualified.
+    finished: bool,
 }
 
 impl TeamTask {
@@ -255,6 +259,7 @@ impl TeamTask {
             env: None,
             tracker: FieldTracker::default(),
             field_history: FieldHistory::default(),
+            finished: false,
         }
     }
 
@@ -472,6 +477,7 @@ impl TeamTask {
                     }
                     BridgeMessage::Field(f) => {
                         self.record_field(&f).await;
+                        self.watch(&f).await;
                         self.sites.values().for_each(|s| {
                             s.out.field.send_replace(Some(f.clone()));
                         });
@@ -549,7 +555,31 @@ impl TeamTask {
         .bind(kind_str(s.kind))
         .bind(&s.track)
         .bind(s.started_at_ms as i64);
-        self.save(vec![row]).await
+        // The race before it is over, even left before its end.
+        let seals = Stmt::new(
+            "UPDATE seals SET opened_at = COALESCE(opened_at, $3), over = 1 WHERE over = 0 AND session_id IN (SELECT id FROM sessions WHERE team_id = $1 AND id <> $2)",
+        );
+        self.save(vec![row, seals.bind(&self.team_id).bind(&s.session_id).bind(now())]).await
+    }
+
+    /// The flag opens the sealed plan, once.
+    async fn watch(&mut self, f: &Field) {
+        let Some(me) = f.vehicles.iter().find(|v| v.is_player) else { return };
+        let finished = me.finish_status > 0 || f.session.game_phase == SESSION_OVER;
+        if finished && !self.finished && let Err(e) = self.open_seal(me.class_position).await {
+            tracing::error!(team = %self.team_id, "opening the sealed plan failed: {e}");
+            return;
+        }
+        self.finished = finished;
+    }
+
+    async fn open_seal(&mut self, class_position: Option<u32>) -> Result<(), StoreError> {
+        let Some(session) = self.state.session().map(|s| s.session_id.clone()) else { return Ok(()) };
+        if sqlx::query("SELECT 1 FROM seals WHERE session_id = $1 AND over = 0").bind(&session).fetch_optional(self.store.db()).await?.is_none() {
+            return Ok(());
+        }
+        let open = Stmt::new("UPDATE seals SET opened_at = COALESCE(opened_at, $2), over = 1, class_position = $3 WHERE session_id = $1 AND over = 0");
+        self.save(vec![open.bind(&session).bind(now()).bind(class_position)]).await
     }
 
     /// Every car's new laps and stops in this field: kept, stored, sent to the sites.

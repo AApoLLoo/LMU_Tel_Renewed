@@ -2,5 +2,6 @@ pub mod field_history;
 pub mod state;
 pub mod team;
 
+pub(crate) use state::stints;
 pub(crate) use team::load_laps;
 pub use team::{ConnId, EditError, Hub, SiteOut, TeamHandle, Timings};

@@ -460,7 +460,7 @@ async fn the_card_says_how_the_race_goes() {
     let door = e.door(Arc::default()).await.unwrap();
     let at = serve(&door).await;
     let card = async || -> GarageCard { reqwest::get(format!("http://{at}/carte")).await.unwrap().json().await.unwrap() };
-    assert_eq!(card().await, GarageCard { level: GarageLevel::Open, name: None, live: None }, "alone, the name is the driver's");
+    assert_eq!(card().await, GarageCard { level: GarageLevel::Open, name: None, live: None, ..GarageCard::default() }, "alone, the name is the driver's");
 
     let mut b = drive(&e, LAST).await;
     let me = FieldVehicle { is_player: true, driver: "Max V".into(), class: "GT3".into(), ..FieldVehicle::default() };
@@ -470,6 +470,189 @@ async fn the_card_says_how_the_race_goes() {
     let live = card().await.live.expect("a rival sees it on the game's standings too");
     assert_eq!((live.track.as_str(), live.driver.as_str(), live.class_cars), ("Spa", "Max V", 1));
     show(&e, "closed").await;
-    assert_eq!(card().await, GarageCard { level: GarageLevel::Closed, name: None, live: None });
+    assert_eq!(card().await, GarageCard { level: GarageLevel::Closed, name: None, live: None, ..GarageCard::default() });
+    e.stop().await;
+}
+
+/// Laps of the race, each given by its number and whether it touched the pits.
+async fn laps(b: &mut FakeBridge, session: &str, done: impl IntoIterator<Item = (u32, bool)>) {
+    for (lap, pit_lap) in done {
+        b.send(BridgeMessage::LapCompleted(LapCompleted { session_id: session.into(), lap, lap_time: Some(91.0), fuel_used: None, ve_used: None, invalidated: false, pit_lap, sectors_s: [None; 3], tyre_wear: [None; 4], stationary_s: None })).await;
+    }
+}
+
+fn racing(finish_status: i8) -> BridgeMessage {
+    let me = FieldVehicle { is_player: true, class_position: Some(2), finish_status, ..FieldVehicle::default() };
+    BridgeMessage::Field(Field { vehicles: vec![me], ..Field::default() })
+}
+
+async fn card(at: &str) -> GarageCard {
+    reqwest::get(format!("http://{at}/carte")).await.unwrap().json().await.unwrap()
+}
+
+/// Asks the driver's own server.
+async fn mine(e: &Embedded, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    call(e.origin.trim_start_matches("http://"), method, &format!("/api/teams/seul/{path}"), &e.token, body).await
+}
+
+async fn my_seal(e: &Embedded) -> Option<Seal> {
+    serde_json::from_value(mine(e, "GET", "seal", None).await.1).unwrap()
+}
+
+fn plan(session: &str, lap: u32, stops: &[u32], laps: u32) -> Option<Value> {
+    Some(json!({ "session_id": session, "lap": lap, "plan": { "stops": stops, "laps": laps } }))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_is_sealed_once() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let _b = drive(&e, LAST).await;
+    assert_eq!(my_seal(&e).await, None);
+    let too_many: Vec<u32> = (1..=400).collect();
+    for (what, body) in [
+        ("unordered", plan(LAST, 0, &[60, 30], 90)),
+        ("already past", plan(LAST, 30, &[30], 90)),
+        ("after the end", plan(LAST, 0, &[90], 90)),
+        ("too many stops", plan(LAST, 0, &too_many, 500)),
+        ("no race", plan(LAST, 0, &[], 0)),
+    ] {
+        assert_eq!(mine(&e, "POST", "seal", body).await.0, 422, "{what}");
+    }
+    assert_eq!(mine(&e, "POST", "seal", plan("seul_RACE_1", 0, &[30], 90)).await.0, 422, "a race that does not exist");
+    assert_eq!(my_seal(&e).await, None);
+
+    assert_eq!(mine(&e, "POST", "seal", plan(LAST, 0, &[30, 60], 90)).await.0, 201);
+    let sealed = my_seal(&e).await.unwrap();
+    assert_eq!((sealed.session_id.as_str(), sealed.track.as_str(), sealed.opened), (LAST, "Spa", false));
+    assert_eq!(sealed.plan, Some(SealedPlan { stops: vec![30, 60], laps: 90 }), "mine to read");
+    assert_eq!(mine(&e, "POST", "seal", plan(LAST, 0, &[45], 90)).await.0, 409);
+    assert_eq!(my_seal(&e).await.unwrap(), sealed);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_race_is_sealed() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let practice = "seul_PRACTICE_1765600000";
+    trace(&e, practice).await;
+    assert_eq!(mine(&e, "POST", "seal", plan(practice, 0, &[30], 90)).await.0, 422);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_else_reads_a_sealed_plan() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let _b = drive(&e, LAST).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    assert_eq!(card(&at).await.seal, None);
+    mine(&e, "POST", "seal", plan(LAST, 7, &[7777, 8888], 9999)).await;
+    let text = reqwest::get(format!("http://{at}/carte")).await.unwrap().text().await.unwrap();
+    for secret in ["7777", "8888", "9999"] {
+        assert!(!text.contains(secret), "{text}");
+    }
+    let seen = card(&at).await.seal.expect("they know there is one");
+    assert_eq!((seen.lap, seen.opened, seen.plan), (7, false, None));
+    for path in ["/api/teams/seul/seal", "/api/teams/seul/seal/open"] {
+        assert_ne!(call(&at, "GET", path, &door.token, None).await.0, 200, "{path}");
+        assert_ne!(call(&at, "POST", path, &door.token, plan(LAST, 0, &[], 9)).await.0, 200, "{path}");
+    }
+    show(&e, "closed").await;
+    assert_eq!(card(&at).await.seal, None);
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seal_opens_at_the_flag() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    mine(&e, "POST", "seal", plan(LAST, 0, &[2], 5)).await;
+    b.send(racing(0)).await;
+    laps(&mut b, LAST, [(1, false), (2, false), (3, true), (4, true), (5, false)]).await;
+    until(async || card(&at).await.seal.unwrap(), |s| s.laps == 5).await;
+    assert!(!card(&at).await.seal.unwrap().opened);
+    b.send(racing(1)).await;
+    let opened = until(async || card(&at).await.seal.unwrap(), |s| s.opened).await;
+    assert_eq!((opened.over, opened.class_position, opened.plan, opened.stops), (true, Some(2), Some(SealedPlan { stops: vec![2], laps: 5 }), vec![3]));
+    let db = nmfs_server::db::connect(&dir.path().join("nmfs.db")).await.unwrap();
+    let when = async || sqlx::query_scalar::<_, i64>("SELECT opened_at FROM seals").fetch_one(&db).await.unwrap();
+    let first = when().await;
+    // Another host takes the race over, and sees the same standings.
+    drop(b);
+    e.stop().await;
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    b.send(racing(1)).await;
+    laps(&mut b, LAST, [(6, false)]).await;
+    until(async || my_seal(&e).await.unwrap(), |s| s.laps == 6).await;
+    assert_eq!(when().await, first);
+    db.close().await;
+    e.stop().await;
+}
+
+/// A host that takes over between the last lap and the flag opens it all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_host_opens_the_seal() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    drop(drive(&e, LAST).await);
+    mine(&e, "POST", "seal", plan(LAST, 0, &[2], 5)).await;
+    e.stop().await;
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    b.send(racing(1)).await;
+    until(async || my_seal(&e).await.unwrap(), |s| s.opened && s.over).await;
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_session_opens_the_seal() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let b = drive(&e, OLD).await;
+    mine(&e, "POST", "seal", plan(OLD, 0, &[2], 5)).await;
+    drop(b);
+    let _b = drive(&e, LAST).await;
+    let s = until(async || my_seal(&e).await.unwrap(), |s| s.opened).await;
+    assert_eq!((s.session_id.as_str(), s.over, s.class_position), (OLD, true, None), "until the new race has its own");
+    mine(&e, "POST", "seal", plan(LAST, 0, &[2], 5)).await;
+    assert_eq!(my_seal(&e).await.unwrap().session_id, LAST);
+    assert_eq!(mine(&e, "POST", "seal", plan(OLD, 0, &[3], 5)).await.0, 422, "that race is over");
+    e.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opened_by_hand_it_is_not_over() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let door = e.door(Arc::default()).await.unwrap();
+    let at = serve(&door).await;
+    mine(&e, "POST", "seal", plan(LAST, 0, &[2], 5)).await;
+    assert_eq!(mine(&e, "POST", "seal/open", Some(json!({ "session_id": LAST }))).await.0, 200);
+    let s = card(&at).await.seal.unwrap();
+    assert_eq!((s.opened, s.over, s.plan.is_some()), (true, false, true));
+    b.send(racing(1)).await;
+    until(async || card(&at).await.seal.unwrap(), |s| s.over).await;
+    e.stop().await;
+}
+
+/// The lap that enters the pits and the one that leaves them are both pit laps: that is one stop, as in the plan.
+#[tokio::test(flavor = "multi_thread")]
+async fn stops_are_counted_as_stints_are() {
+    let dir = temp_dir();
+    let e = solo(dir.path()).await;
+    let mut b = drive(&e, LAST).await;
+    let in_pits = [4, 5, 29, 30, 31, 32];
+    laps(&mut b, LAST, (1..=40).map(|l| (l, in_pits.contains(&l)))).await;
+    mine(&e, "POST", "seal", plan(LAST, 10, &[30], 60)).await;
+    let s = until(async || my_seal(&e).await.unwrap(), |s| s.laps == 40).await;
+    assert_eq!(s.stops, [29, 31], "nor the one made before");
     e.stop().await;
 }
