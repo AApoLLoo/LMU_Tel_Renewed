@@ -17,7 +17,7 @@ Se retrouver entre équipes que l'on connaît, passer de l'une à l'autre et reg
 ## Les trois étapes
 
 1. **Ce document :** le Paddock, les garages, les visites.
-2. Le mur d'écrans, la régie automatique, les duels.
+2. [Le mur d'écrans, la régie automatique, les duels](2026-12-26-paddock-etape-2-design.md).
 3. Les stratégies sous scellés, le défi fantôme, l'ingénieur invité.
 
 Chaque étape s'installe et sert seule. Les étapes 2 et 3 auront leur propre conception.
