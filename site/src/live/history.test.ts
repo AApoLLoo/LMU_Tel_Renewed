@@ -65,6 +65,15 @@ test('another_session_starts_a_new_history', () => {
   expect(recordHistory(h, at({ ...s, session: { ...s.session!, session_id: 'next' } }, { phase: 5, elapsed: 1 })).cautions).toEqual([])
 })
 
+test('the_yellows_told_by_the_server_stay_with_their_session', () => {
+  const store = createLiveStore()
+  store.apply({ t: 'snapshot', ...demoSnapshot(4500), cautions: [{ from_s: 100, to_s: 200 }] }, 0)
+  const h = recordHistory(EMPTY_HISTORY, at(store.getState(), { elapsed: 4500 }))
+  expect(h.cautions).toHaveLength(1)
+  store.apply({ t: 'session', ...store.getState().session!, session_id: 'next' }, 0)
+  expect(recordHistory(h, at(store.getState(), { elapsed: 1 })).cautions).toEqual([])
+})
+
 test('pit_time_runs_from_the_entry_until_the_exit', () => {
   const s = base()
   const pits = (elapsed: number, in_pits: boolean, in_garage = false) => {
